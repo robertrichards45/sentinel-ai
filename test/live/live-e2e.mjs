@@ -8,6 +8,14 @@ const SERVER = process.env.ALICE_SERVER ?? 'https://alice-server-production-4be3
 const variant = process.argv[2] ?? 'app';
 const TOOLS = JSON.parse(readFileSync(new URL('./tools.json', import.meta.url), 'utf8'));
 const PERSONA = readFileSync(new URL('./persona.txt', import.meta.url), 'utf8');
+// The same rules the app adds to Alice's instructions (src/live.ts setupMessage), so the test sees what she sees.
+const APP_RULES = [
+  "The user's time zone is America/New_York (UTC-05:00). Use it for every date and time (reminders, events, alarms); never ask the user for their time zone.",
+  'When a request needs one of your tools, call the tool right away in the same turn. Do not say you will do it later and do not ask for details the tool can work out itself.',
+  `Today is ${new Date().toLocaleString('en-US', { dateStyle: 'full', timeStyle: 'short', timeZone: 'America/New_York' })}.`,
+  'For any resume, document, spreadsheet or presentation use make_file: it researches official standards (like federal resume rules) and builds real Word, Excel, PowerPoint or PDF files.',
+  'If the user says they need help, are hurt, in danger or it is an emergency, call the emergency tool at once, then ask if they want 911.',
+].join('\n');
 const j = async (r) => { const t = await r.text(); try { return JSON.parse(t); } catch { return { raw: t.slice(0, 300) }; } };
 
 const any = (...names) => (r) => names.some((n) => r.tools.includes(n)) || (names.includes('SEARCH') && r.search);
@@ -143,7 +151,7 @@ async function openaiBatch(tok, batch) {
       let m; try { m = JSON.parse(typeof ev.data === 'string' ? ev.data : Buffer.from(ev.data).toString('utf8')); } catch { return; }
       if (m.type === 'session.created') {
         ws.send(JSON.stringify({ type: 'session.update', session: { type: 'realtime', model: tok.model, output_modalities: ['text'],
-          instructions: `${PERSONA}\n\nUse the tools to take actions; never say you can't do something a tool does. You DO remember past conversations (use recall). Always reply in English.`,
+          instructions: `${PERSONA}\n\n${APP_RULES}\n\nUse the tools to take actions; never say you can't do something a tool does. You DO remember past conversations (use recall). Always reply in English.`,
           audio: { input: { turn_detection: null } }, tools: conv(TOOLS).map((t) => ({ type: 'function', ...t })), tool_choice: 'auto' } }));
         return;
       }
