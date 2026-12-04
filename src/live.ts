@@ -29,7 +29,7 @@ import { runAction, byVoice } from './actions';
 import { allModes } from './modeStore';
 import { getSettings } from './settings';
 import { memory } from './memory';
-import { floatToPcm16, resampleLinear, frameText, NoiseGate, saysNoMemory, looksSpanish } from './liveCore';
+import { floatToPcm16, resampleLinear, frameText, NoiseGate, saysNoMemory, looksSpanish, openaiTools, openaiVoice } from './liveCore';
 import { VOICE_STYLES, setLiveSpeaker } from './voice';
 
 export type LiveState = 'off' | 'connecting' | 'listening' | 'thinking' | 'speaking' | 'error';
@@ -129,6 +129,17 @@ class LiveSession {
   private handle: string | undefined;
   private endpoints: string[] = [];
   private model = '';
+  /** Which AI runs this conversation: OpenAI Realtime or Gemini Live (the server decides). */
+  provider: 'gemini' | 'openai' = 'gemini';
+  private token = '';
+  private transcribeModel = '';
+  private get inRate() { return this.provider === 'openai' ? 24000 : 16000; }
+  private b64 = (f: Float32Array) => { const pcm = floatToPcm16(f); return Buffer.from(pcm.buffer as ArrayBuffer, pcm.byteOffset, pcm.byteLength).toString('base64'); };
+  /** Sends one chunk of microphone audio (16 kHz or 24 kHz mono floats, matching inRate). */
+  private sendPcm(ws: WebSocket, f: Float32Array) {
+    if (this.provider === 'openai') ws.send(JSON.stringify({ type: 'input_audio_buffer.append', audio: this.b64(f) }));
+    else ws.send(JSON.stringify({ realtimeInput: { audio: { data: this.b64(f), mimeType: 'audio/pcm;rate=16000' } } }));
+  }
   private youBuf = '';
   private aliceBuf = '';
   private stopping = false;
@@ -179,7 +190,7 @@ class LiveSession {
       AudioManager.setSystemOptions({ ios: { category: 'playAndRecord', mode: 'default', options: headsetMic ? ['allowBluetoothHFP', 'allowBluetoothA2DP', 'defaultToSpeaker', 'duckOthers'] : ['allowBluetoothA2DP', 'defaultToSpeaker', 'duckOthers'] } });
       await AudioManager.setAudioSessionActivity(true);
       const t = await liveSession();
-      this.endpoints = t.endpoints; this.model = t.model;
+      this.endpoints = t.endpoints; this.model = t.model; this.provider = t.provider; this.token = t.token; this.transcribeModel = t.transcribeModel ?? '';
       this.ctx = new AudioContext({ sampleRate: 24000 });
       this.newQueue();
       this.connect(0);
@@ -249,12 +260,15 @@ class LiveSession {
     const url = this.endpoints[i];
     if (!url) { this.set('error', "Couldn't reach Alice's live voice. Check your internet, or turn off Live conversation in Settings to ask one question at a time."); this.teardown(); return; }
     let ready = false;
-    const ws = new WebSocket(url);
+    const oai = this.provider === 'openai';
+    // OpenAI: the short-lived key goes in the WebSocket subprotocol (the documented way for apps).
+    const ws = oai ? new WebSocket(url, ['realtime', `openai-insecure-api-key.${this.token}`]) : new WebSocket(url);
     ws.binaryType = 'arraybuffer'; // Google sends JSON in binary frames
     this.ws = ws;
     const guard = setTimeout(() => { if (!ready && this.ws === ws) { try { ws.close(); } catch {} } }, 12000);
-    ws.onopen = () => ws.send(JSON.stringify(this.setupMessage(url)));
-    ws.onmessage = (e) => this.onMessage(frameText(e.data), () => { ready = true; clearTimeout(guard); });
+    ws.onopen = () => { if (!oai) ws.send(JSON.stringify(this.setupMessage(url))); };
+    const markReady = () => { ready = true; clearTimeout(guard); if (oai) this.handle = 'openai'; };
+    ws.onmessage = (e) => (oai ? this.onOpenAI(frameText(e.data), markReady) : this.onMessage(frameText(e.data), markReady));
     ws.onerror = () => {};
     ws.onclose = (ev: any) => {
       clearTimeout(guard);
@@ -273,7 +287,7 @@ class LiveSession {
       // after about 10 minutes, seen in the diagnostic log).
       if (this.handle) {
         this.set('connecting', 'Reconnecting…');
-        liveSession().then((t) => { if (this.stopping) return; this.endpoints = t.endpoints; this.model = t.model; note('live-resume', {}); this.connect(0); })
+        liveSession().then((t) => { if (this.stopping) return; this.endpoints = t.endpoints; this.model = t.model; this.provider = t.provider; this.token = t.token; note('live-resume', {}); this.connect(0); })
           .catch((e) => { this.set('error', 'The conversation dropped and could not reconnect. Tap to start again.'); note('live-resume-failed', { msg: String(e?.message ?? e) }); this.teardown(); });
       }
       else { this.set('error', 'The conversation ended.'); this.teardown(); }
@@ -283,11 +297,12 @@ class LiveSession {
   private async startMic() {
     if (this.recorder) return;
     const rec = new AudioRecorder({ iosVoiceProcessing: true }); // echo cancellation: Alice won't hear herself
-    rec.onAudioReady({ sampleRate: 16000, bufferLength: 1600, channelCount: 1 }, ({ buffer }) => {
+    const rate = this.inRate;
+    rec.onAudioReady({ sampleRate: rate, bufferLength: rate / 10, channelCount: 1 }, ({ buffer }) => {
       const ws = this.ws;
       if (!ws || ws.readyState !== 1) return;
       let f: Float32Array = buffer.getChannelData(0);
-      if (buffer.sampleRate !== 16000) f = resampleLinear(f, buffer.sampleRate, 16000);
+      if (buffer.sampleRate !== rate) f = resampleLinear(f, buffer.sampleRate, rate);
       // While Alice talks, only YOUR voice gets through: her own voice leaking back (quiet at the phone mic) is
       // dropped, a clear, close voice ("stop", "shut up", a new question) passes and interrupts her.
       if (this.state === 'speaking' || Date.now() - this.spokeAt < 500) {
@@ -299,10 +314,7 @@ class LiveSession {
       }
       // Background noise: send silence instead of the room, unless you're clearly talking (Settings: Ignore background noise).
       const frames = getSettings().noiseFilter === false ? [f] : this.gate.process(f);
-      for (const fr of frames.length ? frames : [new Float32Array(f.length)]) {
-        const pcm = floatToPcm16(fr);
-        ws.send(JSON.stringify({ realtimeInput: { audio: { data: Buffer.from(pcm.buffer as ArrayBuffer, pcm.byteOffset, pcm.byteLength).toString('base64'), mimeType: 'audio/pcm;rate=16000' } } }));
-      }
+      for (const fr of frames.length ? frames : [new Float32Array(f.length)]) this.sendPcm(ws, fr);
     });
     const r = await rec.start();
     if ((r as any)?.status === 'error') throw new Error((r as any).message ?? 'Microphone did not start.');
@@ -346,6 +358,98 @@ class LiveSession {
       if (this.muted) { this.muted = false; this.aliceBuf = ''; }
       this.flushYou(); this.flushAlice();
       if (!this.pending && this.state !== 'listening') this.set('listening');
+    }
+  }
+
+  /** OpenAI Realtime: the same instructions, voice and tools as Gemini, in OpenAI's format. */
+  private openaiSession() {
+    const g: any = this.setupMessage().setup;
+    const s = getSettings();
+    const mode = allModes().find((m) => m.id === s.activeMode) ?? allModes()[0];
+    const chat = this.role === 'chat';
+    return { type: 'session.update', session: {
+      type: 'realtime', model: this.model, output_modalities: ['audio'],
+      instructions: g.systemInstruction.parts[0].text,
+      audio: {
+        input: {
+          format: { type: 'audio/pcm', rate: 24000 },
+          // Wait for a real pause (not a breath) before answering; you can still interrupt her.
+          turn_detection: chat && this.useMic ? { type: 'semantic_vad', eagerness: 'medium', create_response: true, interrupt_response: true } : null,
+          ...(chat ? { transcription: { model: this.transcribeModel || 'gpt-4o-mini-transcribe', language: mode.id === 'translator' ? undefined : 'en' } } : {}),
+          noise_reduction: { type: 'near_field' },
+        },
+        output: { format: { type: 'audio/pcm', rate: 24000 }, voice: openaiVoice(s.modeVoices[mode.id] || s.voice) },
+      },
+      ...(chat ? { tools: openaiTools(TOOLS), tool_choice: 'auto' } : {}),
+    } };
+  }
+
+  private oaiConfigured = false;
+  private async onOpenAI(raw: string, markReady: () => void) {
+    let m: any; try { m = JSON.parse(raw); } catch { return; }
+    switch (m.type) {
+      case 'session.created':
+        this.oaiConfigured = false;
+        this.ws?.send(JSON.stringify(this.openaiSession()));
+        return;
+      case 'session.updated':
+        if (this.oaiConfigured) return;
+        this.oaiConfigured = true;
+        markReady();
+        try { if (this.useMic) await this.startMic(); this.connectMs = Date.now() - this.t0; this.set('listening', `Connected in ${(this.connectMs / 1000).toFixed(1)} s`); }
+        catch (e: any) { this.set('error', String(e?.message ?? e)); this.stop(); }
+        return;
+      case 'error': {
+        const code = String(m.error?.code ?? ''); const msg = String(m.error?.message ?? '');
+        note('live-error', { provider: 'openai', code, msg: msg.slice(0, 160) });
+        if (/insufficient_quota|billing|credit|quota/i.test(code + ' ' + msg)) {
+          blockedUntil = Date.now() + 30 * 60_000;
+          this.set('error', "My live voice isn't available right now, so I'm answering one question at a time.");
+          this.teardown();
+        } else if (!this.oaiConfigured) { this.set('error', `Live voice could not start: ${msg || code}`); this.teardown(); }
+        return;
+      }
+      case 'input_audio_buffer.speech_started':
+        // You started talking: if she was speaking, she stops right away (the server cancels the rest).
+        if (this.state === 'speaking' || this.pending) { this.muted = false; this.newQueue(); this.flushAlice(); this.set('listening'); }
+        return;
+      case 'conversation.item.input_audio_transcription.delta':
+      case 'conversation.item.input_audio_transcription.completed': {
+        const t = m.type.endsWith('delta') ? String(m.delta ?? '') : (this.youBuf ? '' : String(m.transcript ?? ''));
+        if (!t) return;
+        this.youBuf += t;
+        if (this.state === 'listening') this.set('thinking');
+        if (this.role === 'chat' && STOP_WORDS.test(this.youBuf)) { const deep = DEEP_STOP_WORDS.test(this.youBuf); note('stop-words', { deep }); this.flushYou(); goToSleep(deep); this.stop(); }
+        else if (m.type.endsWith('completed')) this.flushYou();
+        return;
+      }
+      case 'response.output_audio_transcript.delta':
+        this.aliceBuf += String(m.delta ?? ''); if (this.role === 'chat') this.guard();
+        return;
+      case 'response.output_audio.delta': {
+        if (!m.delta || !this.ctx || !this.queue || this.muted) return;
+        this.turnDone = false;
+        try {
+          const buf = await decodePCMInBase64(m.delta, 24000, 1);
+          this.queue.enqueueBuffer(buf); this.pending++;
+          if (this.state !== 'speaking') { this.flushYou(); this.set('speaking'); }
+        } catch {}
+        return;
+      }
+      case 'response.done': {
+        const out: any[] = m.response?.output ?? [];
+        const calls = out.filter((o) => o.type === 'function_call').map((o) => {
+          let args: any = {}; try { args = JSON.parse(o.arguments || '{}'); } catch {}
+          return { id: String(o.call_id), name: String(o.name), args };
+        });
+        if (calls.length) { this.handleTools(calls); return; }
+        this.toolsThisTurn = {};
+        this.turnDone = true;
+        if (this.muted) { this.muted = false; this.aliceBuf = ''; }
+        this.flushYou(); this.flushAlice();
+        if (!this.pending && this.state !== 'listening') this.set('listening');
+        return;
+      }
     }
   }
 
@@ -401,13 +505,19 @@ class LiveSession {
       this.ev.line({ who: 'done', text: result, t: Date.now() });
       functionResponses.push({ id: c.id, name: c.name, response: { result } });
     }
-    try { this.ws?.send(JSON.stringify({ toolResponse: { functionResponses } })); } catch {}
+    try {
+      if (this.provider === 'openai') {
+        for (const r of functionResponses) this.ws?.send(JSON.stringify({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: r.id, output: JSON.stringify(r.response) } }));
+        this.ws?.send(JSON.stringify({ type: 'response.create' }));
+      } else this.ws?.send(JSON.stringify({ toolResponse: { functionResponses } }));
+    } catch {}
   }
 
   /** Show Alice a photo (glasses photo or phone camera); ask about it by voice. */
   sendImage(jpegBase64: string) {
     if (this.ws?.readyState !== 1) return false;
-    this.ws.send(JSON.stringify({ realtimeInput: { video: { data: jpegBase64, mimeType: 'image/jpeg' } } }));
+    if (this.provider === 'openai') this.ws.send(JSON.stringify({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_image', image_url: `data:image/jpeg;base64,${jpegBase64}` }] } }));
+    else this.ws.send(JSON.stringify({ realtimeInput: { video: { data: jpegBase64, mimeType: 'image/jpeg' } } }));
     return true;
   }
 
@@ -415,26 +525,30 @@ class LiveSession {
   sendText(text: string, log = false) {
     if (this.ws?.readyState !== 1 || !text.trim()) return false;
     if (log && this.role === 'chat' && getSettings().memoryEnabled) { memory.turn('user', text.trim()); this.ev.line({ who: 'you', text: text.trim(), t: Date.now() }); }
-    this.ws.send(JSON.stringify({ realtimeInput: { text: text.trim() } }));
+    if (this.provider === 'openai') {
+      this.ws.send(JSON.stringify({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: text.trim() }] } }));
+      this.ws.send(JSON.stringify({ type: 'response.create' }));
+    } else this.ws.send(JSON.stringify({ realtimeInput: { text: text.trim() } }));
     return true;
   }
 
   /** Feed audio from somewhere other than the phone mic (the glasses' own microphone), 16 kHz mono floats. */
   sendAudio16k(f: Float32Array) {
     if (this.ws?.readyState !== 1 || !f.length) return false;
-    const pcm = floatToPcm16(f);
-    this.ws.send(JSON.stringify({ realtimeInput: { audio: { data: Buffer.from(pcm.buffer as ArrayBuffer, pcm.byteOffset, pcm.byteLength).toString('base64'), mimeType: 'audio/pcm;rate=16000' } } }));
+    this.sendPcm(this.ws, this.provider === 'openai' ? resampleLinear(f, 16000, 24000) : f);
     return true;
   }
   /** That audio has paused: answer now instead of waiting for more. */
   endAudio() {
     if (this.ws?.readyState !== 1) return;
-    this.ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
+    if (this.provider === 'openai') { this.ws.send(JSON.stringify({ type: 'input_audio_buffer.commit' })); this.ws.send(JSON.stringify({ type: 'response.create' })); }
+    else this.ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
   }
 
   /** Cut Alice off mid-reply (glasses button pressed while she talks): silence now, drop the rest of this answer. */
   cutOff() {
     if (this.state !== 'speaking' && this.state !== 'thinking') return;
+    if (this.provider === 'openai') { try { this.ws?.send(JSON.stringify({ type: 'response.cancel' })); } catch {} }
     this.muted = true; this.newQueue(); this.flushAlice(); this.set('listening');
   }
 

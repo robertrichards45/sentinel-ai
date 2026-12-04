@@ -69,3 +69,20 @@ export function looksSpanish(t: string): boolean {
   const en = (l.match(/\b(the|you|and|that|is|it|to|what|your|can|i'm|i)\b/g) ?? []).length;
   return es >= 3 && es > en;
 }
+
+/** Gemini-style tool declarations (OBJECT/STRING types) as OpenAI Realtime function tools (JSON Schema). */
+export function openaiTools(tools: { name: string; description: string; parameters: any }[]) {
+  const conv = (s: any): any => {
+    if (Array.isArray(s)) return s.map(conv);
+    if (!s || typeof s !== 'object') return s;
+    const o: any = {};
+    for (const [k, v] of Object.entries(s)) o[k] = k === 'type' && typeof v === 'string' ? v.toLowerCase() : conv(v);
+    return o;
+  };
+  return tools.map((t) => ({ type: 'function', name: t.name, description: t.description, parameters: conv(t.parameters ?? { type: 'OBJECT', properties: {} }) }));
+}
+
+export const OPENAI_VOICES = ['marin', 'cedar', 'coral', 'sage', 'shimmer', 'alloy', 'ash', 'ballad', 'echo', 'verse'];
+// Voices picked before the switch to OpenAI map to the closest OpenAI voice.
+const FROM_GEMINI: Record<string, string> = { Sulafat: 'marin', Aoede: 'coral', Laomedeia: 'shimmer', Achernar: 'sage', Vindemiatrix: 'shimmer', Despina: 'coral', Gacrux: 'cedar', Kore: 'marin', Callirrhoe: 'sage', Erinome: 'shimmer', Leda: 'coral', Zephyr: 'shimmer', Autonoe: 'sage', Pulcherrima: 'marin' };
+export const openaiVoice = (v?: string) => (v && OPENAI_VOICES.includes(v) ? v : (v && FROM_GEMINI[v]) || 'marin');

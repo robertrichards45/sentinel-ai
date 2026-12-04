@@ -1,3 +1,4 @@
+import { openaiVoice } from './liveCore';
 import { readJson, writeJson } from './storage';
 
 export type Settings = {
@@ -58,7 +59,7 @@ export const DEFAULTS: Settings = {
   confirmActions: true,
   serverUrl: '',
   providerOverride: '',
-  voice: 'Sulafat',
+  voice: 'marin',
   voiceStyle: 'natural',
   voicePitch: 0,
   modeVoices: {},
@@ -89,6 +90,12 @@ export async function loadSettings() {
   // 0.22: Alice should keep listening for "Hey Alice" while you use other apps. Installs from before
   // this had it off by default, so turn it on once (it can still be switched off in Settings).
   if ((cache.bgSetup ?? 0) < 1) { cache = { ...cache, heyAlice: true, bgSetup: 1 }; await writeJson('settings.json', cache); }
+  // 0.23: Alice's voice moved to OpenAI. A Gemini voice picked earlier becomes the closest OpenAI voice.
+  if ((cache.bgSetup ?? 0) < 2) {
+    const mv = (v?: string) => (!v || v === 'iphone' ? v : openaiVoice(v));
+    cache = { ...cache, voice: mv(cache.voice) as string, modeVoices: Object.fromEntries(Object.entries(cache.modeVoices ?? {}).map(([k, v]) => [k, mv(v as string) ?? ''])), bgSetup: 2 };
+    await writeJson('settings.json', cache);
+  }
   listeners.forEach((l) => l(cache));
   return cache;
 }

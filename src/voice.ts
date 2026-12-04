@@ -70,24 +70,21 @@ export const onSpeaking = (fn: (on: boolean) => void) => { speakingListeners.add
 const setSpeaking = (on: boolean) => speakingListeners.forEach((f) => f(on));
 
 /**
- * Alice's voices. Natural voices are made by Gemini on Alice's server (needs internet);
+ * Alice's voices. Natural voices are made by OpenAI (needs internet);
  * 'iphone' is the built-in iOS voice and always works offline. Names must match server/src/config.mjs.
  */
 export const VOICES: { id: string; label: string; feel: string }[] = [
-  { id: 'Sulafat', label: 'Sulafat', feel: 'Warm' },
-  { id: 'Aoede', label: 'Aoede', feel: 'Breezy' },
-  { id: 'Laomedeia', label: 'Laomedeia', feel: 'Upbeat' },
-  { id: 'Achernar', label: 'Achernar', feel: 'Soft' },
-  { id: 'Vindemiatrix', label: 'Vindemiatrix', feel: 'Gentle' },
-  { id: 'Despina', label: 'Despina', feel: 'Smooth & silky' },
-  { id: 'Gacrux', label: 'Gacrux', feel: 'Deep & mature' },
-  { id: 'Kore', label: 'Kore', feel: 'Low & firm' },
-  { id: 'Callirrhoe', label: 'Callirrhoe', feel: 'Easy-going' },
-  { id: 'Erinome', label: 'Erinome', feel: 'Clear' },
-  { id: 'Leda', label: 'Leda', feel: 'Youthful' },
-  { id: 'Zephyr', label: 'Zephyr', feel: 'Bright' },
-  { id: 'Autonoe', label: 'Autonoe', feel: 'Bright & crisp' },
-  { id: 'Pulcherrima', label: 'Pulcherrima', feel: 'Bold' },
+  // OpenAI voices (Alice's main voice since 0.23). marin and cedar are OpenAI's most natural.
+  { id: 'marin', label: 'Marin', feel: 'Warm & natural' },
+  { id: 'cedar', label: 'Cedar', feel: 'Deep & natural' },
+  { id: 'coral', label: 'Coral', feel: 'Bright & friendly' },
+  { id: 'sage', label: 'Sage', feel: 'Calm & soft' },
+  { id: 'shimmer', label: 'Shimmer', feel: 'Clear & light' },
+  { id: 'alloy', label: 'Alloy', feel: 'Even' },
+  { id: 'ash', label: 'Ash', feel: 'Low & relaxed' },
+  { id: 'ballad', label: 'Ballad', feel: 'Expressive' },
+  { id: 'echo', label: 'Echo', feel: 'Steady' },
+  { id: 'verse', label: 'Verse', feel: 'Lively' },
   { id: 'iphone', label: 'iPhone voice', feel: 'Offline, instant' },
 ];
 

@@ -5,6 +5,7 @@ import { parseDocReply, parseSheetsReply, parseSlidesReply } from '../src/makeFi
 import { recall, dateRange } from '../src/recallCore';
 import { appUrl, androidPackage } from '../src/appsCore';
 import { isWide, splitWidths, isCoverShape, isFoldModel } from '../src/layoutCore';
+import { openaiTools, openaiVoice } from '../src/liveCore';
 import { planOrder, storeLink } from '../src/shopCore';
 import { parseForesight } from '../src/foresightCore';
 import { parseMusicRequest } from '../src/musicCore';
@@ -429,6 +430,16 @@ check('English is not Spanish', !looksSpanish("Sure, what do you want me to do n
   check('regular iPhones are not a cover screen', !isCoverShape(402, 874) && !isCoverShape(440, 956) && !isCoverShape(375, 667));
   check('inner screen is not a cover screen', !isCoverShape(626, 890));
   check('Z Fold model detected', isFoldModel('SM-F966U') && isFoldModel('SM-F956B') && !isFoldModel('SM-F741U') && !isFoldModel('SM-S938U'));
+}
+
+// --- 0.23: OpenAI real-time voice ---
+{
+  const t = openaiTools([{ name: 'event', description: 'd', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, n: { type: 'NUMBER' }, m: { type: 'STRING', enum: ['a', 'b'] } }, required: ['title'] } }]);
+  check('openai tool shape', t[0].type === 'function' && t[0].name === 'event' && t[0].parameters.type === 'object' && t[0].parameters.properties.title.type === 'string' && t[0].parameters.properties.n.type === 'number', JSON.stringify(t));
+  check('openai tool keeps enums/required', JSON.stringify(t[0].parameters.properties.m.enum) === '["a","b"]' && t[0].parameters.required[0] === 'title');
+  check('openai voice passthrough', openaiVoice('cedar') === 'cedar');
+  check('old Gemini voice maps', openaiVoice('Sulafat') === 'marin' && openaiVoice('Gacrux') === 'cedar');
+  check('unknown voice defaults', openaiVoice(undefined) === 'marin' && openaiVoice('zzz') === 'marin');
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');

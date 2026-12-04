@@ -1,4 +1,5 @@
-// END-TO-END STRESS TEST of Alice's real voice brain. Connects to Gemini Live exactly like the app does
+// END-TO-END STRESS TEST of Alice's real voice brain. Connects to OpenAI Realtime or Gemini Live (whichever the
+// server hands out, exactly like the app does)
 // (production server token, the app's real tool list and persona) and sends 34 everyday requests, checking
 // that each one uses the right ability instead of "I can't do that". Fails the build below 90%.
 // Usage: node test/live/live-e2e.mjs [app|locked]
@@ -55,7 +56,9 @@ for (let start = 0, tries = 0; start < CASES.length; start += 12) {
   const tok = await j(await fetch(`${SERVER}/v1/live`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${reg.token}` }, body: JSON.stringify(variant === 'locked' ? { locked: true } : {}) }));
   if (!tok.endpoints) { console.log('TOKEN ERROR', JSON.stringify(tok)); process.exit(1); }
   if (start === 0) console.log(`variant=${variant} locked=${tok.locked} version=${tok.version} model=${tok.model}`);
-  await new Promise((resolve) => {
+  if (start === 0) console.log(`provider=${tok.provider ?? 'gemini'}`);
+  if (tok.provider === 'openai') { await openaiBatch(tok, CASES.slice(start, start + 12)); }
+  else await new Promise((resolve) => {
     const batch = CASES.slice(start, start + 12);
     const ws = new WebSocket(tok.endpoints[0]);
     let i = -1, cur = null, settle = null;
@@ -113,6 +116,58 @@ for (let start = 0, tries = 0; start < CASES.length; start += 12) {
   if (results.length === before && tries < 3) { tries++; console.log(`Session didn't start; retrying in 30 s (${tries}/3)`); await new Promise((r) => setTimeout(r, 30000)); start -= 12; continue; }
   tries = 0;
 }
+/** The same check against OpenAI Realtime: text in, the tools it calls and what it says out. */
+async function openaiBatch(tok, batch) {
+  const conv = (x) => Array.isArray(x) ? x.map(conv) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, k === 'type' && typeof v === 'string' ? v.toLowerCase() : conv(v)])) : x;
+  await new Promise((resolve) => {
+    const ws = new WebSocket(tok.endpoints[0], ['realtime', `openai-insecure-api-key.${tok.token}`]);
+    let i = -1, cur = null, settle = null, ready = false, rounds = 0;
+    const finishCase = () => {
+      if (!cur) return;
+      const ok = cur.check(cur);
+      results.push({ name: cur.name, ok });
+      console.log(`${ok ? 'PASS' : 'FAIL'} ${cur.name}: tools=[${cur.tools.join(',')}] said="${cur.said.trim().replace(/\s+/g, ' ').slice(0, 110)}"`);
+      cur = null;
+    };
+    const next = () => {
+      finishCase(); i++; rounds = 0;
+      if (i >= batch.length) { ws.close(); return resolve(); }
+      const [name, text, check] = batch[i];
+      cur = { name, check, tools: [], said: '', search: false };
+      ws.send(JSON.stringify({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } }));
+      ws.send(JSON.stringify({ type: 'response.create' }));
+    };
+    const guard = setTimeout(() => { console.log('TIMEOUT at', cur?.name); finishCase(); ws.close(); resolve(); }, 300000);
+    ws.onclose = (ev) => { clearTimeout(guard); if (!ready) console.log(`SESSION CLOSED BEFORE SETUP: code=${ev.code} reason="${ev.reason}"`); finishCase(); resolve(); };
+    ws.onmessage = (ev) => {
+      let m; try { m = JSON.parse(typeof ev.data === 'string' ? ev.data : Buffer.from(ev.data).toString('utf8')); } catch { return; }
+      if (m.type === 'session.created') {
+        ws.send(JSON.stringify({ type: 'session.update', session: { type: 'realtime', model: tok.model, output_modalities: ['text'],
+          instructions: `${PERSONA}\n\nUse the tools to take actions; never say you can't do something a tool does. You DO remember past conversations (use recall). Always reply in English.`,
+          audio: { input: { turn_detection: null } }, tools: conv(TOOLS).map((t) => ({ type: 'function', ...t })), tool_choice: 'auto' } }));
+        return;
+      }
+      if (m.type === 'session.updated' && !ready) { ready = true; return next(); }
+      if (m.type === 'error') { console.log('ERROR', JSON.stringify(m.error).slice(0, 300)); if (/insufficient_quota|billing/i.test(JSON.stringify(m.error))) { console.log('::warning::OpenAI account has no credit left. Live test skipped.'); process.exit(0); } return; }
+      if ((m.type === 'response.output_text.delta' || m.type === 'response.output_audio_transcript.delta') && cur) cur.said += m.delta ?? '';
+      if (m.type === 'response.done') {
+        const calls = (m.response?.output ?? []).filter((o) => o.type === 'function_call');
+        if (calls.length && cur && rounds < 3) {
+          rounds++;
+          if (settle) { clearTimeout(settle); settle = null; }
+          for (const c of calls) {
+            cur.tools.push(c.name);
+            ws.send(JSON.stringify({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: c.call_id, output: JSON.stringify({ result: c.name === 'weather' ? 'Sunny, 54 F.' : 'Done.' }) } }));
+          }
+          ws.send(JSON.stringify({ type: 'response.create' }));
+          return;
+        }
+        if (settle) clearTimeout(settle); settle = setTimeout(() => { settle = null; next(); }, 800);
+      }
+    };
+  });
+}
+
 const passed = results.filter((r) => r.ok).length;
 const pct = Math.round((passed / CASES.length) * 100);
 console.log(`\n${passed}/${CASES.length} passed (${pct}%) [${variant}]`);
