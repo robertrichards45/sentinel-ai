@@ -12,7 +12,7 @@ export const config = {
   transcribeProvider: env.TRANSCRIBE_PROVIDER ?? 'gemini',
   models: {
     gemini: { fast: env.GEMINI_FAST_MODEL ?? 'gemini-3.8-flash', research: env.GEMINI_RESEARCH_MODEL ?? 'gemini-4-argon', transcribe: env.GEMINI_TRANSCRIBE_MODEL ?? 'gemini-3.8-flash', tts: env.GEMINI_TTS_MODEL ?? 'gemini-3.8-flash-tts' },
-    openai: { fast: env.OPENAI_FAST_MODEL ?? 'gpt-6-luna', research: env.OPENAI_RESEARCH_MODEL ?? 'gpt-6-luna', transcribe: env.OPENAI_TRANSCRIBE_MODEL ?? 'gpt-transcribe', tts: env.OPENAI_TTS_MODEL ?? 'gpt-4o-mini-tts' },
+    openai: { fast: env.OPENAI_FAST_MODEL ?? 'gpt-6-luna', research: env.OPENAI_RESEARCH_MODEL ?? 'gpt-6-luna', transcribe: env.OPENAI_TRANSCRIBE_MODEL ?? 'gpt-transcribe', tts: env.OPENAI_TTS_MODEL ?? 'gpt-4o-mini-tts', live: env.OPENAI_LIVE_MODEL ?? 'gpt-realtime-2.1', liveTranscribe: env.OPENAI_LIVE_TRANSCRIBE_MODEL ?? 'gpt-4o-mini-transcribe' },
   },
   // Modes that may use web search (Google Search / OpenAI web_search)
   searchModes: json(env.SEARCH_MODES, ['general', 'research', 'navigator', 'pc']),
@@ -25,10 +25,14 @@ export const config = {
     'gemini-4-argon': [null, null],
   }),
   // Real-time conversation (Gemini Live). The phone connects to Google directly with a short-lived token.
+  // Which AI runs real-time conversation: 'openai' (OpenAI Realtime) or 'gemini' (Gemini Live).
+  liveProvider: env.LIVE_PROVIDER ?? (env.OPENAI_API_KEY ? 'openai' : 'gemini'),
+  speakProvider: env.SPEAK_PROVIDER ?? (env.OPENAI_API_KEY ? 'openai' : 'gemini'),
   live: { model: env.GEMINI_LIVE_MODEL ?? 'gemini-3.8-live', perInstallPerDay: Number(env.LIVE_DAILY_LIMIT ?? 150) },
   // Natural voices for Alice (Gemini prebuilt voices). The app may pick any of these.
-  voices: json(env.VOICES, ['Sulafat', 'Aoede', 'Laomedeia', 'Achernar', 'Vindemiatrix', 'Despina', 'Gacrux', 'Kore', 'Callirrhoe', 'Erinome', 'Leda', 'Zephyr', 'Autonoe', 'Pulcherrima']),
-  defaultVoice: env.DEFAULT_VOICE ?? 'Sulafat',
+  // OpenAI voices first (current main voice provider), then Gemini's.
+  voices: json(env.VOICES, ['marin', 'cedar', 'coral', 'sage', 'shimmer', 'alloy', 'ash', 'ballad', 'echo', 'verse', 'Sulafat', 'Aoede', 'Laomedeia', 'Achernar', 'Vindemiatrix', 'Despina', 'Gacrux', 'Kore', 'Callirrhoe', 'Erinome', 'Leda', 'Zephyr', 'Autonoe', 'Pulcherrima']),
+  defaultVoice: env.DEFAULT_VOICE ?? 'marin',
   openaiVoice: env.OPENAI_VOICE ?? 'marin', // used when Gemini's voice is unavailable
   limits: {
     speechPerInstallPerDay: Number(env.SPEECH_DAILY_LIMIT ?? 600),

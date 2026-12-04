@@ -54,7 +54,7 @@ export async function speak({ text, voice, style }) {
     const r = await fetch(BASE + '/audio/speech', {
       method: 'POST', signal: ctl.signal,
       headers: { Authorization: `Bearer ${config.keys.openai}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, input: text, voice: OPENAI_VOICE[voice] ?? config.openaiVoice, response_format: 'wav', ...(style ? { instructions: style } : {}) }),
+      body: JSON.stringify({ model, input: text, voice: openaiVoice(voice), response_format: 'wav', ...(style ? { instructions: style } : {}) }),
     });
     if (!r.ok) { const j = await r.json().catch(() => ({})); throw Object.assign(new Error(`OpenAI ${r.status}: ${j.error?.message ?? 'speech failed'}`), { status: r.status }); }
     return { audioBase64: Buffer.from(await r.arrayBuffer()).toString('base64'), mime: 'audio/wav', model };
@@ -62,4 +62,22 @@ export async function speak({ text, voice, style }) {
 }
 
 // Closest OpenAI voice to each Gemini voice, so Alice sounds as alike as possible when she switches.
+export const OPENAI_VOICES = ['marin', 'cedar', 'coral', 'sage', 'shimmer', 'alloy', 'ash', 'ballad', 'echo', 'verse'];
+export const openaiVoice = (v) => (OPENAI_VOICES.includes(v) ? v : OPENAI_VOICE[v] ?? config.openaiVoice);
 const OPENAI_VOICE = { Sulafat: 'marin', Aoede: 'coral', Laomedeia: 'shimmer', Achernar: 'sage', Vindemiatrix: 'nova', Despina: 'coral', Gacrux: 'sage', Kore: 'marin', Callirrhoe: 'shimmer', Erinome: 'nova', Leda: 'coral', Zephyr: 'shimmer', Autonoe: 'sage', Pulcherrima: 'marin' };
+
+/**
+ * Real-time conversation (OpenAI Realtime). The phone gets a short-lived key that only opens a realtime
+ * session (never the account key) and connects to OpenAI directly; it sends its own instructions,
+ * voice and tools in session.update.
+ */
+export async function liveToken() {
+  const model = config.models.openai.live;
+  const j = await call('/realtime/client_secrets', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ expires_after: { anchor: 'created_at', seconds: 600 }, session: { type: 'realtime', model } }),
+  }, 20000);
+  if (!j.value) throw Object.assign(new Error('OpenAI did not return a realtime key.'), { status: 502 });
+  return { provider: 'openai', token: j.value, model, expiresAt: new Date((j.expires_at ?? 0) * 1000).toISOString(),
+    endpoints: [`wss://api.openai.com/v1/realtime?model=${encodeURIComponent(model)}`], transcribeModel: config.models.openai.liveTranscribe };
+}

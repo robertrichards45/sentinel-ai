@@ -126,14 +126,21 @@ export const server = createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && url.pathname === '/v1/live') {
-      if (!config.mock && !config.keys.gemini) return send(res, 503, { error: 'Real-time voice needs a Gemini key on the server.' });
+      if (!config.mock && !config.keys.gemini && !config.keys.openai) return send(res, 503, { error: 'Real-time voice needs an AI key on the server.' });
       if (!take('global-live', config.limits.globalPerDay)) return send(res, 429, { error: 'Alice is at today\'s capacity. Try again tomorrow.' });
       if (!take('l:' + installId, config.live.perInstallPerDay)) return send(res, 429, { error: 'Conversation limit reached for today.' });
       const lb = await body(req).catch(() => ({}));
-      const t = await (config.mock ? mock : gemini).liveToken({ unlocked: lb?.locked !== true });
-      const base = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage';
-      const endpoints = [t.version, t.version === 'v1beta' ? 'v1alpha' : 'v1beta'].map((v) => `${base}.${v}.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(t.token)}`);
-      return send(res, 200, { ...t, endpoints });
+      const geminiLive = async () => {
+        const t = await (config.mock ? mock : gemini).liveToken({ unlocked: lb?.locked !== true });
+        const base = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage';
+        const endpoints = [t.version, t.version === 'v1beta' ? 'v1alpha' : 'v1beta'].map((v) => `${base}.${v}.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(t.token)}`);
+        return { provider: 'gemini', ...t, endpoints };
+      };
+      // The app may ask for a specific provider (the live test does); otherwise the server's choice.
+      const want = lb?.provider === 'gemini' || lb?.provider === 'openai' ? lb.provider : config.liveProvider;
+      if (config.mock || want === 'gemini' || !config.keys.openai) return send(res, 200, await geminiLive());
+      try { return send(res, 200, await openai.liveToken()); }
+      catch (e) { if (config.keys.gemini && isAccountProblem(e)) return send(res, 200, await geminiLive()); throw e; }
     }
 
     if (req.method === 'POST' && url.pathname === '/v1/speak') {
@@ -145,7 +152,8 @@ export const server = createServer(async (req, res) => {
       if (!text) return send(res, 400, { error: 'No text' });
       const voice = config.voices.includes(b.voice) ? b.voice : config.defaultVoice;
       const t0 = Date.now();
-      const { r, name } = await withFailover(config.keys.gemini || config.mock ? 'gemini' : 'openai', (p) => p.speak({ text, voice, style: clean(b.style, 200) || undefined }));
+      const first = config.mock ? 'gemini' : (config.speakProvider === 'openai' && config.keys.openai) || !config.keys.gemini ? 'openai' : 'gemini';
+      const { r, name } = await withFailover(first, (p) => p.speak({ text, voice, style: clean(b.style, 200) || undefined }));
       return send(res, 200, { audioBase64: r.audioBase64, mime: r.mime, voice, model: r.model, provider: name, ms: Date.now() - t0 });
     }
 

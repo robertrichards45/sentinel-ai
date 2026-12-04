@@ -92,7 +92,7 @@ test('speak returns a playable WAV and only allows listed voices', async () => {
   assert.equal(j.mime, 'audio/wav');
   assert.equal(Buffer.from(j.audioBase64, 'base64').toString('ascii', 0, 4), 'RIFF');
   const k = await (await post('/v1/speak', { text: 'Hi', voice: 'NotAVoice' }, token)).json();
-  assert.equal(k.voice, 'Sulafat');
+  assert.equal(k.voice, 'marin');
   assert.equal((await post('/v1/speak', { text: '   ' }, token)).status, 400);
   assert.equal((await post('/v1/speak', { text: 'hi' })).status, 401);
 });
