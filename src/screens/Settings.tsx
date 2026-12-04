@@ -1,3 +1,4 @@
+import { wakeWordHealth } from '../wakeWord';
 import React, { useEffect, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import * as Sharing from 'expo-sharing';
@@ -140,6 +141,7 @@ export default function Settings() {
       <Card title="Voice">
         <Toggle label="Daily heads-up" hint="The first time your glasses connect each day, Alice tells you what's on your calendar today." value={s.dailyHeadsUp} onChange={(v) => updateSettings({ dailyHeadsUp: v })} />
         <Toggle label={'"Hey Alice"'} hint={'Say "Hey Alice" to start talking, no Siri. Uses the phone\'s microphone and Apple\'s on-device recognition (nothing is sent until she wakes). Works while Alice is open or in the background, not after you swipe her closed.'} value={s.heyAlice} onChange={(v) => updateSettings({ heyAlice: v })} />
+        <BackgroundStatus on={s.heyAlice} />
         {gInfo.caps.dataLink ? <>
         <Toggle label="Conversation through the glasses" hint="Press the glasses button and just talk. Alice hears when you stop, answers, then listens for a follow-up, like the Wheat app." value={s.glassesConversation} onChange={(v) => updateSettings({ glassesConversation: v })} />
         <Toggle label="Hear Alice in the glasses" hint="Connects the glasses to your iPhone as Bluetooth headphones (the same way the Wheat app does), so Alice's voice, and music, play through them." value={s.glassesAudio} onChange={(v) => updateSettings({ glassesAudio: v })} />
@@ -300,5 +302,21 @@ function Connections() {
       <Btn kind="ghost" title="Add connection" disabled={!hookName.trim() || !/^https:\/\//i.test(hookUrl.trim())} onPress={() => { updateSettings({ webhooks: [...(s.webhooks ?? []), { name: hookName.trim(), url: hookUrl.trim() }].slice(0, 30) }); setHookName(''); setHookUrl(''); }} />
       {msg ? <Text style={S.dim}>{msg}</Text> : null}
     </Card>
+  );
+}
+
+/** Live check: will Alice hear "Hey Alice" when you switch to another app right now? */
+function BackgroundStatus({ on }: { on: boolean }) {
+  const [h, setH] = React.useState(wakeWordHealth());
+  React.useEffect(() => { const t = setInterval(() => setH(wakeWordHealth()), 1500); return () => clearInterval(t); }, []);
+  const [text, color] = !on ? ['Off: Alice only hears you while she is on screen.', C.sub]
+    : h.running || h.busy ? ['Listening now. Alice will hear "Hey Alice" in other apps and with the phone locked (not after you swipe her closed).', C.mint]
+    : h.paused ? ['Paused for a minute after repeated errors. It restarts by itself.', C.amber]
+    : ['Starting…', C.amber];
+  return (
+    <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-start' }}>
+      <View style={{ width: 8, height: 8, borderRadius: 4, marginTop: 6, backgroundColor: color }} />
+      <Text style={[S.dim, { flex: 1 }]}>{text}</Text>
+    </View>
   );
 }

@@ -21,7 +21,7 @@ import { goToSleep, wakeUp } from '../quiet';
 import { VOICE_PRESET, enableVoiceSession, chooseInput, stopSpeaking, prepareRecorder, onSpeaking, speak } from '../voice';
 import { Orb, VoiceBars, OrbState } from '../Orb';
 import { LiveCamera } from '../LiveCamera';
-import { onLook } from '../triggers';
+import { onLook, onAsk } from '../triggers';
 import { Btn, C, Card, F, Glass, Ionicons, S, tick } from '../ui';
 import { CoverGlance } from './CoverGlance';
 
@@ -124,6 +124,10 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
   fallbackRef.current = () => { speak("My live voice isn't available right now, so I'll answer one question at a time. Go ahead.").catch(() => {}).finally(() => listenHandsFree()); };
   const [look, setLook] = useState(false);
   useEffect(() => onLook((on) => setLook(on)), []);
+  // A shortcut on Home ("What's my day?"): in a live conversation she hears it as if you said it.
+  const askRef = useRef<(t: string) => void>(() => {});
+  askRef.current = (t: string) => { if (liveOn) live.sendText(t, true); else run({ text: t }); };
+  useEffect(() => onAsk((t) => askRef.current(t)), []);
   useEffect(() => onListenRequest(() => (offlineNow() ? offlineTurn() : useLive ? (liveOn ? undefined : toggleLive()) : listenHandsFree())));
 
   const start = async (fromHandsFree = false) => {

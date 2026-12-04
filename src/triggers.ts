@@ -52,3 +52,14 @@ export const setLook = (on: boolean) => {
 let tourFn: (() => void) | null = null;
 export const onTour = (fn: () => void) => { tourFn = fn; return () => { if (tourFn === fn) tourFn = null; }; };
 export const showTour = () => tourFn?.();
+
+/** Ask Alice something from another screen (Home shortcuts). Delivered when the Talk screen is mounted. */
+type AskFn = (text: string) => void;
+let askHandler: AskFn | null = null;
+let pendingAsk: string | null = null;
+export const onAsk = (fn: AskFn) => {
+  askHandler = fn;
+  if (pendingAsk) { const t = pendingAsk; pendingAsk = null; setTimeout(() => fn(t), 300); }
+  return () => { if (askHandler === fn) askHandler = null; };
+};
+export const requestAsk = (text: string) => { if (askHandler) askHandler(text); else pendingAsk = text; };

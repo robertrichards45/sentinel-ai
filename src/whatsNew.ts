@@ -8,6 +8,11 @@ import { readJson, writeJson } from './storage';
 import { getSettings } from './settings';
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
+  { version: '0.24.0', date: '2026-12-04', items: [
+    'A new app icon and opening screen',
+    'Home now shows what\'s next on your calendar, plus one-tap shortcuts: My day, Look, Remind me and Music',
+    'Settings shows whether I can hear Hey Alice while you\'re in other apps',
+  ] },
   { version: '0.23.0', date: '2026-12-04', items: [
     'My voice and brain now run on OpenAI, with new natural voices to pick from in Settings (Marin is the default)',
     'Real-time back-and-forth conversation works again, and you can still interrupt me any time',
