@@ -104,3 +104,9 @@ export function restartWakeWord() { stop(); pauseUntil = 0; quickFails = 0; setT
 whenSleeping(() => { if (isDeepAsleep()) { stop(); keepAliveOff(); note('wake-paused-by-user', {}); } });
 whenWoken(() => { setTimeout(() => { if (enabled && !aliceBusy()) start(); updateKeepAlive(); }, 500); });
 setLiveCheck(() => live.state !== 'off' && live.state !== 'error');
+
+// Diagnostics: each time Alice goes to the background, record whether she can still hear you there.
+AppState.addEventListener('change', (st) => {
+  if (st !== 'background') return;
+  note('bg-status', { heyAlice: !!getSettings().heyAlice, enabled, running, busy: aliceBusy(), deepAsleep: isDeepAsleep(), paused: Date.now() < pauseUntil, live: live.state });
+});

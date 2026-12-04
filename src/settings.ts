@@ -30,7 +30,8 @@ export type Settings = {
   toured: boolean; // has seen the 'what Alice can do' tour
   noiseFilter: boolean; // ignore background noise on the phone mic
   cameraHidden: boolean; // live camera runs without showing the preview
-  foldable?: boolean; // this phone has been seen unfolded (iPhone Duo, Galaxy Z Fold)
+  foldable?: boolean;
+  bgSetup?: number; // one-time upgrade: turn on background listening (0.22) // this phone has been seen unfolded (iPhone Duo, Galaxy Z Fold)
   customWords: string[]; // names/words to bias speech recognition toward
   shortcuts: string[]; // Siri Shortcut names Alice may run
   emergencyContacts: string[]; // names from Contacts, or phone numbers
@@ -75,7 +76,7 @@ export const DEFAULTS: Settings = {
   customWords: [],
   shortcuts: [],
   emergencyContacts: [],
-  heyAlice: false,
+  heyAlice: true, // on by default so Alice hears you while you're in other apps
   glassesConversation: false, // off until Robert approves the commands
   glassesAudio: false, // off until Robert approves the command
 };
@@ -84,7 +85,10 @@ let cache: Settings = DEFAULTS;
 const listeners = new Set<(s: Settings) => void>();
 
 export async function loadSettings() {
-  cache = await readJson('settings.json', DEFAULTS);
+  cache = { ...DEFAULTS, ...(await readJson('settings.json', DEFAULTS)) };
+  // 0.22: Alice should keep listening for "Hey Alice" while you use other apps. Installs from before
+  // this had it off by default, so turn it on once (it can still be switched off in Settings).
+  if ((cache.bgSetup ?? 0) < 1) { cache = { ...cache, heyAlice: true, bgSetup: 1 }; await writeJson('settings.json', cache); }
   listeners.forEach((l) => l(cache));
   return cache;
 }

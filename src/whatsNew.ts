@@ -8,6 +8,10 @@ import { readJson, writeJson } from './storage';
 import { getSettings } from './settings';
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
+  { version: '0.22.0', date: '2026-12-04', items: [
+    'Hey Alice is now on, so I can hear you while you use other apps or with the phone locked. Just don\'t swipe me closed',
+    'If my main AI account runs out of credit, I automatically switch to the backup so I keep answering',
+  ] },
   { version: '0.21.0', date: '2026-11-28', items: [
     'A more polished look: glass that catches the light, a gliding tab highlight, smooth screen changes and a soft tap you can feel',
     'If my live voice is ever unavailable, I keep going one question at a time instead of going quiet',
