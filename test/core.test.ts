@@ -18,6 +18,8 @@ import { NoiseGate, saysNoMemory, looksSpanish } from '../src/liveCore';
 import { writeFileSync, mkdirSync } from 'fs';
 import { routeState, describeDevices, routeChange, classify } from '../src/deviceRouteCore';
 import { choosePictureSize } from '../src/vision';
+import { zipSync, strToU8, zlibSync } from 'fflate';
+import { docxText, pdfText, timeHint, searchIndex, describeHit, difference, concepts, datesIn } from '../src/fileSearchCore';
 import { parsePhotoFiling } from '../src/photoCore';
 import { addPersonNote, findPerson, describePerson } from '../src/peopleCore';
 import { chunksForReading } from '../src/speechCore';
@@ -575,6 +577,36 @@ check('entry urls', entryFromUrl('alice://talk') === 'talk' && entryFromUrl('ali
   check('cam: Android picks ~2MP 4:3, not full sensor', ['1920x1440', '1600x1200'].includes(choosePictureSize(andr)!));
   check('cam: nothing usable = default', choosePictureSize(['640x480']) === undefined);
   check('cam: only High preset', choosePictureSize(['High', 'Low']) === 'High');
+}
+
+// ---- file search ----
+{
+const docx = zipSync({'word/document.xml': strToU8('<w:document><w:body><w:p><w:r><w:t>Hello &amp; welcome</w:t></w:r></w:p><w:p><w:r><w:t>Line two</w:t></w:r></w:p></w:body></w:document>')});
+check('docx', docxText(docx)==='Hello & welcome\nLine two');
+const content = 'BT /F1 12 Tf 72 700 Td (Discount Tire Invoice) Tj T* [(4 ) -300 (tires) ] TJ (Date: 07/12/2026) Tj ET';
+const z = zlibSync(strToU8(content));
+const pdf = new Uint8Array([...strToU8('%PDF-1.4\n1 0 obj << /Length '+z.length+' /Filter /FlateDecode >>\nstream\n'), ...z, ...strToU8('\nendstream\nendobj\n%%EOF')]);
+const pt = pdfText(pdf); check('pdf text', /Discount Tire Invoice/.test(pt) && /4 tires/.test(pt) && /07\/12\/2026/.test(pt));
+const now = new Date(2026, 11, 5);
+const r = timeHint('the receipt for the tires I bought last summer', now)!;
+check('last summer in Dec = 2026', new Date(r.from).getFullYear()===2026 && new Date(r.from).getMonth()===5 && new Date(r.to).getMonth()===8);
+check('last summer in July = previous', new Date(timeHint('last summer', new Date(2027,6,1))!.from).getFullYear()===2026);
+check('this winter in Jan', new Date(timeHint('this winter', new Date(2027,0,10))!.from).getFullYear()===2026);
+check('in March', new Date(timeHint('my lease from March', now)!.from).getMonth()===2);
+check('concepts', JSON.stringify(concepts('Find the receipt for the tires I bought last summer').map(c=>c[0]))==='["receipt","tire"]');
+check('dates', datesIn('Date: 07/12/2026 and June 3, 2026').length===2);
+const E=(rel:string,text:string,mtime:number,size=1000)=>({folderId:'f',folderName:'Documents',rel,uri:'x',size,mtime,text,method:rel.endsWith('pdf')?'pdf-ocr':'text'});
+const idx=[E('Scans/scan_004.pdf','DISCOUNT TIRE  Invoice 88123\n4 x Michelin tires  Total $812.44\nDate 07/12/2026',new Date(2026,6,12).getTime()),
+ E('Scans/scan_005.pdf','Costco receipt groceries total $120.10 06/30/2026',new Date(2026,5,30).getTime()),
+ E('Work/tire_notes.txt','ideas for tire rotation schedule',new Date(2025,1,1).getTime()),
+ E('Car/tires_quote_2025.pdf','Quote for tires total $790.00 05/02/2025',new Date(2025,4,2).getTime())];
+const s=searchIndex(idx,'Find the receipt for the tires I bought last summer',now);
+check('vague-named scan found first', s.hits[0].e.rel==='Scans/scan_004.pdf');
+check('describe has name/where/match', /scan_004\.pdf, in Documents\/Scans/.test(describeHit(s.hits[0])) && /07\/12\/2026/.test(describeHit(s.hits[0])) && /scan/.test(describeHit(s.hits[0])));
+const two=[E('A/receipt_tires.pdf','Tire receipt total $812.44 07/12/2026',new Date(2026,6,12).getTime()), E('B/receipt_tires (1).pdf','Tire receipt total $640.00 08/20/2026',new Date(2026,7,20).getTime())];
+const s2=searchIndex(two,'tire receipt last summer',now); check('two similar = close', s2.close);
+check('difference mentions dates/amounts', /07\/12\/2026|08\/20\/2026/.test(difference(s2.hits[0],s2.hits[1])) && /\$/.test(difference(s2.hits[0],s2.hits[1])));
+check('no match = empty', searchIndex(idx,'passport photo',now).hits.length===0);
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');

@@ -8,7 +8,7 @@ import { AppState } from 'react-native';
  */
 import { ExpoSpeechRecognitionModule } from 'expo-speech-recognition';
 import { getSettings, onSettings } from './settings';
-import { appMicBusy } from './micState';
+import { appMicBusy, phoneMicOn, setMicHandoff } from './micState';
 import { onSpeaking } from './voice';
 import { live } from './live';
 import { wakeInterrupted, updateKeepAlive, setLiveCheck, off as keepAliveOff } from './keepAlive';
@@ -16,6 +16,7 @@ import { isDeepAsleep, whenSleeping, whenWoken } from './quiet';
 import { glassesVoiceActive } from './glassesVoice';
 import { wake } from './triggers';
 import { note } from './diary';
+import { deviceState } from './deviceRoute';
 import { wakeUp } from './quiet';
 
 const WAKE = /\b(hey|hi|hay|okay|ok)[\s,.!]*(alice|alyce|alis|allis|elise|alys)\b/i;
@@ -31,12 +32,19 @@ let quickFails = 0;
 let pauseUntil = 0;
 onSpeaking((on) => { speaking = on; });
 
-const aliceBusy = () => isDeepAsleep() || speaking || appMicBusy() || glassesVoiceActive() || (live.state !== 'off' && live.state !== 'error');
+let handoffUntil = 0;
+let lentUntil = 0; // the conversation is opening its mic: don't grab it back meanwhile
+let blockedInBg = false;
+// While the conversation connects, Hey Alice keeps the mic (the conversation takes it over right before its
+// own mic opens). Right after a hand-back, ignore appMicBusy's 3 s tail.
+const aliceBusy = () => Date.now() < lentUntil || isDeepAsleep() || speaking || glassesVoiceActive() || live.micActive() || (Date.now() < handoffUntil ? phoneMicOn() : appMicBusy());
+const inBg = () => AppState.currentState !== 'active';
 
 function start() {
   if (running || !enabled || aliceBusy() || Date.now() < pauseUntil) return;
+  if (blockedInBg && inBg()) return; // iOS refused the mic in the background; retried when Alice is opened
   running = true; startedAt = Date.now();
-  if (AppState.currentState !== 'active') note('wake-start-bg', {});
+  if (inBg()) note('wake-start-bg', {});
   try {
     ExpoSpeechRecognitionModule.start({
       lang: 'en-US',
@@ -60,8 +68,10 @@ ExpoSpeechRecognitionModule.addListener('result', (ev: any) => {
   const text = (ev?.results ?? []).map((r: any) => r?.transcript ?? '').join(' ');
   if (!heardWakeWord(text) || Date.now() - lastWake < 4000) return;
   lastWake = Date.now();
-  note('wake-word');
+  note('wake-word', { bg: inBg(), mic: deviceState().mic.kind });
   wakeUp();
+  // In the background keep listening: the conversation takes the mic over without a gap (see micState).
+  if (inBg()) { wake(); return; }
   stop();
   setTimeout(wake, 500); // let iOS release the microphone before Alice opens it
 });
@@ -75,8 +85,11 @@ function ended() {
   // be long enough for iOS to suspend the app).
   setTimeout(() => { if (enabled && !aliceBusy()) start(); }, 200);
 }
-ExpoSpeechRecognitionModule.addListener('end', ended);
-ExpoSpeechRecognitionModule.addListener('error', (e: any) => { if (e?.error === 'interrupted') wakeInterrupted(); ended(); if (e?.error && e.error !== 'no-speech' && e.error !== 'aborted') note('wake-error', { error: e.error, msg: e.message }); });
+let endWaiters: (() => void)[] = [];
+ExpoSpeechRecognitionModule.addListener('end', () => { const w = endWaiters; endWaiters = []; w.forEach((f) => f()); ended(); });
+ExpoSpeechRecognitionModule.addListener('error', (e: any) => {
+  if (e?.error === 'audio-capture' && inBg()) { blockedInBg = true; running = false; note('wake-bg-blocked', { msg: String(e?.message ?? '').slice(0, 80) }); return; }
+  if (e?.error === 'interrupted') wakeInterrupted(); ended(); if (e?.error && e.error !== 'no-speech' && e.error !== 'aborted') note('wake-error', { error: e.error, msg: e.message }); });
 
 async function setEnabled(on: boolean) {
   if (on === enabled) return;
@@ -94,10 +107,26 @@ async function setEnabled(on: boolean) {
   }
 }
 
+setMicHandoff({
+  release: () => new Promise<void>((res) => {
+    lentUntil = Date.now() + 5000;
+    if (!running) return res();
+    endWaiters.push(res);
+    stop();
+    setTimeout(res, 300); // don't wait longer than this for iOS to report the end
+  }),
+  takeBack: () => {
+    if (!enabled) return;
+    handoffUntil = Date.now() + 3500; lentUntil = 0; pauseUntil = 0; quickFails = 0;
+    start();
+    if (!running) setTimeout(() => { if (enabled && !aliceBusy()) start(); }, 150);
+  },
+});
+
 onSettings((s) => { setEnabled(!!s.heyAlice); });
 export const wakeWordReady = () => setEnabled(!!getSettings().heyAlice);
 /** For self-repair: is "Hey Alice" supposed to be on, and has it been idle (not listening) too long? */
-export const wakeWordHealth = () => ({ enabled, running, idleMs: running ? 0 : Date.now() - startedAt, busy: aliceBusy(), paused: Date.now() < pauseUntil });
+export const wakeWordHealth = () => ({ enabled, running, idleMs: running ? 0 : Date.now() - startedAt, busy: aliceBusy(), paused: Date.now() < pauseUntil, blocked: blockedInBg });
 export function restartWakeWord() { stop(); pauseUntil = 0; quickFails = 0; setTimeout(() => { if (enabled && !aliceBusy()) start(); }, 300); }
 
 // "Stop listening": mic fully off (orange dot goes away) until you wake her; then Hey Alice comes back.
@@ -107,6 +136,15 @@ setLiveCheck(() => live.state !== 'off' && live.state !== 'error');
 
 // Diagnostics: each time Alice goes to the background, record whether she can still hear you there.
 AppState.addEventListener('change', (st) => {
+  // Opened again after iOS refused the mic in the background: listen again right away.
+  if (st === 'active' && (blockedInBg || Date.now() < pauseUntil)) { blockedInBg = false; restartWakeWord(); return; }
   if (st !== 'background') return;
   note('bg-status', { heyAlice: !!getSettings().heyAlice, enabled, running, busy: aliceBusy(), deepAsleep: isDeepAsleep(), paused: Date.now() < pauseUntil, live: live.state });
 });
+
+// Diagnostics: while Alice is in the background, a heartbeat every 2 minutes shows whether she is still
+// running and listening (e.g. after the phone has been locked for 10 minutes). No audio or words are logged.
+setInterval(() => {
+  if (!inBg() || !getSettings().heyAlice) return;
+  note('bg-alive', { listening: running, busy: aliceBusy(), blocked: blockedInBg, paused: Date.now() < pauseUntil, live: live.state, mic: deviceState().mic.kind, out: deviceState().output.kind });
+}, 120000);

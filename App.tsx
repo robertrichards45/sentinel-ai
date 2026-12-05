@@ -24,6 +24,7 @@ import { onGlassesButton } from './src/glassesState';
 import { requestListen, requestAsk, isTalkLink, onWake, parseAliceLink } from './src/triggers';
 import { onEntry, entryFromUrl, Entry } from './src/entry';
 import { startDeviceWatch } from './src/deviceRoute';
+import { startAndroidListening } from './src/androidListening';
 import { ScanHost, requestScan } from './src/screens/ScanReview';
 import { notesRunning, startNotes, stopNotes } from './src/meetingNotes';
 import { readThis } from './src/readAloud';
@@ -156,6 +157,7 @@ function Shell() {
       if (getSettings().glassesModel && !getSettings().toured) setTour(true); // existing users see the tour once
       setReady(true);
       startDeviceWatch(); // which mic / speaker / camera are really in use (phone-only too)
+      startAndroidListening(); // Android: microphone foreground service for background "Hey Alice"
       if (getSettings().glassesModel) {
         startGlasses(); // connects G2's data link; other glasses are plain iPhone Bluetooth audio
         if (!glassesInfoActive().caps.dataLink) maybeHeadsUp(2000);

@@ -1,12 +1,13 @@
 import { note } from './diary';
-import { whenSleeping, goToSleep } from './quiet';
+import { AppState } from 'react-native';
+import { whenSleeping, goToSleep, isDeepAsleep } from './quiet';
 
 /** Phrases that end the conversation immediately, whatever the AI makes of them. */
 export const STOP_WORDS = /\b(stop listening|stop listening to me|go to sleep|that'?s all(?: for now)?|good ?bye,? alice|bye,? alice|alice,? stop|be quiet|quit listening|you can stop|stop the conversation|end the conversation)\b/i;
 /** Of those, the ones that also turn "Hey Alice" off until you wake her by hand. */
 export const DEEP_STOP_WORDS = /\b(stop listening|stop listening to me|go to sleep|be quiet|quit listening)\b/i;
 import { setLiveRestarter } from './liveRestart';
-import { setPhoneMic } from './micState';
+import { setPhoneMic, releaseWakeMic, returnMicToWake } from './micState';
 /**
  * Real-time conversation with Alice (Gemini Live), ChatGPT-voice style:
  * the microphone streams continuously, Alice answers in ~1-2 s, and you can interrupt her.
@@ -87,6 +88,8 @@ const TOOLS = [
   { name: 'report_problem', description: 'Add a problem report to Alice\'s diagnostic log, in the user\'s words, when they say something went wrong ("log that", "that didn\'t work", "note a problem").', parameters: { type: 'OBJECT', properties: { text: { type: 'STRING' } }, required: ['text'] } },
   { name: 'weather', description: 'Live weather and forecast. Omit place for the user\'s current location.', parameters: { type: 'OBJECT', properties: { place: { type: 'STRING' }, days: { type: 'NUMBER' } } } },
   { name: 'where_am_i', description: "Tell the user where they are (street/city).", parameters: { type: 'OBJECT', properties: {} } },
+  { name: 'find_files', description: 'Search files on the phone in the folders the user approved (Settings > Choose folders), by file name AND by what is inside (PDF, Word, text, scans). Use for "find the receipt for the tires I bought last summer", "where is my lease". Pass the user\'s own words as query. Read back the file name, where it is and what matched; if two files could be right, say both and the difference.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' } }, required: ['query'] } },
+  { name: 'open_file', description: 'Open file number n (default 1) from the last file search, e.g. "open it", "open the second one".', parameters: { type: 'OBJECT', properties: { n: { type: 'NUMBER' } } } },
   { name: 'look_closer', description: 'Take a sharp, high-resolution picture with the phone camera right now (Show Alice must be open). Call it for "read this", "what does this say", "look closer", small print, labels, screens, or whenever the live view is not clear enough to read. Then read only what is actually legible.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'device_status', description: 'Which microphone, speaker/earpiece/glasses output and camera Alice is using right now, read from the phone. Call it when asked "are you using my glasses?", "what mic are you using?" and say exactly what it returns.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'agenda', description: 'What is coming up: calendar events and reminders for the next N days (default 7). Use for "what do I have today/this week/on Tuesday".', parameters: { type: 'OBJECT', properties: { days: { type: 'NUMBER' } } } },
@@ -145,7 +148,10 @@ class LiveSession {
   private get inRate() { return this.provider === 'openai' ? 24000 : 16000; }
   private b64 = (f: Float32Array) => { const pcm = floatToPcm16(f); return Buffer.from(pcm.buffer as ArrayBuffer, pcm.byteOffset, pcm.byteLength).toString('base64'); };
   /** Sends one chunk of microphone audio (16 kHz or 24 kHz mono floats, matching inRate). */
+  private audioNoted = false;
   private sendPcm(ws: WebSocket, f: Float32Array) {
+    // Diagnostics (no audio or words logged): the first time the conversation's audio reaches the AI.
+    if (!this.audioNoted && this.role === 'chat') { this.audioNoted = true; note('live-audio', { mic: deviceState().mic.kind, verified: deviceState().mic.verified, bg: AppState.currentState !== 'active', afterMs: Date.now() - this.t0 }); }
     if (this.provider === 'openai') ws.send(JSON.stringify({ type: 'input_audio_buffer.append', audio: this.b64(f) }));
     else ws.send(JSON.stringify({ realtimeInput: { audio: { data: this.b64(f), mimeType: 'audio/pcm;rate=16000' } } }));
   }
@@ -171,11 +177,12 @@ class LiveSession {
   private muted = false; // drop the rest of a reply you cut off
   private gate = new NoiseGate();
   private set(s: LiveState, detail?: string) {
-    if (s === 'error' || (s === 'listening' && this.state === 'connecting')) note(s === 'error' ? 'live-error' : 'live-connected', { detail, ms: Date.now() - this.t0 }); if (this.state === 'speaking' && s !== 'speaking') this.spokeAt = Date.now(); setPhoneMic(this.useMic && s !== 'off' && s !== 'error'); if (s !== this.state) this.stateSince = Date.now(); this.state = s; this.detail = detail ?? ''; this.ev.state(s, detail); }
+    if (s === 'error' || (s === 'listening' && this.state === 'connecting')) note(s === 'error' ? 'live-error' : 'live-connected', { detail, ms: Date.now() - this.t0 }); if (this.state === 'speaking' && s !== 'speaking') this.spokeAt = Date.now(); setPhoneMic(!!this.recorder && s !== 'off' && s !== 'error'); if (s !== this.state) this.stateSince = Date.now(); this.state = s; this.detail = detail ?? ''; this.ev.state(s, detail); }
 
   /** mic:false = no phone microphone; the words come from the glasses' own mic via sendText (glasses button). */
   useMic = true;
   async start(opts: { mic?: boolean } = {}) {
+    if (this.role === 'chat') { this.audioNoted = false; note('live-open', { bg: AppState.currentState !== 'active', mic: opts.mic !== false }); }
     if (this.state !== 'off' && this.state !== 'error') return;
     if (this.role === 'chat' && speaker.state !== 'off') await speaker.stop(); // one audio session at a time
     this.useMic = opts.mic !== false;
@@ -308,6 +315,7 @@ class LiveSession {
 
   private async startMic() {
     if (this.recorder) return;
+    await releaseWakeMic(); // "Hey Alice" kept the mic running until now (needed in the background)
     const rec = new AudioRecorder({ iosVoiceProcessing: true }); // echo cancellation: Alice won't hear herself
     const rate = this.inRate;
     rec.onAudioReady({ sampleRate: rate, bufferLength: rate / 10, channelCount: 1 }, ({ buffer }) => {
@@ -627,14 +635,19 @@ class LiveSession {
   private async teardown() {
     const ws = this.ws; this.ws = null; this.camItem = null;
     try { ws?.close(); } catch {}
+    const hadMic = !!this.recorder;
     try { this.recorder?.clearOnAudioReady(); await this.recorder?.stop(); } catch {}
     this.recorder = null;
+    if (hadMic) { setPhoneMic(false); returnMicToWake(); } // straight back to "Hey Alice", no gap
     try { this.queue?.stop(); } catch {}
     this.queue = null;
     try { await this.ctx?.close(); } catch {}
     this.ctx = null;
-    try { await AudioManager.setAudioSessionActivity(false); } catch {}
+    // Keep the audio session active while "Hey Alice" is on: a background app can't reactivate it.
+    if (!getSettings().heyAlice || isDeepAsleep()) { try { await AudioManager.setAudioSessionActivity(false); } catch {} }
   }
+  /** Is the conversation's microphone open right now? */
+  micActive() { return !!this.recorder; }
 }
 
 onDevices((_, change) => { if (change && live.state !== 'off' && live.state !== 'error') live.addContext(change); });

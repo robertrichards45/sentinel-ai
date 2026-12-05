@@ -8,6 +8,21 @@ let lastOff = 0;
 export const setPhoneMic = (on: boolean) => { if (phoneMic && !on) lastOff = Date.now(); phoneMic = on; };
 /** True while Alice listens, and for 3 s after (the glasses lower their flag a little late). */
 export const appMicBusy = () => phoneMic || Date.now() - lastOff < 3000;
+/** Is some part of Alice recording right now (no 3 s tail)? */
+export const phoneMicOn = () => phoneMic;
+
+/**
+ * Microphone hand-off between "Hey Alice" and the conversation, with no gap. iOS lets a background app
+ * keep its microphone running, but refuses to START it from the background once it has been idle
+ * (error 560557684 / '!int' in the diary, 2026-12-05). So in the background the wake word keeps listening
+ * until the conversation's microphone is about to open, and takes the microphone back the moment the
+ * conversation's microphone closes.
+ */
+type Handoff = { release: () => Promise<void>; takeBack: () => void };
+let handoff: Handoff | null = null;
+export const setMicHandoff = (h: Handoff) => { handoff = h; };
+export const releaseWakeMic = () => (handoff ? handoff.release() : Promise.resolve());
+export const returnMicToWake = () => { try { handoff?.takeBack(); } catch {} };
 
 /** Set by glassesVoice: lets the camera warning know a glasses conversation is running. */
 let sessionCheck: () => boolean = () => false;

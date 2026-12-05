@@ -13,6 +13,9 @@ export const RELEASES: { version: string; date: string; items: string[] }[] = [
     'Find and change calendar events: "find my dentist appointment next month", "when was my last eye exam?", "move my dentist appointment to Thursday at 3"',
     'Alice tells you truthfully which microphone, speaker and camera she is using, and notices when your glasses disconnect',
     'Show Alice sees much more clearly, uses the newest picture, and takes a sharp close-up when you say "read this"',
+    '"Hey Alice" keeps working in the background after a conversation ends (the microphone is handed straight back instead of switching off)',
+    'Find files by voice or text: choose folders in Settings, then say "find the receipt for the tires I bought last summer". Alice searches names and contents (PDF, Word, text, and scans on iPhone) on the phone and gives you an Open button',
+    'Android: a "Alice is listening" notification keeps "Hey Alice" working in the background',
   ] },
   { version: '0.25.0', date: '2026-12-05', items: [
     'One-tap Alice: put Talk to Alice or Take Notes on your Action button, add Alice widgets to your Home and Lock Screen, and add Alice to Control Center',

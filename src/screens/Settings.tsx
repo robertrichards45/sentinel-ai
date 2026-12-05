@@ -18,6 +18,7 @@ import { allModes } from '../modeStore';
 import { connSecret, homeControl } from '../connections';
 import { connectGmail, disconnectGmail, gmailConnected, gmailConfigured } from '../gmail';
 import { showTour } from '../triggers';
+import { listFolders, addFolder, removeFolder, refreshIndex, indexStatus, onFilesChanged, fileSearchSupported, Folder } from '../fileSearch';
 
 const STATUS_COLOR: Record<Status, string> = { tested: C.mint, built: C.violet, partial: C.amber, blocked: C.red, unsupported: C.sub, proposed: C.sub };
 
@@ -181,6 +182,8 @@ export default function Settings() {
         <Text style={S.dim}>Copy a link or some text, then say "Alice, read me this" (or "sum this up"). To read straight from the Share button: in the Shortcuts app, make a shortcut that shows in the Share Sheet, receives URLs and text, runs URL Encode on the Shortcut Input, then opens alice://read?url=[URL Encoded Text]. Name it Read with Alice. Ask me and I'll walk you through it.</Text>
       </Card>
 
+      <FoldersCard />
+
       <Card title="Words Alice should know">
         <Text style={S.dim}>Names or words she keeps mishearing (like Kylee). She also knows your contacts' names and the people and places you've told her about. You can say "Alice, learn the name Kylee, K-Y-L-E-E."</Text>
         <NameList items={s.customWords ?? []} onChange={(v) => updateSettings({ customWords: v })} placeholder="e.g. Kylee" />
@@ -323,6 +326,7 @@ function BackgroundStatus({ on }: { on: boolean }) {
   React.useEffect(() => { const t = setInterval(() => setH(wakeWordHealth()), 1500); return () => clearInterval(t); }, []);
   const [text, color] = !on ? ['Off: Alice only hears you while she is on screen.', C.sub]
     : h.running || h.busy ? ['Listening now. Alice will hear "Hey Alice" in other apps and with the phone locked (not after you swipe her closed).', C.mint]
+    : h.blocked ? ['iPhone stopped the microphone while Alice was in the background. Open Alice to turn Hey Alice back on.', C.amber]
     : h.paused ? ['Paused for a minute after repeated errors. It restarts by itself.', C.amber]
     : ['Starting…', C.amber];
   return (
@@ -330,5 +334,34 @@ function BackgroundStatus({ on }: { on: boolean }) {
       <View style={{ width: 8, height: 8, borderRadius: 4, marginTop: 6, backgroundColor: color }} />
       <Text style={[S.dim, { flex: 1 }]}>{text}</Text>
     </View>
+  );
+}
+
+/** Settings > Choose folders: read-only folders Alice may search ("find the receipt for the tires…"). */
+function FoldersCard() {
+  const [folders, setFolders] = React.useState<Folder[]>([]);
+  const [st, setSt] = React.useState(indexStatus());
+  const reload = React.useCallback(async () => { setFolders(await listFolders()); setSt(indexStatus()); }, []);
+  React.useEffect(() => { reload(); return onFilesChanged(reload); }, [reload]);
+  if (!fileSearchSupported()) return null;
+  return (
+    <Card title="Choose folders">
+      <Text style={S.dim}>Pick folders Alice may search by voice or text. Access is read-only: she never changes, moves or deletes anything. She searches file names and what's inside PDFs, Word and text files (and scans and photos on iPhone). The search index stays on this phone; only the matching file name and line are used in the conversation.</Text>
+      {folders.map((f) => (
+        <View key={f.id} style={[S.row, { justifyContent: 'space-between', gap: 8 }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: C.text, fontFamily: F.medium }}>{f.name}</Text>
+            {!f.ok ? <Text style={[S.dim, { color: C.amber }]}>{f.error ?? 'Not reachable. Choose it again.'}</Text> : null}
+          </View>
+          <Btn kind="ghost" title="Remove access" onPress={async () => { await removeFolder(f.id); reload(); }} />
+        </View>
+      ))}
+      <View style={[S.row, { gap: 8 }]}>
+        <Btn style={{ flex: 1 }} icon="folder-open-outline" title="Choose a folder" onPress={async () => { await addFolder(); reload(); }} />
+        {folders.length ? <Btn kind="ghost" icon="refresh" title={st.busy ? 'Reading…' : 'Re-read'} disabled={st.busy} onPress={() => { refreshIndex('manual'); }} /> : null}
+      </View>
+      {folders.length ? <Text style={S.dim}>{st.busy ? 'Reading your files…' : st.indexedAt ? `${st.files} files ready to search (updated ${new Date(st.indexedAt).toLocaleTimeString()}).` : 'Files are read the first time you search.'}</Text> : null}
+      {st.problems.map((p, i) => <Text key={i} style={[S.dim, { color: C.amber }]}>{p}</Text>)}
+    </Card>
   );
 }

@@ -75,6 +75,8 @@ export type Action =
   | { type: 'agenda'; days?: number }
   | { type: 'device_status' }
   | { type: 'look_closer' }
+  | { type: 'find_files'; query: string }
+  | { type: 'open_file'; n?: number }
   | { type: 'set_mode'; mode: string }
   | { type: 'document'; title: string; format: 'pdf' | 'text'; content: string };
 
@@ -213,6 +215,8 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
     case 'glasses_status': return { type: 'glasses_status' };
     case 'device_status': return { type: 'device_status' };
     case 'look_closer': return { type: 'look_closer' };
+    case 'find_files': return typeof a.query === 'string' && a.query.trim() ? { type: 'find_files', query: a.query.trim().slice(0, 200) } : null;
+    case 'open_file': return { type: 'open_file', n: Number.isFinite(+a.n) && +a.n >= 1 ? Math.floor(+a.n) : undefined };
     case 'agenda': { const d = Number(a.days); return Number.isFinite(d) && d >= 1 && d <= 31 ? { type: 'agenda', days: Math.round(d) } : { type: 'agenda' }; }
     case 'stop_listening': return { type: 'stop_listening' };
     case 'briefing': return { type: 'briefing' };
@@ -301,6 +305,8 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"stop_listening"}   when the user says stop listening, go to sleep, that's all, leave me alone, be quiet, or ends the conversation
 {"type":"report_problem","text":"what went wrong, in the user's words"}   when the user reports a problem or bug with you, the app or the glasses ("note that...", "log a problem", "that didn't work")
 {"type":"glasses_status"}
+{"type":"find_files","query":"receipt for the tires I bought last summer"}   search files in the folders the user approved, by name AND contents (PDF, Word, scans); use the user's own words
+{"type":"open_file","n":1}   open file n from the last file search (default 1)
 {"type":"device_status"}   which mic, speaker and camera Alice is really using ("are you using my glasses?")
 {"type":"agenda","days":7}   what's coming up / what do I have today, this week, on Tuesday (calendar + reminders)
 {"type":"set_mode","mode":"<mode id>"}

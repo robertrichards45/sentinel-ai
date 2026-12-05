@@ -57,6 +57,26 @@ public class AliceNativeModule: Module {
       #endif
     }
 
+    // ---- "Choose folders" (read-only file search) ----
+    AsyncFunction("pickFolder") { (promise: Promise) in
+      guard let vc = self.appContext?.utilities?.currentViewController() else { promise.resolve(nil); return }
+      FolderAccess.shared.pick(from: vc) { r in promise.resolve(r) }
+    }.runOnQueue(.main)
+
+    Function("listFolders") { () -> [[String: Any]] in FolderAccess.shared.list() }
+    Function("removeFolder") { (id: String) -> Bool in FolderAccess.shared.remove(id) }
+
+    AsyncFunction("walkFolder") { (id: String, maxFiles: Int) -> [String: Any] in
+      FolderAccess.shared.walk(id, maxFiles: maxFiles)
+    }
+    AsyncFunction("extractText") { (id: String, rel: String, maxChars: Int, ocr: Bool) -> [String: Any] in
+      FolderAccess.shared.extract(id, rel: rel, maxChars: maxChars, allowOCR: ocr)
+    }
+    AsyncFunction("openFile") { (id: String, rel: String, promise: Promise) in
+      guard let vc = self.appContext?.utilities?.currentViewController() else { promise.resolve(false); return }
+      promise.resolve(FolderAccess.shared.open(id, rel: rel, from: vc))
+    }.runOnQueue(.main)
+
     AsyncFunction("endMeetingActivity") { () -> Void in
       #if canImport(ActivityKit)
       if #available(iOS 16.2, *) {

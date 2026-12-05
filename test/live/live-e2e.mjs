@@ -61,6 +61,8 @@ const CASES = [
   ['move event', 'Move my dentist appointment to Thursday at 3.', any('edit_event', 'find_events')],
   ['device truth', 'Are you using my glasses right now?', any('device_status')],
   ['read small print', 'Read this label to me, the small print.', any('look_closer')],
+  ['find a file', 'Find the receipt for the tires I bought last summer.', any('find_files')],
+  ['open file', 'Open the second one.', any('open_file')],
   ['capabilities', 'What can you do?', any('capabilities', 'whats_new') ],
 ];
 

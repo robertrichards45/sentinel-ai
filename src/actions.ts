@@ -39,6 +39,7 @@ import { note, flushDiary } from './diary';
 import { Alert, Linking } from 'react-native';
 import * as Calendar from 'expo-calendar';
 import { refresh as refreshDevices } from './deviceRoute';
+import { findFiles, openNth } from './fileSearch';
 import { describeDevices } from './deviceRouteCore';
 import { addEvent, findEvents, editEvent, readList as readEvents, rememberList, fromLastList, describeFound, CalendarError } from './calendarKit';
 import { titleScore } from './calendarCore';
@@ -361,6 +362,8 @@ async function runActionInner(a: Action): Promise<string> {
       return glassesStatusText();
     // Live voice handles look_closer itself (it needs the open camera); in typed chat, point to a photo.
     case 'look_closer': return 'To read something small, tap Take photo and hold the phone steady, or open Show Alice in a live conversation and say "read this".';
+    case 'find_files': return (await findFiles(a.query)).said;
+    case 'open_file': return openNth(a.n ?? 1);
     case 'device_status': return describeDevices(await refreshDevices('asked'));
     case 'agenda':
       return agendaText(a.days ?? 7);

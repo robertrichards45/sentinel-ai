@@ -24,6 +24,7 @@ import { LiveCamera } from '../LiveCamera';
 import { onLook, onAsk } from '../triggers';
 import { Btn, C, Card, F, Glass, Ionicons, S, tick } from '../ui';
 import { CoverGlance } from './CoverGlance';
+import { lastFileHits, onFilesChanged, openFile } from '../fileSearch';
 
 const HINT: Record<string, string> = {
   general: 'Ask anything. Try "remind me to call the VA at 9 tomorrow".',
@@ -268,6 +269,8 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
         </Pressable>
       </Glass> : null}
 
+      <FileHits />
+
       {err ? (
         <Card tone="alert">
           <View style={S.row}><Ionicons name="alert-circle" size={18} color={C.red} /><Text style={[S.h2, { color: C.red, flex: 1 }]}>That didn't work</Text></View>
@@ -306,5 +309,25 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
         </View>
       ))}
     </ScrollView>
+  );
+}
+
+/** Files Alice just found: name, where it is, what matched, and an Open button (two shown when it's close). */
+function FileHits() {
+  const [hits, setHits] = React.useState(lastFileHits());
+  React.useEffect(() => onFilesChanged(() => setHits([...lastFileHits()])), []);
+  if (!hits.length) return null;
+  return (
+    <Card title="Files found">
+      {hits.slice(0, 3).map((h, i) => (
+        <View key={h.e.folderId + h.e.rel} style={{ gap: 4 }}>
+          <Text style={{ color: C.ink, fontFamily: F.semibold }}>{i + 1}. {h.e.rel.split('/').pop()}</Text>
+          <Text style={S.dim}>{[h.e.folderName, ...h.e.rel.split('/').slice(0, -1)].join(' › ')}{h.why.length ? ` · ${h.why.join('; ')}` : ''}</Text>
+          {h.snippet ? <Text style={S.dim} numberOfLines={3}>“{h.snippet}”</Text> : null}
+          <Btn kind="ghost" icon="open-outline" title="Open" onPress={() => { openFile(h); }} />
+        </View>
+      ))}
+      <Btn kind="ghost" title="Clear" onPress={() => setHits([])} />
+    </Card>
   );
 }
