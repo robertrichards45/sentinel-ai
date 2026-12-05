@@ -18,6 +18,7 @@ import { allModes } from '../modeStore';
 import { connSecret, homeControl } from '../connections';
 import { connectGmail, disconnectGmail, gmailConnected, gmailConfigured } from '../gmail';
 import { showTour } from '../triggers';
+import { accessMap, fixAccess, openAppSettings, Access } from '../permissions';
 import { listFolders, addFolder, removeFolder, refreshIndex, indexStatus, onFilesChanged, fileSearchSupported, Folder } from '../fileSearch';
 
 const STATUS_COLOR: Record<Status, string> = { tested: C.mint, built: C.violet, partial: C.amber, blocked: C.red, unsupported: C.sub, proposed: C.sub };
@@ -181,6 +182,8 @@ export default function Settings() {
       <Card title="Read with Alice">
         <Text style={S.dim}>Copy a link or some text, then say "Alice, read me this" (or "sum this up"). To read straight from the Share button: in the Shortcuts app, make a shortcut that shows in the Share Sheet, receives URLs and text, runs URL Encode on the Shortcut Input, then opens alice://read?url=[URL Encoded Text]. Name it Read with Alice. Ask me and I'll walk you through it.</Text>
       </Card>
+
+      <AccessCard />
 
       <FoldersCard />
 
@@ -385,5 +388,29 @@ function DiaryGroups() {
       {open === 'errors' ? Object.entries(byKind).sort((a, b) => b[1] - a[1]).map(([k, n]) => <Text key={k} style={S.dim}>{k}: {n}</Text>) : null}
       {open === 'reports' ? (reports as any[]).slice(-15).reverse().map((e, i) => <Text key={i} style={S.dim}>{new Date(e.t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}: {String(e.d?.text ?? '')}</Text>) : null}
     </View>
+  );
+}
+
+/** What Alice can use right now, and a one-tap fix for anything that's off. */
+function AccessCard() {
+  const [rows, setRows] = React.useState<Access[]>([]);
+  const load = React.useCallback(() => { accessMap().then(setRows).catch(() => {}); }, []);
+  React.useEffect(() => { load(); }, [load]);
+  const off = rows.filter((r) => r.ok !== true);
+  return (
+    <Card title="What Alice can use" right={<Btn kind="ghost" icon="refresh" title="Check" onPress={load} />}>
+      <Text style={S.dim}>{!rows.length ? 'Checking…' : off.length ? `${off.length} thing${off.length > 1 ? 's are' : ' is'} turned off. Tap Fix to turn it on.` : 'Everything Alice needs is turned on.'}</Text>
+      {rows.map((r) => (
+        <View key={r.key} style={[S.row, { justifyContent: 'space-between', gap: 8, minHeight: 44 }]}>
+          <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: r.ok ? C.mint : r.ok === null ? C.amber : C.red }} />
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: C.ink, fontFamily: F.medium, fontSize: 16 }}>{r.label}</Text>
+            <Text style={S.dim}>{r.ok ? `On: ${r.why}` : `Off: needed for ${r.why}`}</Text>
+          </View>
+          {r.ok ? null : <Btn kind="ghost" title="Fix" onPress={async () => { await fixAccess(r); setTimeout(load, 800); }} />}
+        </View>
+      ))}
+      <Btn kind="ghost" icon="settings-outline" title="Open Alice in the Settings app" onPress={() => { openAppSettings(); }} />
+    </Card>
   );
 }

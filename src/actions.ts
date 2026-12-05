@@ -41,6 +41,8 @@ import * as Calendar from 'expo-calendar';
 import { refresh as refreshDevices } from './deviceRoute';
 import { findFiles, openNth } from './fileSearch';
 import { requestPhoto } from './triggers';
+import { openAppSettings } from './permissions';
+import { openMadeFile } from './makeFile';
 import { describeDevices } from './deviceRouteCore';
 import { addEvent, findEvents, editEvent, readList as readEvents, rememberList, fromLastList, describeFound, CalendarError } from './calendarKit';
 import { titleScore } from './calendarCore';
@@ -364,6 +366,8 @@ async function runActionInner(a: Action): Promise<string> {
       return glassesStatusText();
     // Live voice handles look_closer itself (it needs the open camera); in typed chat, point to a photo.
     case 'look_closer': return 'To read something small, tap Take photo and hold the phone steady, or open Show Alice in a live conversation and say "read this".';
+    case 'open_made_file': return openMadeFile();
+    case 'open_settings': await openAppSettings().catch(() => {}); return 'Opening my page in Settings. Turn on what I need, then come back.';
     case 'show_photo': return requestPhoto() ? 'Opening your photos. Pick the picture and I\'ll look at it.' : 'Open Alice on the main screen and tap the photo button, then pick the picture.';
     case 'find_files': return (await findFiles(a.query)).said;
     case 'open_file': return openNth(a.n ?? 1);

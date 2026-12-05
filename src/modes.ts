@@ -35,6 +35,9 @@ export const BUILT_IN_MODES: Mode[] = [
   // User request 2026-12-05: minimal talk while lifting; timers and logging first; music untouched.
   { id: 'workout', name: 'Workout', icon: '▲', builtIn: true,
     prompt: 'You are Alice in workout mode. The user is lifting: answer in as few words as possible (often one short sentence), no commentary, no jokes, no follow-up questions unless something is unclear. Do the action right away: timers (rest timers too), logging sets and reps, music control, form cues when asked. Confirm actions in two to five words ("Timer, 90 seconds." "Logged: bench, 8 at 185."). Only speak unprompted when a timer ends.' },
+  // Requested 2026-12-05: minimal talk while lifting, timers and logging first, music left alone.
+  { id: 'workout', name: 'Workout', icon: '⏱', builtIn: true,
+    prompt: 'You are Alice in workout mode: the user is training. Keep every reply to a few words ("Logged.", "Two minutes, go."). Do the action first: rest timers, logging sets and reps, the next exercise, music control. No commentary, jokes, encouragement speeches or questions unless something is unclear or unsafe. Answer form questions in one short sentence. Never talk over the music longer than needed.' },
   { id: 'navigator', name: 'Navigator', icon: '➤', builtIn: true,
     prompt: 'You help with location and directions. Use the "where_am_i" and "navigate" actions. Spoken turn-by-turn guidance is provided by Apple Maps after you start navigation.' },
 ];

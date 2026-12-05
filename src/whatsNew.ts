@@ -17,6 +17,16 @@ export const RELEASES: { version: string; date: string; items: string[] }[] = [
     'Health access is kept when you install Alice with Sideloadly (if your Apple ID allows it)',
     'Easier-to-read secondary text',
   ] },
+  { version: '0.27.0', date: '2026-12-05', items: [
+    '"Stop listening" ends the conversation and "Hey Alice" keeps working; say "turn the microphone off" to switch the mic off completely',
+    'No more long silent pauses: Alice shows what she is doing on screen ("Checking your calendar… still here, 8 s"), and a slow action no longer freezes the conversation',
+    'Calendar: she won\'t add the same event twice, and tells you when a new event overlaps another',
+    'Workout mode: few words, timers and logging first, music left alone',
+    'What Alice can use (Settings): every permission at a glance with a one-tap Fix; say "open my settings" to jump to Alice in the Settings app',
+    'Files Alice makes are saved and she asks before opening them',
+    'Health: the iPhone build now includes the Health permission (it was missing, so Health reading failed)',
+    'Clearer text, and the diagnostic log no longer sends the same entry twice',
+  ] },
   { version: '0.26.1', date: '2026-12-05', items: [
     'If one AI account runs out of credit mid-conversation, Alice switches to the other one and keeps talking',
     'Music keeps its volume while you talk to Alice; "skip" keeps playing; "play my songs" and "play my Liked Songs" play your library and Favorite Songs',

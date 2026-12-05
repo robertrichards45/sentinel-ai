@@ -61,6 +61,6 @@ export async function selfCheck(): Promise<string> {
   else if (glasses.state === 'connected') { ok.push('glasses'); try { (glasses as any).syncAudio?.(true); did.push('re-sent the glasses headphones setup'); } catch {} }
   note('self-check', { ok: ok.length, bad, did, fixesSoFar: fixes, offline: offlineNow() });
   flushDiary?.();
-  const badText = bad.length ? ` Not working: ${bad.join(', ')}.${bad.some((b) => !b.startsWith('my server')) ? ' Turn those on in the iPhone Settings app, under Alice.' : ''}` : '';
+  const badText = bad.length ? ` Not working: ${bad.join(', ')}.${bad.some((b) => !b.startsWith('my server')) ? ' Say "open my settings" and I\'ll take you straight to my page in Settings to turn them on, or use What Alice can use in my settings.' : ''}` : '';
   return `Self-check done. Working: ${ok.join(', ')}.${badText}${did.length ? ` I also ${did.join(', ')}.` : ''} I've logged it for the next update.`;
 }

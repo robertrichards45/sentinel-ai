@@ -25,7 +25,7 @@ import { Ionicons } from '@expo/vector-icons';
 export const C = {
   bg: '#05060F',
   ink: '#F2F4FF', // primary text
-  sub: '#A9B0D0', // secondary text (4.5:1+ on bg)
+  sub: '#C3C8E2', // secondary text (4.5:1+ on bg)
   faint: '#7D86AD',
   glass: 'rgba(255,255,255,0.07)',
   glassBorder: 'rgba(255,255,255,0.14)',
@@ -36,7 +36,7 @@ export const C = {
   red: '#FF5C7A',
   amber: '#FFC46B',
   // aliases used by older screens
-  text: '#F2F4FF', dim: '#A9B0D0', accent: '#8C6BFF', good: '#4CF5B5', warn: '#FFC46B', bad: '#FF5C7A',
+  text: '#F2F4FF', dim: '#C3C8E2', accent: '#8C6BFF', good: '#4CF5B5', warn: '#FFC46B', bad: '#FF5C7A',
   card: 'rgba(255,255,255,0.07)', panel: 'rgba(255,255,255,0.07)', line: 'rgba(255,255,255,0.14)', teal: '#4CF5B5',
   tealSoft: 'rgba(76,245,181,0.15)', redSoft: 'rgba(255,92,122,0.12)', violetSoft: 'rgba(140,107,255,0.18)',
 };
@@ -50,7 +50,7 @@ export const S = StyleSheet.create({
   h1: { color: C.ink, fontSize: 30, lineHeight: 36, fontFamily: F.display, letterSpacing: -0.6 },
   h2: { color: C.ink, fontSize: 17, lineHeight: 22, fontFamily: F.display },
   body: { color: C.ink, fontSize: 16, lineHeight: 23, fontFamily: F.regular },
-  dim: { color: C.sub, fontSize: 15, lineHeight: 22, fontFamily: F.regular },
+  dim: { color: C.sub, fontSize: 15, lineHeight: 23, fontFamily: F.regular },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   input: { color: C.ink, backgroundColor: 'rgba(255,255,255,0.06)', borderRadius: 14, borderWidth: 1, borderColor: C.glassBorder, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, fontFamily: F.regular },
 });

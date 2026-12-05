@@ -763,6 +763,22 @@
   }
  },
  {
+  "name": "open_made_file",
+  "description": "Open the file you just made (preview / send / save). Only when the user says yes to opening it.",
+  "parameters": {
+   "type": "OBJECT",
+   "properties": {}
+  }
+ },
+ {
+  "name": "open_settings",
+  "description": "Open Alice's page in the iPhone Settings app so the user can turn on a permission that is off (location, microphone, contacts, photos…). Use after self_check reports something not working.",
+  "parameters": {
+   "type": "OBJECT",
+   "properties": {}
+  }
+ },
+ {
   "name": "show_photo",
   "description": "Open the photo library so the user can pick a picture to show you (\"look at this photo\", \"I want to show you my workout plan\"). The picture then arrives in the conversation; describe or read it.",
   "parameters": {
