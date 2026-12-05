@@ -8,7 +8,7 @@ import { readJson, writeJson } from './storage';
 import { getSettings } from './settings';
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
-  { version: '0.26.0', date: '2026-12-05', items: [
+  { version: '0.26.1', date: '2026-12-05', items: [
     'If one AI account runs out of credit mid-conversation, Alice switches to the other one and keeps talking',
     'Music keeps its volume while you talk to Alice; "skip" keeps playing; "play my songs" and "play my Liked Songs" play your library and Favorite Songs',
     'Timers: Alice says "your timer is done" herself, no phone notification',
