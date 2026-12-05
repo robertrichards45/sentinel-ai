@@ -34,7 +34,7 @@
  },
  {
   "name": "event",
-  "description": "Add an event to the phone calendar right away (it can be undone). Any length. Timed: start and end as local wall time \"YYYY-MM-DDTHH:MM\" with no offset (or durationMin). All-day or multi-day trips: allDay true with startDate and endDate \"YYYY-MM-DD\", both days included (\"Friday through Sunday\" = Fri..Sun). place (optional) adds a time-to-leave alert. Read back exactly what the result says was saved.",
+  "description": "Add an event to the phone calendar right away (it can be undone), without asking first: if no title is given use a plain one from the words (\"an all-day trip\" = \"Trip\"), and a weekday means the next one coming. Any length. Timed: start and end as local wall time \"YYYY-MM-DDTHH:MM\" with no offset (or durationMin). All-day or multi-day trips: allDay true with startDate and endDate \"YYYY-MM-DD\", both days included (\"Friday through Sunday\" = Fri..Sun). place (optional) adds a time-to-leave alert. Read back exactly what the result says was saved.",
   "parameters": {
    "type": "OBJECT",
    "properties": {
