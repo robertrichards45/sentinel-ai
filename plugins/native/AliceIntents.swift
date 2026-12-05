@@ -36,8 +36,8 @@ struct QuickNoteIntent: AppIntent {
 
 @available(iOS 16.0, *)
 struct RecordMeetingIntent: AppIntent {
-  static var title: LocalizedStringResource = "Record Meeting"
-  static var description = IntentDescription("Start (or stop) recording a meeting; Alice writes the notes.")
+  static var title: LocalizedStringResource = "Take Notes"
+  static var description = IntentDescription("Start (or stop) recording. Alice saves the audio on your iPhone, then writes the transcript and meeting notes.")
   static var openAppWhenRun: Bool = true
   @MainActor func perform() async throws -> some IntentResult { handOff("meeting"); return .result() }
 }
@@ -48,6 +48,6 @@ struct AliceShortcuts: AppShortcutsProvider {
     AppShortcut(intent: TalkToAliceIntent(), phrases: ["Talk to \(.applicationName)", "Ask \(.applicationName)", "Hey \(.applicationName)"], shortTitle: "Talk to Alice", systemImageName: "waveform")
     AppShortcut(intent: ScanToCalendarIntent(), phrases: ["Scan to calendar with \(.applicationName)", "\(.applicationName) scan my schedule"], shortTitle: "Scan to Calendar", systemImageName: "calendar.badge.plus")
     AppShortcut(intent: QuickNoteIntent(), phrases: ["Quick note in \(.applicationName)", "\(.applicationName) take a note"], shortTitle: "Quick Note", systemImageName: "square.and.pencil")
-    AppShortcut(intent: RecordMeetingIntent(), phrases: ["Record a meeting with \(.applicationName)", "\(.applicationName) record my meeting"], shortTitle: "Record Meeting", systemImageName: "record.circle")
+    AppShortcut(intent: RecordMeetingIntent(), phrases: ["\(.applicationName) take notes", "Take notes with \(.applicationName)", "Record a meeting with \(.applicationName)"], shortTitle: "Take Notes", systemImageName: "record.circle")
   }
 }

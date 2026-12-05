@@ -8,6 +8,11 @@ import { readJson, writeJson } from './storage';
 import { getSettings } from './settings';
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
+  { version: '0.25.0', date: '2026-12-05', items: [
+    'One-tap Alice: put Talk to Alice or Take Notes on your Action button, add Alice widgets to your Home and Lock Screen, and add Alice to Control Center',
+    'Take Notes is rebuilt: it keeps recording with the phone locked, has Pause and Resume, saves the audio as it goes, and makes searchable notes with action items you can turn into reminders',
+    'A recording timer on your Lock Screen with a Stop button',
+  ] },
   { version: '0.24.0', date: '2026-12-04', items: [
     'A new app icon and opening screen',
     'Home now shows what\'s next on your calendar, plus one-tap shortcuts: My day, Look, Remind me and Music',

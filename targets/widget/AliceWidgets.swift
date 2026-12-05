@@ -24,7 +24,7 @@ private let actions: [(String, String, String)] = [
   ("Talk", "waveform", "alice://talk"),
   ("Scan", "calendar.badge.plus", "alice://scan"),
   ("Note", "square.and.pencil", "alice://note"),
-  ("Record", "record.circle", "alice://meeting"),
+  ("Notes", "record.circle", "alice://meeting"),
 ]
 
 // MARK: - Home Screen widget (small: Talk; medium: all four)
@@ -107,9 +107,9 @@ struct AliceTalkControl: ControlWidget {
 struct AliceMeetingControl: ControlWidget {
   var body: some ControlWidgetConfiguration {
     StaticControlConfiguration(kind: "com.robert.alice.meeting") {
-      ControlWidgetButton(action: OpenURLIntent(URL(string: "alice://meeting")!)) { Label("Record Meeting", systemImage: "record.circle") }
+      ControlWidgetButton(action: OpenURLIntent(URL(string: "alice://meeting")!)) { Label("Take Notes", systemImage: "record.circle") }
     }
-    .displayName("Record Meeting")
+    .displayName("Take Notes")
   }
 }
 

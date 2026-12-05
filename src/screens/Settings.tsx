@@ -186,6 +186,18 @@ export default function Settings() {
         <NameList items={s.customWords ?? []} onChange={(v) => updateSettings({ customWords: v })} placeholder="e.g. Kylee" />
       </Card>
 
+      <Card title="Take Notes">
+        <Toggle label="Use the glasses microphone" hint="When your glasses' mic is available, record with it. Off: the iPhone mic, which hears a room better." value={!!s.notesGlassesMic} onChange={(v) => updateSettings({ notesGlassesMic: v })} />
+        <Toggle label="Local only" hint="Audio, transcript and notes never leave this iPhone. Transcribed on the iPhone; no AI summary." value={!!s.notesLocalOnly} onChange={(v) => updateSettings({ notesLocalOnly: v })} />
+        <Toggle label="Say when recording starts" hint={'Off: a tap you feel and the red bar on screen, so Alice doesn\'t interrupt the meeting.'} value={!!s.notesSpeak} onChange={(v) => updateSettings({ notesSpeak: v })} />
+      </Card>
+
+      <Card title="One-tap Alice">
+        <Text style={S.dim}>Action button: iPhone Settings, Action Button, swipe to Shortcut, choose Alice, then Talk to Alice (or Take Notes, Scan to Calendar, Quick Note).</Text>
+        <Text style={S.dim}>Widgets: touch and hold the Home Screen or Lock Screen, tap Edit, Add Widget, Alice.</Text>
+        <Text style={S.dim}>Control Center: swipe down, touch and hold, Add a Control, search Alice.</Text>
+      </Card>
+
       <Card title="Siri Shortcuts">
         <Text style={S.dim}>Type the exact names of Shortcuts you want Alice to run (smart-home lights, thermostat, scenes, anything in the Shortcuts app). Then say "Alice, lights off".</Text>
         <NameList items={s.shortcuts ?? []} onChange={(v) => updateSettings({ shortcuts: v })} placeholder="e.g. Lights Off" />

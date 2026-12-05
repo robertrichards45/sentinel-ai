@@ -163,13 +163,15 @@ function Shell() {
     const offWake = onWake(talk);
     const offSetup = onSettings((st) => { if (!st.glassesModel) setNeedsSetup(true); });
     wakeWordReady();
+    // Take Notes confirms with a tap you feel and the on-screen bar; spoken only if you turned that on.
+    const confirmNotes = (m: string) => { tick('success'); if (getSettings().notesSpeak) speak(m).catch(() => {}); };
     // One-tap entries (Action button, widgets, Control Center, Lock Screen).
     const entry = (e: Entry) => {
       if (e === 'talk') return talk();
-      if (e === 'note') { setTab('assist'); setCoverFull(false); requestAsk('Take a quick note.'); return; }
+      if (e === 'note') { setTab('memory'); if (!notesRunning()) startNotes(undefined, 'quick').then(confirmNotes); return; }
       if (e === 'scan') { setTab('assist'); setCoverFull(false); requestAsk('Scan to calendar: take a picture of a schedule and add it to my calendar.'); return; }
-      if (e === 'meeting') { setTab('memory'); (notesRunning() ? stopNotes() : startNotes()).then((m) => speak(m).catch(() => {})); return; }
-      if (e === 'meeting-stop') { if (notesRunning()) stopNotes().then((m) => speak(m).catch(() => {})); }
+      if (e === 'meeting') { setTab('memory'); (notesRunning() ? stopNotes() : startNotes(undefined, 'meeting')).then(confirmNotes); return; }
+      if (e === 'meeting-stop') { if (notesRunning()) stopNotes().then(confirmNotes); }
     };
     const offEntry = onEntry(entry);
     const link = (u?: string | null) => {

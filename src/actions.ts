@@ -25,6 +25,7 @@ import { runShortcut } from './shortcutsRun';
 import { addToList, readList, checkOff } from './lists';
 import { emergencyText, call911 } from './emergency';
 import { startNotes, stopNotes } from './meetingNotes';
+import { pauseNotes, resumeNotes } from './notes';
 import { startDirections, stopDirections } from './navigation';
 import { resolvePlace, driveMinutes } from './places';
 import { setLook } from './triggers';
@@ -251,7 +252,7 @@ async function runActionInner(a: Action): Promise<string> {
       const r = await respond('general', `Today is ${new Date().toDateString()}. Search the web and answer the question with current facts in 2-4 short spoken sentences. Include dates and numbers. No URLs.`, [], a.query);
       return r.text || 'I could not find anything on that.';
     }
-    case 'take_notes': return a.action === 'stop' ? stopNotes() : startNotes(a.title);
+    case 'take_notes': return a.action === 'stop' ? stopNotes() : a.action === 'pause' ? pauseNotes() : a.action === 'resume' ? resumeNotes() : startNotes(a.title, a.mode ?? 'meeting');
     case 'directions': return startDirections(a.to, a.mode, a.choice);
     case 'stop_directions': return stopDirections();
     case 'run_shortcut': return runShortcut(a.name);

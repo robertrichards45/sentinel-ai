@@ -7,6 +7,7 @@ import { appUrl, androidPackage } from '../src/appsCore';
 import { isWide, splitWidths, isCoverShape, isFoldModel } from '../src/layoutCore';
 import { openaiTools, openaiVoice } from '../src/liveCore';
 import { entryFromUrl } from '../src/entryCore';
+import { parseNotes, buildLines, transcriptForAI, toMarkdown, searchNotes, modeFromWords, locate, fmtTime, recordedSec } from '../src/notesCore';
 import { planOrder, storeLink } from '../src/shopCore';
 import { parseForesight } from '../src/foresightCore';
 import { parseMusicRequest } from '../src/musicCore';
@@ -446,6 +447,31 @@ check('English is not Spanish', !looksSpanish("Sure, what do you want me to do n
 // --- one-tap entries ---
 check('entry urls', entryFromUrl('alice://talk') === 'talk' && entryFromUrl('alice://scan') === 'scan' && entryFromUrl('alice://note') === 'note'
   && entryFromUrl('alice://meeting') === 'meeting' && entryFromUrl('alice://meeting/stop') === 'meeting-stop' && entryFromUrl('alice://read?x') === null && entryFromUrl('https://x') === null);
+
+// --- Take Notes ---
+{
+  const segs = [{ file: 'a', offsetSec: 0, durSec: 30, text: 'Robert will send the updated roster by Tuesday. We still need somebody to cover Friday night.' },
+                { file: 'b', offsetSec: 30, durSec: 30, text: 'Next item is the budget.' }];
+  const lines = buildLines(segs);
+  check('notes: sentences split with times', lines.length === 3 && lines[0].t === 0 && lines[1].t > 10 && lines[1].t < 30 && lines[2].t === 30, JSON.stringify(lines));
+  check('notes: AI transcript has times', transcriptForAI(lines).startsWith('[0:00] Robert'));
+  check('notes: recorded length', recordedSec({ segments: segs } as any) === 60);
+  check('notes: locate piece', locate(segs as any, 45).index === 1 && locate(segs as any, 45).within === 15 && locate(segs as any, 5).index === 0);
+  check('notes: fmtTime', fmtTime(65) === '1:05' && fmtTime(3725) === '1:02:05');
+  const ai = '```json\n{"title":"Roster","summary":"Roster and coverage.","keyPoints":[],"decisions":["None"],"suggestions":[],"actionItems":[{"task":"Send the updated roster","owner":"Robert","dueText":"by Tuesday","dueISO":null,"at":"0:00"},{"task":"Find Friday cover","owner":"null","dueText":null,"dueISO":"2026-12-11","at":"0:12"}],"openQuestions":["Who will cover Friday night?"],"unclear":[]}\n```';
+  const n = parseNotes(ai, 'meeting')!;
+  check('notes: parse action items', n.actionItems!.length === 2 && n.actionItems![0].owner === 'Robert' && n.actionItems![0].dueText === 'by Tuesday' && n.actionItems![0].dueISO === undefined && n.actionItems![0].t === 0, JSON.stringify(n.actionItems));
+  check('notes: null owner stays blank', n.actionItems![1].owner === undefined && n.actionItems![1].dueISO === '2026-12-11' && n.actionItems![1].t === 12);
+  check('notes: "None" dropped', n.decisions!.length === 0 && n.openQuestions![0].startsWith('Who will cover'));
+  check('notes: quick parse', parseNotes('{"title":"Groceries","cleaned":"Buy milk."}', 'quick')?.cleaned === 'Buy milk.' && parseNotes('nope', 'quick') === null);
+  const sess: any = { id: 'x', mode: 'meeting', title: 'Roster', started: Date.now(), status: 'ready', input: 'iPhone microphone', segments: segs, lines, notes: n, events: [] };
+  const md = toMarkdown(sess);
+  check('notes: markdown', md.includes('# Roster') && md.includes('- [ ] Send the updated roster (owner: Robert) (due: by Tuesday) [0:00]') && md.includes('## Transcript'));
+  const found = searchNotes([sess], 'friday night');
+  check('notes: search finds line', found.length === 1 && found[0].t !== undefined && /Friday/.test(found[0].snippet ?? ''));
+  check('notes: search misses', searchNotes([sess], 'zebra').length === 0);
+  check('notes: mode words', modeFromWords('take a quick note') === 'quick' && modeFromWords('start taking notes') === 'meeting');
+}
 
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);

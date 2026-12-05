@@ -5,7 +5,8 @@ import React, { useEffect, useState } from 'react';
 import { AppState, Pressable, Text, View } from 'react-native';
 import * as Calendar from 'expo-calendar';
 import { C, F, Glass, Ionicons, tick } from '../ui';
-import { requestAsk, requestListen, setLook } from '../triggers';
+import { requestAsk, setLook } from '../triggers';
+import { startNotes } from '../notes';
 import type { Tab } from '../../App';
 
 type Ev = { id: string; title: string; start: Date; allDay: boolean; place?: string };
@@ -57,7 +58,7 @@ export function TodayCard({ go }: { go: (t: Tab) => void }) {
       <View style={{ flexDirection: 'row', gap: 10 }}>
         <Shortcut icon="sunny-outline" label="My day" onPress={() => ask("What's my day look like?")} />
         <Shortcut icon="eye-outline" label="Look" onPress={() => { go('assist'); setLook(true); }} />
-        <Shortcut icon="alarm-outline" label="Remind me" onPress={() => { go('assist'); requestListen(); }} />
+        <Shortcut icon="mic-outline" label="Take notes" onPress={() => { go('memory'); startNotes('meeting'); }} />
         <Shortcut icon="musical-notes-outline" label="Music" onPress={() => ask('Play some music I like.')} />
       </View>
 

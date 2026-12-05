@@ -11,7 +11,7 @@ export type Action =
   | { type: 'event'; title: string; start: string; durationMin: number; place?: string }
   | { type: 'place_reminder'; title: string; place: string; when: 'arrive' | 'leave' }
   | { type: 'what_you_know' }
-  | { type: 'take_notes'; action: 'start' | 'stop'; title?: string }
+  | { type: 'take_notes'; action: 'start' | 'stop' | 'pause' | 'resume'; title?: string; mode?: 'meeting' | 'quick' }
   | { type: 'directions'; to: string; mode: 'driving' | 'walking'; choice?: number }
   | { type: 'stop_directions' }
   | { type: 'run_shortcut'; name: string }
@@ -88,7 +88,11 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
     case 'remember': { const fact = str(a.fact, 300); return fact ? { type: 'remember', fact } : null; }
     case 'place_reminder': { const title = str(a.title, 200), place = str(a.place, 200); return title && place ? { type: 'place_reminder', title, place, when: a.when === 'leave' ? 'leave' : 'arrive' } : null; }
     case 'what_you_know': return { type: 'what_you_know' };
-    case 'take_notes': { const title = str(a.title, 80); return { type: 'take_notes', action: a.action === 'stop' ? 'stop' : 'start', ...(title ? { title } : {}) }; }
+    case 'take_notes': {
+      const title = str(a.title, 80);
+      const action = ['stop', 'pause', 'resume'].includes(String(a.action)) ? a.action : 'start';
+      return { type: 'take_notes', action, ...(title ? { title } : {}), ...(a.mode === 'quick' ? { mode: 'quick' } : action === 'start' ? { mode: 'meeting' } : {}) };
+    }
     case 'directions': { const to = str(a.to, 200); const ch = Number(a.choice); return to ? { type: 'directions', to, mode: /walk|foot/i.test(String(a.mode ?? '')) ? 'walking' : 'driving', ...(Number.isInteger(ch) && ch >= 1 && ch <= 3 ? { choice: ch } : {}) } : null; }
     case 'stop_directions': return { type: 'stop_directions' };
     case 'run_shortcut': { const name = str(a.name, 100); return name ? { type: 'run_shortcut', name } : null; }
@@ -220,7 +224,7 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"forget","match":"exact text of the fact to forget, copied from what you know"}
 {"type":"place_reminder","title":"Take out the trash","place":"home","when":"arrive"}   "remind me when I get home / leave work / get to Walmart"
 {"type":"what_you_know"}   "what do you know about me?"
-{"type":"take_notes","action":"start","title":"Budget meeting"}   "take notes", "record this meeting"; action "stop" for "stop taking notes"
+{"type":"take_notes","action":"start","mode":"meeting","title":"Budget meeting"}   "take notes", "start taking notes", "record this meeting"; mode "quick" for "take a quick note"; action "stop" / "pause" / "resume"
 {"type":"directions","to":"Starbucks","mode":"walking"}   turn-by-turn spoken directions; mode driving (default) or walking. If the result lists options and asks "Which one?", ask the user, then send the same "to" with "choice": 1, 2 or 3
 {"type":"stop_directions"}   "stop directions", "cancel navigation"
 {"type":"run_shortcut","name":"Lights Off"}   runs one of the user's Siri Shortcuts (smart home, other apps)
