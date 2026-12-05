@@ -107,6 +107,7 @@ jobs:
         run: |
           APP=$(ls -d Payload/*.app | head -n1)
           RT=$(/usr/libexec/PlistBuddy -c "Print :EXUpdatesRuntimeVersion" "$APP/Expo.plist" 2>/dev/null || true)
+          if [ "$RT" = "file:fingerprint" ]; then FP=$(find "$APP" -path "*EXUpdates.bundle/fingerprint" | head -n1); RT=$(cat "$FP" 2>/dev/null | tr -d '\n'); fi
           echo "runtime version: $RT"
           if [ -z "$RT" ]; then echo "::warning::No runtime version in the app (expo-updates missing?); no OTA published"; exit 0; fi
           npx expo export --platform ios --output-dir ota-dist > /dev/null
