@@ -8,6 +8,12 @@ import { readJson, writeJson } from './storage';
 import { getSettings } from './settings';
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
+  { version: '0.26.0', date: '2026-12-05', items: [
+    'Calendar events can span days: "an all-day trip Friday through Sunday" or "a conference Friday at 2 through Sunday at noon", and Alice reads back exactly what she saved',
+    'Find and change calendar events: "find my dentist appointment next month", "when was my last eye exam?", "move my dentist appointment to Thursday at 3"',
+    'Alice tells you truthfully which microphone, speaker and camera she is using, and notices when your glasses disconnect',
+    'Show Alice sees much more clearly, uses the newest picture, and takes a sharp close-up when you say "read this"',
+  ] },
   { version: '0.25.0', date: '2026-12-05', items: [
     'One-tap Alice: put Talk to Alice or Take Notes on your Action button, add Alice widgets to your Home and Lock Screen, and add Alice to Control Center',
     'Take Notes is rebuilt: it keeps recording with the phone locked, has Pause and Resume, saves the audio as it goes, and makes searchable notes with action items you can turn into reminders',

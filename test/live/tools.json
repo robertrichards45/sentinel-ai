@@ -34,7 +34,7 @@
  },
  {
   "name": "event",
-  "description": "Add an event to the iPhone Calendar right away (no need to ask first; it can be undone). start: ISO 8601 with the local UTC offset, worked out from today's date. place (optional): where it is; adds a time-to-leave alert. Read back the title, day and time from the result.",
+  "description": "Add an event to the phone calendar right away (it can be undone). Any length. Timed: start and end as local wall time \"YYYY-MM-DDTHH:MM\" with no offset (or durationMin). All-day or multi-day trips: allDay true with startDate and endDate \"YYYY-MM-DD\", both days included (\"Friday through Sunday\" = Fri..Sun). place (optional) adds a time-to-leave alert. Read back exactly what the result says was saved.",
   "parameters": {
    "type": "OBJECT",
    "properties": {
@@ -44,17 +44,111 @@
     "start": {
      "type": "STRING"
     },
+    "end": {
+     "type": "STRING"
+    },
     "durationMin": {
      "type": "NUMBER"
     },
+    "allDay": {
+     "type": "BOOLEAN"
+    },
+    "startDate": {
+     "type": "STRING"
+    },
+    "endDate": {
+     "type": "STRING"
+    },
     "place": {
+     "type": "STRING"
+    },
+    "notes": {
      "type": "STRING"
     }
    },
    "required": [
-    "title",
-    "start"
+    "title"
    ]
+  }
+ },
+ {
+  "name": "find_events",
+  "description": "Search the calendar (past and future, every calendar Alice can read) by partial title and/or dates \"YYYY-MM-DD\". when: \"last\" for the most recent past one (\"when was my last eye exam\"), \"next\" for the next one. Read back what it finds; it returns a numbered list when there are several.",
+  "parameters": {
+   "type": "OBJECT",
+   "properties": {
+    "query": {
+     "type": "STRING"
+    },
+    "from": {
+     "type": "STRING"
+    },
+    "to": {
+     "type": "STRING"
+    },
+    "when": {
+     "type": "STRING",
+     "enum": [
+      "next",
+      "last",
+      "any"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "edit_event",
+  "description": "Change an existing calendar event in place: move it (newDate \"YYYY-MM-DD\" and/or newTime \"HH:MM\", or newStart), newEnd, newTitle, newLocation. Keeps its length and everything else. Find it with query (+ from/to/when) or match = its number from the last list. If the result lists several, ask which one; never guess. For a repeating event, ask \"just this one or the whole series?\" then call again with scope \"one\" or \"series\". Only say it changed when the result says Done.",
+  "parameters": {
+   "type": "OBJECT",
+   "properties": {
+    "query": {
+     "type": "STRING"
+    },
+    "match": {
+     "type": "NUMBER"
+    },
+    "from": {
+     "type": "STRING"
+    },
+    "to": {
+     "type": "STRING"
+    },
+    "when": {
+     "type": "STRING",
+     "enum": [
+      "next",
+      "last",
+      "any"
+     ]
+    },
+    "newTitle": {
+     "type": "STRING"
+    },
+    "newDate": {
+     "type": "STRING"
+    },
+    "newTime": {
+     "type": "STRING"
+    },
+    "newStart": {
+     "type": "STRING"
+    },
+    "newEnd": {
+     "type": "STRING"
+    },
+    "newLocation": {
+     "type": "STRING"
+    },
+    "scope": {
+     "type": "STRING",
+     "enum": [
+      "one",
+      "series"
+     ]
+    }
+   }
   }
  },
  {
@@ -177,7 +271,7 @@
  },
  {
   "name": "take_notes",
-  "description": "Meeting notes. action start: Alice goes quiet, records and transcribes the meeting; stop: writes summary, decisions and action items. Say the result back.",
+  "description": "Take Notes: records audio on the iPhone (keeps going when locked), then makes a transcript and notes. mode meeting (\"take notes\", \"start taking notes\", \"record this meeting\": summary, decisions, action items) or quick (\"take a quick note\": a cleaned-up note). action start / pause / resume / stop. Say the result back briefly.",
   "parameters": {
    "type": "OBJECT",
    "properties": {
@@ -185,7 +279,16 @@
      "type": "STRING",
      "enum": [
       "start",
-      "stop"
+      "stop",
+      "pause",
+      "resume"
+     ]
+    },
+    "mode": {
+     "type": "STRING",
+     "enum": [
+      "meeting",
+      "quick"
      ]
     },
     "title": {
@@ -627,6 +730,22 @@
  {
   "name": "where_am_i",
   "description": "Tell the user where they are (street/city).",
+  "parameters": {
+   "type": "OBJECT",
+   "properties": {}
+  }
+ },
+ {
+  "name": "look_closer",
+  "description": "Take a sharp, high-resolution picture with the phone camera right now (Show Alice must be open). Call it for \"read this\", \"what does this say\", \"look closer\", small print, labels, screens, or whenever the live view is not clear enough to read. Then read only what is actually legible.",
+  "parameters": {
+   "type": "OBJECT",
+   "properties": {}
+  }
+ },
+ {
+  "name": "device_status",
+  "description": "Which microphone, speaker/earpiece/glasses output and camera Alice is using right now, read from the phone. Call it when asked \"are you using my glasses?\", \"what mic are you using?\" and say exactly what it returns.",
   "parameters": {
    "type": "OBJECT",
    "properties": {}

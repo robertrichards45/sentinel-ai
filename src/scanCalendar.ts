@@ -9,6 +9,9 @@ import * as Calendar from 'expo-calendar';
 import * as Sharing from 'expo-sharing';
 import { File, Paths } from 'expo-file-system';
 import { respond } from './ai';
+import { Platform } from 'react-native';
+import { ensureRead, writableCalendar } from './calendarKit';
+import { allDaySpan } from './calendarCore';
 import { readJson, writeJson } from './storage';
 import { note } from './diary';
 import { EventDraft, ScanResult, SCAN_PROMPT, parseScan, timesFor, sameEvent, toICS, canSave } from './scanCalendarCore';
@@ -39,11 +42,10 @@ export async function scan(source: 'camera' | 'library' | 'file'): Promise<ScanR
 }
 
 export async function writableCalendars() {
-  const p = await Calendar.requestCalendarPermissions();
-  if (!p.granted) throw new Error('Allow Calendar for Alice in Settings to save events.');
-  const all = await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT);
-  const def = await Calendar.getDefaultCalendarAsync().catch(() => null);
-  return { calendars: all.filter((c) => c.allowsModifications), defaultId: def?.id };
+  await ensureRead(); // full access: the duplicate check reads what's already there
+  const all: any[] = await Calendar.getCalendars(Calendar.EntityTypes.EVENT);
+  let defId: string | undefined; try { defId = (Calendar.getDefaultCalendarSync() as any)?.id; } catch {}
+  return { calendars: all.filter((c) => c.allowsModifications), defaultId: defId };
 }
 
 type Batch = { id: string; calendarId: string; saved: Record<string, string> }; // draft key → event id
@@ -61,7 +63,9 @@ export async function saveDrafts(drafts: EventDraft[], calendarId: string, batch
   let b = batches.find((x) => x.id === batchId);
   if (!b) { b = { id: batchId, calendarId, saved: {} }; batches.push(b); }
   const rep: SaveReport = { saved: 0, skippedDuplicates: [], alreadySaved: 0, failed: [] };
-  try { rep.calendarTitle = (await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT)).find((c) => c.id === calendarId)?.title; } catch {}
+  const cal: any = (await Calendar.getCalendars(Calendar.EntityTypes.EVENT)).find((c: any) => c.id === calendarId);
+  if (!cal) throw new Error("That calendar isn't available anymore. Pick another.");
+  rep.calendarTitle = cal.title;
   for (const e of drafts) {
     if (!canSave(e)) { rep.failed.push({ title: e.title, why: 'needs a date and time' }); continue; }
     const k = keyOf(e);
@@ -69,17 +73,18 @@ export async function saveDrafts(drafts: EventDraft[], calendarId: string, batch
     const t = timesFor(e)!;
     try {
       if (!includeDuplicates) {
-        const near = await Calendar.getEventsAsync([calendarId], new Date(t.start.getTime() - 3600_000), new Date(t.start.getTime() + 3600_000)).catch(() => []);
+        const near: any[] = await Calendar.listEvents([calendarId], new Date(t.start.getTime() - 3600_000), new Date(t.start.getTime() + 3600_000)).catch(() => []);
         if (near.some((x) => sameEvent({ title: x.title, start: new Date(x.startDate as any) }, { title: e.title, start: t.start }))) { rep.skippedDuplicates.push(e.title); continue; }
       }
-      const id = await Calendar.createEventAsync(calendarId, {
-        title: e.title, startDate: t.start, endDate: t.end, allDay: t.allDay,
+      const span = e.allDay || !e.start ? allDaySpan(e.date!, e.date, Platform.OS === 'android' ? 'android' : 'ios')! : null;
+      const ev: any = await cal.createEvent({
+        title: e.title, startDate: span?.start ?? t.start, endDate: span?.end ?? t.end, allDay: !!span,
         location: e.location, notes: [e.notes, e.source ? `From: ${e.source}` : ''].filter(Boolean).join('\n\n') || undefined,
-        timeZone: e.timeZone || tz(),
+        timeZone: span?.timeZone ?? (e.timeZone || tz()),
         ...(e.recurrence ? { recurrenceRule: { frequency: e.recurrence as any } } : {}),
         ...(e.reminderMin !== undefined ? { alarms: [{ relativeOffset: -e.reminderMin }] } : {}),
       });
-      b.saved[k] = id; rep.saved++;
+      b.saved[k] = ev.id; rep.saved++;
       await writeJson('scanBatches.json', batches.slice(-30)); // after every event, so a crash mid-batch can resume
     } catch (err: any) { rep.failed.push({ title: e.title, why: String(err?.message ?? err).slice(0, 120) }); }
   }
@@ -89,11 +94,10 @@ export async function saveDrafts(drafts: EventDraft[], calendarId: string, batch
 }
 
 /** Apple's own event editor for one event (you finish and save it there). */
-export async function openInEditor(e: EventDraft) {
+export async function openInEditor(e: EventDraft, calendarId?: string) {
   const t = timesFor(e);
-  await Calendar.createEventInCalendarAsync({
-    title: e.title, ...(t ? { startDate: t.start, endDate: t.end, allDay: t.allDay } : {}), location: e.location, notes: e.notes,
-  } as any);
+  const cal: any = await writableCalendar(calendarId);
+  await cal.addEventWithForm({ title: e.title, ...(t ? { startDate: t.start, endDate: t.end, allDay: t.allDay } : {}), location: e.location, notes: e.notes });
 }
 
 /** The .ics backup: share it to Calendar, Mail, Files… */

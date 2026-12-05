@@ -38,6 +38,10 @@ import { goToSleep } from './quiet';
 import { note, flushDiary } from './diary';
 import { Alert, Linking } from 'react-native';
 import * as Calendar from 'expo-calendar';
+import { refresh as refreshDevices } from './deviceRoute';
+import { describeDevices } from './deviceRouteCore';
+import { addEvent, findEvents, editEvent, readList as readEvents, rememberList, fromLastList, describeFound, CalendarError } from './calendarKit';
+import { titleScore } from './calendarCore';
 import * as Location from 'expo-location';
 import * as MailComposer from 'expo-mail-composer';
 import { Action, validateAction } from './intents';
@@ -156,28 +160,48 @@ async function runActionInner(a: Action): Promise<string> {
       return `Reminder set${a.due ? ' for ' + fmt(a.due) + ". Your phone will alert you then" : ''}.`;
     }
     case 'event': {
-      const start = new Date(a.start), end = new Date(start.getTime() + a.durationMin * 60000);
-      if (!(await confirm('Add calendar event?', `${a.title}\n${start.toLocaleString()} (${a.durationMin} min)`))) return 'Event cancelled.';
-      const p = await Calendar.requestCalendarPermissions();
-      if (p.status !== 'granted') return 'I need Calendar permission to do that.';
-      const cal = await writableCalendar();
+      // Any length: a timed event with an exact end, or an all-day range (first through last day).
       // With a place: estimate the drive and add a "time to leave" alert (10 minutes of slack, no live traffic).
       let leaveNote = '';
-      const alarms: any[] = [{ relativeOffset: -1440 }, { relativeOffset: -60 }, { relativeOffset: -15 }];
-      if (a.place) {
+      const alarms: { relativeOffset: number }[] = [{ relativeOffset: -1440 }, { relativeOffset: -60 }, { relativeOffset: -15 }];
+      if (a.place && !a.allDay) {
         const where = await resolvePlace(a.place).catch(() => null);
         const mins = where ? await driveMinutes(where) : null;
-        if (mins !== null && mins > 3) {
-          alarms.push({ relativeOffset: -(mins + 10) });
-          leaveNote = ` It's about a ${mins}-minute drive from here, so I'll tell you to leave ${mins + 10} minutes before.`;
-        }
+        if (mins !== null && mins > 3) { alarms.push({ relativeOffset: -(mins + 10) }); leaveNote = ` It's about a ${mins}-minute drive from here, so I'll tell you to leave ${mins + 10} minutes before.`; }
       }
-      if (isNaN(start.getTime())) return "I didn't catch the date and time for that.";
-      const ev: any = await cal.createEvent({ title: a.title, startDate: start, endDate: end, alarms, ...(a.place ? { location: a.place } : {}) } as any);
-      lastMade = { what: `${a.title} on your calendar`, remove: () => ev.delete() };
-      note('event-added', { cal: String(cal.title ?? '').slice(0, 30) });
-      if (getSettings().memoryEnabled) memory.note(`Has "${a.title}" on ${start.toLocaleString('en-US', { weekday: 'long', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`).catch(() => {});
-      return `Added ${a.title} on ${start.toLocaleString('en-US', { weekday: 'long', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}. I'll remind you the day before, an hour before and 15 minutes before.${leaveNote}${UNDO}`;
+      let added;
+      try { added = await addEvent({ title: a.title, start: a.start, end: a.end, durationMin: a.durationMin, allDay: a.allDay, startDate: a.startDate, endDate: a.endDate, location: a.place, notes: a.notes, alarms }); }
+      catch (e: any) { return e instanceof CalendarError ? e.message : `I couldn't add that to your calendar: ${String(e?.message ?? e).slice(0, 120)}`; }
+      lastMade = { what: `${a.title} on your calendar`, remove: () => added.ev.delete() };
+      note('event-added', { cal: String(added.calendar).slice(0, 30), allDay: added.span.allDay, hours: Math.round((added.span.end.getTime() - added.span.start.getTime()) / 3600000) });
+      if (getSettings().memoryEnabled) memory.note(`Has "${a.title}" ${added.said}`).catch(() => {});
+      const reminders = added.span.allDay ? ' I set a reminder the evening before.' : " I'll remind you the day before, an hour before and 15 minutes before.";
+      return `Saved: ${added.said}.${reminders}${leaveNote}${UNDO}`;
+    }
+    case 'find_events': {
+      try {
+        const l = await findEvents(a);
+        rememberList(l);
+        if (!l.length) return `I didn't find ${a.query ? `anything matching "${a.query}"` : 'any events'}${a.from || a.to ? ' in those dates' : ''} in the calendars I can read.`;
+        if (a.when === 'last' || a.when === 'next') return `${a.when === 'last' ? 'The most recent one' : 'The next one'}: ${describeFound(l[0])}.${l.length > 1 ? ` I found ${l.length - 1} other${l.length > 2 ? 's' : ''} too.` : ''}`;
+        return l.length === 1 ? `Found it: ${describeFound(l[0])}.` : `I found ${l.length}:\n${readEvents(l)}`;
+      } catch (e: any) { return e instanceof CalendarError ? e.message : `I couldn't search your calendar: ${String(e?.message ?? e).slice(0, 120)}`; }
+    }
+    case 'edit_event': {
+      try {
+        let target = fromLastList(a.match);
+        if (!target) {
+          const l = await findEvents({ query: a.query, from: a.from, to: a.to, when: a.when ?? 'next' });
+          if (!l.length) return `I couldn't find ${a.query ? `"${a.query}"` : 'that event'} in the calendars I can read, so I didn't change anything.`;
+          // Several plausible matches and nothing to tell them apart: ask first, change nothing.
+          const sure = l.length === 1 || (!a.from && !a.to && a.when !== 'any' && l.length >= 1 && titleScore(l[0].title, a.query ?? '') >= 80 && (l.length === 1 || titleScore(l[1].title, a.query ?? '') < 80));
+          if (!sure) { rememberList(l); return `I found ${l.length} that could be it, so I haven't changed anything. Which one?\n${readEvents(l)}`; }
+          target = l[0];
+        }
+        const r = await editEvent(target, a, a.scope);
+        if (r.ok) note('event-edited', { recurring: target.recurring, scope: a.scope ?? '' });
+        return r.said;
+      } catch (e: any) { return e instanceof CalendarError ? e.message : `I couldn't change that event: ${String(e?.message ?? e).slice(0, 120)}`; }
     }
     case 'email': {
       if (!(await MailComposer.isAvailableAsync())) return 'Mail is not set up on this iPhone.';
@@ -335,6 +359,9 @@ async function runActionInner(a: Action): Promise<string> {
     }
     case 'glasses_status':
       return glassesStatusText();
+    // Live voice handles look_closer itself (it needs the open camera); in typed chat, point to a photo.
+    case 'look_closer': return 'To read something small, tap Take photo and hold the phone steady, or open Show Alice in a live conversation and say "read this".';
+    case 'device_status': return describeDevices(await refreshDevices('asked'));
     case 'agenda':
       return agendaText(a.days ?? 7);
     case 'set_mode':

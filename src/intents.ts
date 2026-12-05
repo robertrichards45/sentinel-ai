@@ -8,7 +8,9 @@ export type Action =
   | { type: 'forget'; match: string }
   | { type: 'note'; text: string }
   | { type: 'reminder'; title: string; due?: string }
-  | { type: 'event'; title: string; start: string; durationMin: number; place?: string }
+  | { type: 'event'; title: string; start?: string; end?: string; durationMin?: number; allDay?: boolean; startDate?: string; endDate?: string; place?: string; notes?: string }
+  | { type: 'find_events'; query?: string; from?: string; to?: string; when?: 'next' | 'last' | 'any' }
+  | { type: 'edit_event'; query?: string; match?: number; from?: string; to?: string; when?: 'next' | 'last' | 'any'; newTitle?: string; newDate?: string; newTime?: string; newStart?: string; newEnd?: string; newLocation?: string; scope?: 'one' | 'series' }
   | { type: 'place_reminder'; title: string; place: string; when: 'arrive' | 'leave' }
   | { type: 'what_you_know' }
   | { type: 'take_notes'; action: 'start' | 'stop' | 'pause' | 'resume'; title?: string; mode?: 'meeting' | 'quick' }
@@ -71,12 +73,18 @@ export type Action =
   | { type: 'find_spot'; label?: string }
   | { type: 'glasses_status' }
   | { type: 'agenda'; days?: number }
+  | { type: 'device_status' }
+  | { type: 'look_closer' }
   | { type: 'set_mode'; mode: string }
   | { type: 'document'; title: string; format: 'pdf' | 'text'; content: string };
 
 export type AssistantTurn = { reply: string; actions: Action[]; heard?: string };
 
 const str = (v: unknown, max = 500) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
+/** YYYY-MM-DD (a calendar day, no time zone). */
+const ymd = (v: unknown) => { const m = String(v ?? '').match(/^(\d{4}-\d{2}-\d{2})/); return m && !Number.isNaN(Date.parse(m[1])) ? m[1] : undefined; };
+/** A date-time kept as given: local wall time ("2026-12-11T14:00") or with an offset. */
+const when = (v: unknown) => { const s = str(v, 40); return s && /^\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}/.test(s) && !Number.isNaN(Date.parse(s.replace(' ', 'T'))) ? s.replace(' ', 'T') : undefined; };
 const iso = (v: unknown) => {
   const s = str(v, 40);
   return s && !Number.isNaN(Date.parse(s)) ? new Date(s).toISOString() : undefined;
@@ -152,11 +160,39 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
       return due ? { type: 'reminder', title, due } : { type: 'reminder', title };
     }
     case 'event': {
-      const title = str(a.title, 200), start = iso(a.start);
+      // Timed: start (+ end or durationMin, any length). All-day: allDay + startDate..endDate (both days included).
+      const title = str(a.title, 200);
+      if (!title) return null;
+      const startDate = ymd(a.startDate), endDate = ymd(a.endDate);
+      const allDay = a.allDay === true || a.allDay === 'true' || (!!startDate && !a.start);
+      const start = when(a.start), end = when(a.end);
+      if (!allDay && !start) return null;
+      if (allDay && !startDate && !start) return null;
       const d = Number(a.durationMin);
-      if (!title || !start) return null;
-      const place = str(a.place, 200);
-      return { type: 'event', title, start, durationMin: Number.isFinite(d) && d > 0 && d <= 1440 ? Math.round(d) : 60, ...(place ? { place } : {}) };
+      const place = str(a.place, 200), notes = str(a.notes, 1000);
+      return {
+        type: 'event', title,
+        ...(allDay ? { allDay: true, startDate: startDate ?? start!.slice(0, 10), ...(endDate ? { endDate } : end ? { endDate: end.slice(0, 10) } : {}) }
+          : { start: start!, ...(end ? { end } : {}), ...(Number.isFinite(d) && d > 0 ? { durationMin: Math.round(d) } : {}) }),
+        ...(place ? { place } : {}), ...(notes ? { notes } : {}),
+      };
+    }
+    case 'find_events': {
+      const query = str(a.query, 120), from = ymd(a.from), to = ymd(a.to);
+      const w = ['next', 'last', 'any'].includes(String(a.when)) ? a.when : undefined;
+      return { type: 'find_events', ...(query ? { query } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}), ...(w ? { when: w } : {}) };
+    }
+    case 'edit_event': {
+      const r: any = { type: 'edit_event' };
+      for (const k of ['query', 'newTitle', 'newLocation']) { const v = typeof a[k] === 'string' ? a[k].trim().slice(0, 200) : undefined; if (v !== undefined && (v || k === 'newLocation')) r[k] = v; }
+      for (const k of ['from', 'to', 'newDate']) { const v = ymd(a[k]); if (v) r[k] = v; }
+      for (const k of ['newStart', 'newEnd']) { const v = when(a[k]); if (v) r[k] = v; }
+      const t = String(a.newTime ?? '').match(/^(\d{1,2}):(\d{2})/); if (t) r.newTime = `${t[1].padStart(2, '0')}:${t[2]}`;
+      const m = Number(a.match); if (Number.isFinite(m) && m >= 1 && m <= 25) r.match = Math.round(m);
+      if (['next', 'last', 'any'].includes(String(a.when))) r.when = a.when;
+      if (a.scope === 'one' || a.scope === 'series') r.scope = a.scope;
+      if (!r.query && !r.match) return null;
+      return r;
     }
     case 'email': {
       const subject = str(a.subject, 200), body = str(a.body, 5000), to = str(a.to, 200);
@@ -175,6 +211,8 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
       return { type: 'weather', ...(place ? { place } : {}), ...(Number.isFinite(d) && d >= 1 && d <= 7 ? { days: Math.round(d) } : {}) };
     }
     case 'glasses_status': return { type: 'glasses_status' };
+    case 'device_status': return { type: 'device_status' };
+    case 'look_closer': return { type: 'look_closer' };
     case 'agenda': { const d = Number(a.days); return Number.isFinite(d) && d >= 1 && d <= 31 ? { type: 'agenda', days: Math.round(d) } : { type: 'agenda' }; }
     case 'stop_listening': return { type: 'stop_listening' };
     case 'briefing': return { type: 'briefing' };
@@ -242,7 +280,10 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"photo_file","target":"calendar"}   "take a picture of this and add it to my calendar / notes / reminders"; target auto if not said; fromLibrary true for "use a photo I already took"
 {"type":"note","text":"..."}
 {"type":"reminder","title":"...","due":"2026-11-26T09:00:00-05:00"}
-{"type":"event","place":"optional address or place name; adds a time-to-leave alert","title":"...","start":"...","durationMin":60}
+{"type":"event","title":"...","start":"2026-12-11T14:00","end":"2026-12-13T12:00","place":"optional; adds a time-to-leave alert"}   timed event of any length: start + end (or durationMin). Times are local wall time, no offset
+{"type":"event","title":"Trip","allDay":true,"startDate":"2026-12-11","endDate":"2026-12-13"}   all-day, first through last day (both included)
+{"type":"find_events","query":"dentist","from":"2027-01-01","to":"2027-01-31","when":"next|last|any"}   search the calendar by partial title and/or dates, past or future ("when was my last eye exam" = when:"last")
+{"type":"edit_event","query":"dentist","when":"next","newDate":"2026-12-10","newTime":"15:00"}   move/rename/relocate an existing event in place (keeps its length); newTitle / newLocation / newEnd; match: the number from the last list; scope: "one" or "series" for repeating events
 {"type":"email","to":"optional","subject":"...","body":"..."}   (opens a draft; the user sends it)
 {"type":"navigate","destination":"...","mode":"walking|driving|transit"}
 {"type":"where_am_i"}
@@ -260,6 +301,7 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"stop_listening"}   when the user says stop listening, go to sleep, that's all, leave me alone, be quiet, or ends the conversation
 {"type":"report_problem","text":"what went wrong, in the user's words"}   when the user reports a problem or bug with you, the app or the glasses ("note that...", "log a problem", "that didn't work")
 {"type":"glasses_status"}
+{"type":"device_status"}   which mic, speaker and camera Alice is really using ("are you using my glasses?")
 {"type":"agenda","days":7}   what's coming up / what do I have today, this week, on Tuesday (calendar + reminders)
 {"type":"set_mode","mode":"<mode id>"}
 {"type":"recall","query":"truck","last":3,"who":"user"}   search past conversations ("what did I tell you about…", "the last 3 things I sent you", "what did we talk about yesterday"); query optional when using last

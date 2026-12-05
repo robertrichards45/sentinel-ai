@@ -125,7 +125,7 @@ function ScanSheet({ onClose }: { onClose: () => void }) {
                 {d.timeZone ? <Text style={S.dim}>Time zone printed on it: {d.timeZone}</Text> : null}
                 <View style={{ flexDirection: 'row', gap: 12 }}>
                   {d.source ? <Pressable onPress={() => setShowSource(showSource === d.id ? null : d.id)}><Text style={{ color: C.violet, fontFamily: F.medium, fontSize: 13 }}>{showSource === d.id ? 'Hide source' : 'Show source text'}</Text></Pressable> : null}
-                  {visible.length === 1 ? <Pressable onPress={() => openInEditor(d).catch((e) => setErr(String(e?.message ?? e)))}><Text style={{ color: C.violet, fontFamily: F.medium, fontSize: 13 }}>Open in Calendar's editor</Text></Pressable> : null}
+                  {visible.length === 1 ? <Pressable onPress={() => openInEditor(d, calId).catch((e) => setErr(String(e?.message ?? e)))}><Text style={{ color: C.violet, fontFamily: F.medium, fontSize: 13 }}>Open in Calendar's editor</Text></Pressable> : null}
                 </View>
                 {showSource === d.id ? <Text style={{ color: C.sub, fontFamily: F.regular, fontSize: 13, fontStyle: 'italic' }}>"{d.source}"</Text> : null}
               </Glass>

@@ -7,6 +7,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, Share, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Calendar from 'expo-calendar';
+import { addEvent } from '../calendarKit';
 import * as Clipboard from 'expo-clipboard';
 import { createAudioPlayer, AudioPlayer } from 'expo-audio';
 import { Btn, C, F, Glass, Ionicons, S, tick } from '../ui';
@@ -264,15 +265,11 @@ function ItemDraft({ s, item, kind, onClose }: { s: NotesSession; item: ActionIt
     try {
       if (kind === 'reminder') {
         const p = await Calendar.requestRemindersPermissions(); if (!p.granted) throw new Error('Allow Reminders for Alice in Settings.');
-        const cal = await Calendar.getDefaultCalendarAsync().catch(() => null);
-        const list = (await Calendar.getCalendarsAsync(Calendar.EntityTypes.REMINDER)).find((c) => c.allowsModifications) ?? cal;
+        const list: any = (await Calendar.getCalendars(Calendar.EntityTypes.REMINDER)).find((c: any) => c.allowsModifications);
         if (!list) throw new Error('No Reminders list found.');
-        await Calendar.createReminderAsync(list.id, { title, dueDate: when, notes, alarms: [{ relativeOffset: 0 }] } as any);
+        await list.createReminder({ title, dueDate: when, notes, alarms: [{ relativeOffset: 0 }] } as any);
       } else {
-        const p = await Calendar.requestCalendarPermissions(); if (!p.granted) throw new Error('Allow Calendar for Alice in Settings.');
-        const cal = (await Calendar.getDefaultCalendarAsync().catch(() => null)) ?? (await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT)).find((c) => c.allowsModifications);
-        if (!cal) throw new Error('No calendar found.');
-        await Calendar.createEventAsync(cal.id, { title, startDate: when, endDate: new Date(when.getTime() + 30 * 60000), notes, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+        await addEvent({ title, start: `${date}T${time}`, durationMin: 30, notes });
       }
       const n = s.notes; if (n?.actionItems) { item.done = kind; await updateNote(s.id, { notes: { ...n } }); }
       tick('success'); onClose();

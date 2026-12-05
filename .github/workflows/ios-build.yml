@@ -30,7 +30,7 @@ jobs:
       - run: npx tsx test/wiring.test.ts
       - run: npx tsx test/stress.test.ts
       - run: npx tsx test/core.test.ts
-        env: { G2_FIXTURES: test/fixtures }
+        env: { G2_FIXTURES: test/fixtures, TZ: America/New_York }
 
   live:
     # Alice's real voice brain, end to end: 34 everyday requests must use the right ability (>= 90%).
@@ -141,22 +141,28 @@ jobs:
           xcodebuild -workspace "$WS" -scheme "$SCHEME" -configuration Release -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath simbuild CODE_SIGNING_ALLOWED=NO | tail -n 30
       - name: Launch in the simulator and watch for a crash
+        timeout-minutes: 15
         run: |
+          set -x
           APP=$(ls -d simbuild/Build/Products/Release-iphonesimulator/*.app | head -n1)
           BID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")
           DEV=$(xcrun simctl list devices available -j | node -e 'const d=JSON.parse(require("fs").readFileSync(0)).devices;const k=Object.keys(d).filter(x=>/iOS-2[7-9]/.test(x)).sort().pop();const p=(d[k]||[]).find(x=>/iPhone/.test(x.name));console.log(p?p.udid:"")')
           echo "device $DEV  app $BID"
-          xcrun simctl boot "$DEV"; xcrun simctl bootstatus "$DEV" -b
+          xcrun simctl boot "$DEV" || true
+          perl -e 'alarm 300; exec @ARGV' xcrun simctl bootstatus "$DEV" -b || echo "bootstatus timed out, trying anyway"
           xcrun simctl install "$DEV" "$APP"
           xcrun simctl privacy "$DEV" grant all "$BID" || true
-          (xcrun simctl spawn "$DEV" log stream --level debug --predicate "process == \"$(basename "$APP" .app)\"" > applog.txt 2>&1 &)
-          xcrun simctl launch "$DEV" "$BID"
+          nohup xcrun simctl spawn "$DEV" log stream --level debug --predicate "process == \"$(basename "$APP" .app)\"" > applog.txt 2>&1 < /dev/null &
+          LOGPID=$!
+          perl -e 'alarm 120; exec @ARGV' xcrun simctl launch "$DEV" "$BID" || echo "::warning::launch command did not return"
           sleep 45
+          kill $LOGPID 2>/dev/null || true
           echo "---- app log (errors / exceptions) ----"
           grep -iE "exception|fatal|error|crash|unhandled|RCTFatal|Invariant" applog.txt | grep -v "nw_\|CoreAnalytics" | head -n 120 || true
           echo "---- crash reports ----"
           ls -t ~/Library/Logs/DiagnosticReports/ 2>/dev/null | head
           for f in $(ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -n 2); do echo "== $f"; head -c 12000 "$f"; echo; done
+          tail -n 60 applog.txt || true
           if xcrun simctl spawn "$DEV" launchctl list | grep -q "UIKitApplication:$BID"; then echo "Alice is still running after 45 s: launch OK"; else echo "::error::Alice closed by itself after launch"; exit 1; fi
 
   android:

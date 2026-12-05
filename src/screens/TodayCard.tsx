@@ -13,12 +13,12 @@ type Ev = { id: string; title: string; start: Date; allDay: boolean; place?: str
 
 async function upcoming(): Promise<Ev[] | null> {
   try {
-    const p = await Calendar.getCalendarPermissionsAsync();
+    const p = await Calendar.getCalendarPermissions();
     if (!p.granted) return null;
-    const cals = await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT);
+    const cals = await Calendar.getCalendars(Calendar.EntityTypes.EVENT);
     const now = new Date();
     const end = new Date(now); end.setHours(23, 59, 59, 999); end.setDate(end.getDate() + 1); // today and tomorrow
-    const evs = await Calendar.getEventsAsync(cals.map((c) => c.id), now, end);
+    const evs = await Calendar.listEvents(cals.map((c) => c.id), new Date(now.getFullYear(), now.getMonth(), now.getDate()), end);
     return evs
       .map((e) => ({ id: e.id, title: e.title || 'Untitled', start: new Date(e.startDate as any), allDay: !!e.allDay, place: e.location || undefined }))
       .filter((e) => e.allDay || e.start.getTime() > now.getTime() - 15 * 60_000)
@@ -68,7 +68,7 @@ export function TodayCard({ go }: { go: (t: Tab) => void }) {
           <Text style={{ fontFamily: F.regular, fontSize: 13, color: C.faint }}>{new Date().toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })}</Text>
         </View>
         {evs === null ? (
-          <Pressable onPress={async () => { await Calendar.requestCalendarPermissionsAsync().catch(() => null); upcoming().then(setEvs); }} accessibilityRole="button">
+          <Pressable onPress={async () => { await Calendar.requestCalendarPermissions().catch(() => null); upcoming().then(setEvs); }} accessibilityRole="button">
             <Text style={{ fontFamily: F.regular, fontSize: 15, color: C.sub }}>Let Alice see your calendar to show what's next. <Text style={{ color: C.violet, fontFamily: F.semibold }}>Allow</Text></Text>
           </Pressable>
         ) : evs === undefined ? null : evs.length === 0 ? (

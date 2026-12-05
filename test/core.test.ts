@@ -7,6 +7,7 @@ import { appUrl, androidPackage } from '../src/appsCore';
 import { isWide, splitWidths, isCoverShape, isFoldModel } from '../src/layoutCore';
 import { openaiTools, openaiVoice } from '../src/liveCore';
 import { entryFromUrl } from '../src/entryCore';
+import { resolveSpan, allDaySpan, describeSpan, parseWhen, titleScore, rankMatches, editedTimes } from '../src/calendarCore';
 import { parseScan, timesFor, sameEvent, toICS, canSave, needsReview, isPink } from '../src/scanCalendarCore';
 import { parseNotes, buildLines, transcriptForAI, toMarkdown, searchNotes, modeFromWords, locate, fmtTime, recordedSec } from '../src/notesCore';
 import { planOrder, storeLink } from '../src/shopCore';
@@ -15,6 +16,8 @@ import { parseMusicRequest } from '../src/musicCore';
 import { gmailText, buildRaw, describeList } from '../src/gmailCore';
 import { NoiseGate, saysNoMemory, looksSpanish } from '../src/liveCore';
 import { writeFileSync, mkdirSync } from 'fs';
+import { routeState, describeDevices, routeChange, classify } from '../src/deviceRouteCore';
+import { choosePictureSize } from '../src/vision';
 import { parsePhotoFiling } from '../src/photoCore';
 import { addPersonNote, findPerson, describePerson } from '../src/peopleCore';
 import { chunksForReading } from '../src/speechCore';
@@ -87,7 +90,9 @@ check('reminder time normalised to ISO', (t1.actions[0] as any).due === '2026-11
 check('plain text reply kept, no actions', parseAssistantTurn('It is sunny.', modes).actions.length === 0);
 check('bad email address dropped but draft kept', (validateAction({ type: 'email', to: 'not an email', subject: 's', body: 'b' }, modes) as any)?.to === undefined);
 check('unknown mode rejected', validateAction({ type: 'set_mode', mode: 'hacker' }, modes) === null);
-check('event duration clamped to default', (validateAction({ type: 'event', title: 'x', start: '2026-12-01T10:00:00Z', durationMin: 99999 }, modes) as any).durationMin === 60);
+check('long duration is kept, not silently cut to 1 hour', (validateAction({ type: 'event', title: 'x', start: '2026-12-01T10:00:00Z', durationMin: 2880 }, modes) as any).durationMin === 2880);
+check('all-day range validated', JSON.stringify(validateAction({ type: 'event', title: 'Trip', allDay: true, startDate: '2026-12-11', endDate: '2026-12-13' }, modes)) === JSON.stringify({ type: 'event', title: 'Trip', allDay: true, startDate: '2026-12-11', endDate: '2026-12-13' }));
+check('edit_event needs a target', validateAction({ type: 'edit_event', newTime: '15:00' }, modes) === null && (validateAction({ type: 'edit_event', query: 'dentist', newDate: '2026-12-10', newTime: '3:00' }, modes) as any).newTime === '03:00');
 check('navigate defaults to walking', (validateAction({ type: 'navigate', destination: 'Union Station', mode: 'teleport' }, modes) as any).mode === 'walking');
 
 // ---- memory ----
@@ -498,6 +503,78 @@ check('entry urls', entryFromUrl('alice://talk') === 'talk' && entryFromUrl('ali
   check('scan: ics', ics.startsWith('BEGIN:VCALENDAR') && ics.includes('SUMMARY:Shift') && !ics.includes('Dentist') && ics.trim().endsWith('END:VCALENDAR'));
   check('scan: junk', parseScan('no json') === null);
   check('scan: pink', isPink('#FF2D92') && !isPink('#1BADF8') && !isPink('#FF9500'));
+}
+
+// --- calendar: multi-day, all-day, search, edit (run with TZ=America/New_York for the DST cases) ---
+{
+  const conf = resolveSpan({ start: '2026-12-11T14:00', end: '2026-12-13T12:00' }, 'ios') as any;
+  check('cal: conference exact times', conf.start.getHours() === 14 && conf.end.getDate() === 13 && conf.end.getHours() === 12 && !conf.allDay, JSON.stringify(conf));
+  check('cal: describe multi-day', describeSpan(conf) === 'Friday, December 11 at 2:00 PM until Sunday, December 13 at 12:00 PM', describeSpan(conf));
+  const tripI = resolveSpan({ allDay: true, startDate: '2026-12-11', endDate: '2026-12-13' }, 'ios') as any;
+  check('cal: all-day iPhone spans Fri..Sun', tripI.allDay && tripI.start.getDate() === 11 && tripI.start.getHours() === 0 && tripI.end.getDate() === 13 && tripI.end.getHours() === 23);
+  check('cal: all-day readback', describeSpan(tripI) === 'Friday, December 11 through Sunday, December 13 (all day)', describeSpan(tripI));
+  const tripA = resolveSpan({ allDay: true, startDate: '2026-12-11', endDate: '2026-12-13' }, 'android') as any;
+  check('cal: all-day Android UTC exclusive end', tripA.timeZone === 'UTC' && tripA.start.toISOString() === '2026-12-11T00:00:00.000Z' && tripA.end.toISOString() === '2026-12-14T00:00:00.000Z');
+  check('cal: all-day Android readback', describeSpan(tripA) === 'Friday, December 11 through Sunday, December 13 (all day)', describeSpan(tripA));
+  check('cal: one all-day day', describeSpan(allDaySpan('2026-12-25', undefined, 'ios')!) === 'Friday, December 25 (all day)');
+  const short = resolveSpan({ start: '2026-12-11T09:00' }, 'ios') as any;
+  check('cal: short default 1h', short.end.getTime() - short.start.getTime() === 3600000);
+  const long = resolveSpan({ start: '2026-12-11T09:00', durationMin: 2880 }, 'ios') as any;
+  check('cal: 48h no longer becomes 1h', long.end.getDate() === 13 && long.end.getHours() === 9);
+  // DST (US): clocks go back Nov 1 2026 at 2 AM. A 3-day stay keeps its wall-clock end.
+  const dst = resolveSpan({ start: '2026-10-31T15:00', end: '2026-11-02T11:00' }, 'ios') as any;
+  check('cal: DST exact wall times', dst.start.getHours() === 15 && dst.end.getHours() === 11 && dst.end.getDate() === 2);
+  const dstDays = resolveSpan({ start: '2026-10-31T15:00', durationMin: 2 * 1440 }, 'ios') as any;
+  check('cal: DST whole-day durations keep the clock time', dstDays.end.getHours() === 15 && dstDays.end.getDate() === 2, dstDays.end.toString());
+  const dstAll = allDaySpan('2026-10-31', '2026-11-02', 'ios')!;
+  check('cal: DST all-day', dstAll.start.getHours() === 0 && dstAll.end.getDate() === 2 && dstAll.end.getHours() === 23);
+  check('cal: end before start rejected', 'error' in (resolveSpan({ start: '2026-12-11T14:00', end: '2026-12-11T13:00' }, 'ios') as any));
+  check('cal: offset honored', parseWhen('2026-12-11T14:00:00Z')!.toISOString() === '2026-12-11T14:00:00.000Z' && parseWhen('2026-02-30T10:00') === null);
+  // search
+  check('cal: partial title', titleScore('Dr. Patel Dentistry', 'my dentist appointment') > 0 && titleScore('Eye exam - Dr. Lee', 'eye exam') >= 80 && titleScore('Budget review', 'dentist') === 0);
+  const now = new Date(2026, 11, 4, 12);
+  const mk = (title: string, d: Date, h = 1) => ({ id: title + d.getTime(), calendarId: 'c', calendarTitle: 'Home', writable: true, title, start: d, end: new Date(d.getTime() + h * 3600000), allDay: false, recurring: false });
+  const evs = [mk('Eye exam', new Date(2025, 2, 3, 10)), mk('Eye exam', new Date(2026, 5, 9, 10)), mk('Eye exam follow-up', new Date(2027, 0, 9, 10)), mk('Dentist', new Date(2027, 0, 12, 9))];
+  check('cal: last eye exam is the latest past one', rankMatches(evs as any, 'eye exam', now, 'last')[0].start.getFullYear() === 2026);
+  check('cal: next eye exam', rankMatches(evs as any, 'eye exam', now, 'next')[0].start.getFullYear() === 2027);
+  // edit keeps duration
+  const den: any = mk('Dentist', new Date(2027, 0, 12, 9), 1.5);
+  const moved: any = editedTimes(den, { newDate: '2027-01-14', newTime: '15:00' });
+  check('cal: move keeps length', moved.start.getDate() === 14 && moved.start.getHours() === 15 && moved.end.getTime() - moved.start.getTime() === 1.5 * 3600000);
+  const onlyTime: any = editedTimes(den, { newTime: '08:30' });
+  check('cal: time only keeps the date', onlyTime.start.getDate() === 12 && onlyTime.start.getHours() === 8 && onlyTime.start.getMinutes() === 30);
+  check('cal: no time change = null', editedTimes(den, { newTitle: 'x' }) === null);
+}
+
+// ---- device route (truthful "what am I using") ----
+{
+  const iphoneBuiltIn = { currentInputs: [{ name: 'iPhone Microphone', category: 'MicrophoneBuiltIn' }], currentOutputs: [{ name: 'Speaker', category: 'BuiltInSpeaker' }] };
+  const glassesOut = { currentInputs: [{ name: 'iPhone Microphone', category: 'MicrophoneBuiltIn' }], currentOutputs: [{ name: 'G2 Glasses', category: 'BluetoothA2DPOutput' }] };
+  const glassesBoth = { currentInputs: [{ name: 'G2 Glasses', category: 'BluetoothHFP' }], currentOutputs: [{ name: 'G2 Glasses', category: 'BluetoothHFP' }] };
+  const a = routeState(iphoneBuiltIn, { now: 1 });
+  check('dev: phone only', describeDevices(a) === 'I’m listening through your phone’s microphone and playing audio through your phone’s speaker.');
+  const b = routeState(glassesOut, { now: 2 });
+  check('dev: phone mic + glasses audio', describeDevices(b) === 'I’m listening through your phone’s microphone and playing audio through your glasses (G2 Glasses).');
+  const c = routeState(glassesBoth, { now: 3, camera: 'phone' });
+  check('dev: glasses both + phone camera', /listening through your glasses \(G2 Glasses\).*playing audio through your glasses.*seeing through your phone’s camera/.test(describeDevices(c)));
+  check('dev: disconnect is reported', routeChange(c, a)! === 'Audio route update: microphone changed from your glasses (G2 Glasses) to your phone’s microphone; audio output changed from your glasses (G2 Glasses) to your phone’s speaker.');
+  check('dev: no change = null', routeChange(a, routeState(iphoneBuiltIn, { now: 9 })) === null);
+  check('dev: other BT headset is not called glasses', classify({ name: 'AirPods Pro', category: 'BluetoothHFP' }, 'out').kind === 'bluetooth');
+  const an = routeState({ currentInputs: [], currentOutputs: [] }, { android: true, now: 4 });
+  check('dev: Android says it cannot confirm', !an.mic.verified && !an.output.verified && /can’t confirm/.test(describeDevices(an)));
+  check('dev: no route info = unverified', !routeState(null, { now: 5 }).mic.verified);
+  check('dev: glasses data-link mic only while audio arrives', routeState(iphoneBuiltIn, { now: 10000, glassesStreamAt: 9000 }).mic.kind === 'glasses' && routeState(iphoneBuiltIn, { now: 20000, glassesStreamAt: 9000 }).mic.kind === 'phone');
+  check('dev: shared picture is not a live camera', /picture you shared with me, not a live camera/.test(describeDevices(routeState(iphoneBuiltIn, { camera: 'shared' }))));
+}
+
+// ---- Show Alice picture size ----
+{
+  const ios = ['Photo', 'High', 'Medium', 'Low', '3840x2160', '1920x1080', '1280x720', '640x480', '352x288'];
+  check('cam: iOS presets prefer 1920x1080 over 640x480', choosePictureSize(ios) === '1920x1080');
+  const andr = ['4000x3000', '2048x1536', '1920x1440', '1920x1080', '1600x1200', '1280x960', '640x480'];
+  check('cam: Android picks ~2MP 4:3, not full sensor', ['1920x1440', '1600x1200'].includes(choosePictureSize(andr)!));
+  check('cam: nothing usable = default', choosePictureSize(['640x480']) === undefined);
+  check('cam: only High preset', choosePictureSize(['High', 'Low']) === 'High');
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
