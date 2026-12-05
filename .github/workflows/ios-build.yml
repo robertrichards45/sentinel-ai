@@ -74,7 +74,8 @@ jobs:
           xcodebuild -workspace "$WS" -scheme "$SCHEME" \
             -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            | tail -n 80
+            > xcodebuild.log 2>&1 || { grep -E ": error:|error: " xcodebuild.log | head -n 40; tail -n 60 xcodebuild.log; exit 65; }
+          tail -n 20 xcodebuild.log
       # Two packages:
       #  - Alice.ipa (the one to sideload): no extensions and no embedded entitlements. Free Apple IDs can't
       #    use push or the widget extension's capabilities, and builds that carried them crashed on launch with
