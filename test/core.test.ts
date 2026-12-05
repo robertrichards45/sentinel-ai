@@ -7,6 +7,7 @@ import { appUrl, androidPackage } from '../src/appsCore';
 import { isWide, splitWidths, isCoverShape, isFoldModel } from '../src/layoutCore';
 import { openaiTools, openaiVoice } from '../src/liveCore';
 import { entryFromUrl } from '../src/entryCore';
+import { parseScan, timesFor, sameEvent, toICS, canSave, needsReview, isPink } from '../src/scanCalendarCore';
 import { parseNotes, buildLines, transcriptForAI, toMarkdown, searchNotes, modeFromWords, locate, fmtTime, recordedSec } from '../src/notesCore';
 import { planOrder, storeLink } from '../src/shopCore';
 import { parseForesight } from '../src/foresightCore';
@@ -471,6 +472,32 @@ check('entry urls', entryFromUrl('alice://talk') === 'talk' && entryFromUrl('ali
   check('notes: search finds line', found.length === 1 && found[0].t !== undefined && /Friday/.test(found[0].snippet ?? ''));
   check('notes: search misses', searchNotes([sess], 'zebra').length === 0);
   check('notes: mode words', modeFromWords('take a quick note') === 'quick' && modeFromWords('start taking notes') === 'meeting');
+}
+
+// --- Scan to Calendar ---
+{
+  const ai = 'Here you go: {"kind":"roster","rows":["Robert","Kylee"],"text":"...","events":[' +
+    '{"title":"Shift","date":"2026-12-08","dateText":"Mon 12/8","start":"7:00","end":"15:00","row":"Robert","source":"Robert 7-3","issues":[]},' +
+    '{"title":"Shift","date":"2026-12-09","start":"23:00","end":"07:00","row":"Kylee","issues":[]},' +
+    '{"title":"Dentist","date":null,"dateText":"3/4","start":"10:30","issues":["ambiguous date"]},' +
+    '{"title":"Game","date":"2026-12-12","start":null,"timeZone":"America/Chicago","issues":[]},' +
+    '{"title":"Call","date":"2026-12-10","start":"14:00","timeZone":"America/Chicago","issues":[]}]}';
+  const r = parseScan(ai)!;
+  check('scan: roster read', r.kind === 'roster' && r.rows.length === 2 && r.events.length === 5);
+  check('scan: times normalized', r.events[0].start === '07:00' && r.events[0].durationMin === 480 && r.events[1].durationMin === 480, JSON.stringify(r.events[1]));
+  check('scan: missing date flagged', !canSave(r.events[2]) && needsReview(r.events[2]) && r.events[2].issues.includes('ambiguous date'));
+  check('scan: missing time flagged', r.events[3].issues.some((x) => /time/.test(x)) && !canSave(r.events[3]));
+  const t = timesFor(r.events[0])!;
+  check('scan: local times', t.start.getHours() === 7 && (t.end.getTime() - t.start.getTime()) === 8 * 3600_000);
+  const cz = timesFor(r.events[4])!;
+  check('scan: printed time zone wins', cz.start.toISOString() === '2026-12-10T20:00:00.000Z', cz.start.toISOString());
+  check('scan: overnight shift', timesFor(r.events[1])!.end.getDate() === 10);
+  check('scan: all-day', timesFor({ ...r.events[3], allDay: true })!.allDay === true);
+  check('scan: duplicates', sameEvent({ title: 'Shift!', start: t.start }, { title: 'shift', start: new Date(t.start.getTime() + 60000) }) && !sameEvent({ title: 'Shift', start: t.start }, { title: 'Shift', start: new Date(t.start.getTime() + 600000) }));
+  const ics = toICS([r.events[0], r.events[2]]);
+  check('scan: ics', ics.startsWith('BEGIN:VCALENDAR') && ics.includes('SUMMARY:Shift') && !ics.includes('Dentist') && ics.trim().endsWith('END:VCALENDAR'));
+  check('scan: junk', parseScan('no json') === null);
+  check('scan: pink', isPink('#FF2D92') && !isPink('#1BADF8') && !isPink('#FF9500'));
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');

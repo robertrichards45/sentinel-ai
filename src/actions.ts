@@ -28,7 +28,7 @@ import { startNotes, stopNotes } from './meetingNotes';
 import { pauseNotes, resumeNotes } from './notes';
 import { startDirections, stopDirections } from './navigation';
 import { resolvePlace, driveMinutes } from './places';
-import { setLook } from './triggers';
+import { setLook, requestScan } from './triggers';
 import { callContact, textContact, setTimer, setAlarm, cancelTimers, playMusic } from './comms';
 import { restartLiveSoon } from './liveRestart';
 import { respond } from './ai';
@@ -296,7 +296,10 @@ async function runActionInner(a: Action): Promise<string> {
       return `Removed ${m.what}.`;
     }
     case 'scan_doc': return scanDocument();
-    case 'photo_file': return photoToPlanner(a.target, !!a.fromLibrary, (x) => { const v = validateAction(x, []); return v ? runAction(v as Action) : Promise.resolve('That did not work.'); });
+    case 'photo_file':
+      // Calendar: the full Scan to Calendar review (every event in the picture, you check before saving).
+      if (a.target === 'calendar' && AppState.currentState === 'active') { requestScan(); return 'Opening Scan to Calendar. Take the photo, check the events, then tap Save.'; }
+      return photoToPlanner(a.target, !!a.fromLibrary, (x) => { const v = validateAction(x, []); return v ? runAction(v as Action) : Promise.resolve('That did not work.'); });
     case 'stop_listening': {
       setTimeout(() => goToSleep(true), 1500); // after she says goodbye; Hey Alice pauses too
       return 'Okay, I\'ll stop listening. Tap me or press your glasses button when you need me.';

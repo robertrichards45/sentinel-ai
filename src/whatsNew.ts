@@ -12,6 +12,7 @@ export const RELEASES: { version: string; date: string; items: string[] }[] = [
     'One-tap Alice: put Talk to Alice or Take Notes on your Action button, add Alice widgets to your Home and Lock Screen, and add Alice to Control Center',
     'Take Notes is rebuilt: it keeps recording with the phone locked, has Pause and Resume, saves the audio as it goes, and makes searchable notes with action items you can turn into reminders',
     'A recording timer on your Lock Screen with a Stop button',
+    'Scan to Calendar: one photo, screenshot or PDF becomes all its events. Check and edit them, pick your shifts on a roster and the calendar to use, then save',
   ] },
   { version: '0.24.0', date: '2026-12-04', items: [
     'A new app icon and opening screen',

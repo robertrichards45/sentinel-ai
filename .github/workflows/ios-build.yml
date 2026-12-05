@@ -87,6 +87,17 @@ jobs:
           retention-days: 30
       # Also publish it as the "latest" release so it can be downloaded straight from GitHub on any device:
       # https://github.com/robertrichards45/sentinel-ai/releases/latest/download/Alice.ipa
+      # Feature branches publish a "preview" pre-release (never marked latest), so a branch build can be
+      # tried without replacing the everyday Alice: .../releases/download/preview/Alice-<ver>.ipa
+      - name: Publish branch preview
+        if: startsWith(github.ref, 'refs/heads/upgrade/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER=$(node -p "require('./app.json').expo.version")
+          cp SENTINEL-AI-unsigned.ipa "Alice-$VER-preview.ipa"
+          gh release delete preview --yes --cleanup-tag 2>/dev/null || true
+          gh release create preview "Alice-$VER-preview.ipa" --title "Alice $VER preview (${GITHUB_REF_NAME})" --notes "Preview from branch ${GITHUB_REF_NAME}, ${GITHUB_SHA::7}. Not the everyday build." --prerelease --latest=false
       - name: Publish as latest release
         if: github.ref == 'refs/heads/main'
         env:
@@ -135,7 +146,7 @@ jobs:
     # Adds the .apk to the same "latest" release as the iPhone build:
     # https://github.com/robertrichards45/sentinel-ai/releases/latest/download/Alice.apk
     needs: [ios, android]
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/upgrade/')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -145,6 +156,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           VER=$(node -p "require('./app.json').expo.version")
-          cp app-release.apk Alice.apk
-          cp app-release.apk "Alice-$VER.apk"
-          gh release upload latest Alice.apk "Alice-$VER.apk" --clobber
+          if [ "$GITHUB_REF_NAME" = main ]; then
+            cp app-release.apk Alice.apk; cp app-release.apk "Alice-$VER.apk"
+            gh release upload latest Alice.apk "Alice-$VER.apk" --clobber
+          else
+            cp app-release.apk "Alice-$VER-preview.apk"
+            gh release upload preview "Alice-$VER-preview.apk" --clobber
+          fi

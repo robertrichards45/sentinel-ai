@@ -8,6 +8,7 @@ export type Settings = {
   voiceLanguage: string; // iOS TTS voice language, e.g. en-US
   speechRate: number;
   preferGlassesMic: boolean;
+  scanCalendarId?: string; // Scan to Calendar: the calendar you last saved to
   notesGlassesMic?: boolean; // Take Notes records with the glasses mic when iOS offers it (default: iPhone mic)
   notesLocalOnly?: boolean; // Take Notes: audio, transcript and notes never leave the iPhone
   notesSpeak?: boolean; // Alice says "Recording" out loud when notes start (off: haptic + screen only)

@@ -23,6 +23,7 @@ import { useGlasses } from './src/hooks';
 import { onGlassesButton } from './src/glassesState';
 import { requestListen, requestAsk, isTalkLink, onWake, parseAliceLink } from './src/triggers';
 import { onEntry, entryFromUrl, Entry } from './src/entry';
+import { ScanHost, requestScan } from './src/screens/ScanReview';
 import { notesRunning, startNotes, stopNotes } from './src/meetingNotes';
 import { readThis } from './src/readAloud';
 import * as Calendar from 'expo-calendar';
@@ -169,7 +170,7 @@ function Shell() {
     const entry = (e: Entry) => {
       if (e === 'talk') return talk();
       if (e === 'note') { setTab('memory'); if (!notesRunning()) startNotes(undefined, 'quick').then(confirmNotes); return; }
-      if (e === 'scan') { setTab('assist'); setCoverFull(false); requestAsk('Scan to calendar: take a picture of a schedule and add it to my calendar.'); return; }
+      if (e === 'scan') { requestScan(); return; }
       if (e === 'meeting') { setTab('memory'); (notesRunning() ? stopNotes() : startNotes(undefined, 'meeting')).then(confirmNotes); return; }
       if (e === 'meeting-stop') { if (notesRunning()) stopNotes().then(confirmNotes); }
     };
@@ -222,6 +223,7 @@ function Shell() {
           : ready && fontsLoaded ? <FadeIn k={tab}>{screens[tab]}</FadeIn> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><Orb size={140} /></View>}
       </View>
       {ready && fontsLoaded && !needsSetup && !tour ? <ActivityBanner /> : null}
+      {ready && fontsLoaded ? <ScanHost /> : null}
       {ready && fontsLoaded && !needsSetup && !tour && !lay.wide && !(lay.cover && !coverFull)
         ? <TabBar tab={tab} setTab={(t) => { if (lay.cover && t === 'assist') setCoverFull(false); else setTab(t); }} /> : null}
     </View>
