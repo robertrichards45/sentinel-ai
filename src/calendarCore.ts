@@ -158,3 +158,15 @@ export function editedTimes(e: FoundEvent, x: EditInput): { start: Date; end: Da
   else end = new Date(start.getTime() + durMs);
   return { start, end };
 }
+
+/**
+ * Before saving: is the same event already there (same title, same start), and what does it overlap?
+ * All-day events don't count as clashes with timed ones.
+ */
+export function clashes(span: Span, title: string, existing: FoundEvent[]): { duplicate?: FoundEvent; overlaps: FoundEvent[] } {
+  const duplicate = existing.find((e) => Math.max(titleScore(e.title, title), titleScore(title, e.title)) >= 80 && Math.abs(e.start.getTime() - span.start.getTime()) < 60000 && e.allDay === span.allDay);
+  const overlaps = span.allDay ? [] : existing.filter((e) => e !== duplicate && !e.allDay && e.start < span.end && e.end > span.start);
+  return { duplicate, overlaps };
+}
+const hm = (d: Date) => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+export const describeOverlaps = (o: FoundEvent[]) => !o.length ? '' : ` Heads up: it overlaps ${o.slice(0, 2).map((e) => `${e.title} (${hm(e.start)} to ${hm(e.end)})`).join(' and ')}${o.length > 2 ? ` and ${o.length - 2} more` : ''}. Want me to move one of them?`;

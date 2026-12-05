@@ -3,9 +3,13 @@ import { AppState } from 'react-native';
 import { whenSleeping, goToSleep, isDeepAsleep } from './quiet';
 
 /** Phrases that end the conversation immediately, whatever the AI makes of them. */
-export const STOP_WORDS = /\b(stop listening|stop listening to me|go to sleep|that'?s all(?: for now)?|good ?bye,? alice|bye,? alice|alice,? stop|be quiet|quit listening|you can stop|stop the conversation|end the conversation)\b/i;
-/** Of those, the ones that also turn "Hey Alice" off until you wake her by hand. */
-export const DEEP_STOP_WORDS = /\b(stop listening|stop listening to me|go to sleep|be quiet|quit listening)\b/i;
+export const STOP_WORDS = /\b(stop listening|stop listening to me|go to sleep|turn (?:off )?(?:the |your )?(?:mic|microphone)(?: off)?|mic off|microphone off|turn off hey alice|stop listening completely|that'?s all(?: for now)?|good ?bye,? alice|bye,? alice|alice,? stop|be quiet|quit listening|you can stop|stop the conversation|end the conversation)\b/i;
+/**
+ * Of those, the ones that also turn the microphone fully off ("Hey Alice" too) until you wake her by hand.
+ * Only an explicit "microphone off" does that: plain "stop listening" ends the conversation and leaves
+ * "Hey Alice" on (user report 2026-12-05: "after stop listening, Hey Alice doesn't wake her").
+ */
+export const DEEP_STOP_WORDS = /\b(turn (?:off )?(?:the |your )?(?:mic|microphone)(?: off)?|mic off|microphone off|turn off hey alice|stop listening completely|stop listening for good)\b/i;
 import { setLiveRestarter } from './liveRestart';
 import { setPhoneMic, releaseWakeMic, returnMicToWake } from './micState';
 /**
@@ -125,6 +129,15 @@ const tzOffset = () => { const m = -new Date().getTimezoneOffset(); const a = Ma
 const BARGE_RMS = 0.045; // phone-mic loudness of a close voice; Alice's echo from the glasses is well below this
 
 /** Set when Google refuses live voice for an account reason (out of credit); cleared after 30 minutes. */
+/** What Alice is doing, shown on screen while she works (no spoken filler). */
+const TOOL_LABEL: Record<string, string> = {
+  look_up: 'Looking that up', event: 'Adding to your calendar', find_events: 'Checking your calendar', edit_event: 'Updating your calendar',
+  agenda: 'Checking your calendar', find_files: 'Searching your files', make_file: 'Making the file', email_check: 'Checking your email',
+  weather: 'Checking the weather', directions: 'Getting directions', play_music: 'Starting your music', reminder: 'Setting the reminder',
+  self_check: 'Running a self-check', health_summary: 'Reading Health', shop: 'Opening the store', look_closer: 'Taking a sharper picture',
+};
+const SLOW_TOOLS = new Set(['make_file', 'look_up', 'find_files', 'self_check', 'email_check', 'read_this']);
+
 let blockedUntil = 0;
 /** An AI account that just said it's out of credit: skip it for 30 minutes and use the other one. */
 const outOfCredit: Record<'gemini' | 'openai', number> = { gemini: 0, openai: 0 };
@@ -525,8 +538,25 @@ class LiveSession {
       if (c.name === 'look_closer') { functionResponses.push({ id: c.id, name: c.name, response: { result: await this.lookCloser() } }); continue; }
       const a = validateAction({ type: c.name, ...(c.args ?? {}) }, modes) as Action | null;
       let result: string;
-      try { result = a ? await byVoice(() => runAction(a)) : `Could not do ${c.name}: missing or invalid details.`; }
-      catch (e: any) { result = `Could not do ${c.name}: ${e?.message ?? e}`; }
+      this.set('thinking', TOOL_LABEL[c.name] ?? 'Working on it');
+      // Don't leave the conversation silent for 30-40 s when an action hangs (diary 2026-12-05, "she seems
+      // frozen"): after a limit, answer anyway and deliver the result when it comes.
+      const limit = SLOW_TOOLS.has(c.name) ? 45000 : 15000;
+      const t0 = Date.now();
+      try {
+        if (!a) result = `Could not do ${c.name}: missing or invalid details.`;
+        else {
+          const job = byVoice(() => runAction(a));
+          const late = Symbol('late');
+          const r = await Promise.race([job, new Promise<typeof late>((res) => setTimeout(() => res(late), limit))]);
+          if (r === late) {
+            note('tool-slow', { tool: c.name, ms: limit });
+            result = `Still working on ${c.name} (it is taking longer than usual). Tell the user in a few words that it's still going and you'll say when it's done; don't repeat the request.`;
+            job.then((late: string) => { note('tool-late', { tool: c.name, ms: Date.now() - t0 }); this.ev.line({ who: 'done', text: late, t: Date.now() }); this.addContext(`The earlier ${c.name} has now finished: ${late}`); })
+              .catch((e: any) => this.addContext(`The earlier ${c.name} failed: ${e?.message ?? e}`));
+          } else result = r as string;
+        }
+      } catch (e: any) { result = `Could not do ${c.name}: ${e?.message ?? e}`; note('tool-failed', { tool: c.name, msg: String(e?.message ?? e).slice(0, 120) }); }
       this.ev.line({ who: 'done', text: result, t: Date.now() });
       functionResponses.push({ id: c.id, name: c.name, response: { result } });
     }

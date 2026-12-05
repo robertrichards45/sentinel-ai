@@ -8,6 +8,15 @@ import { readJson, writeJson } from './storage';
 import { getSettings } from './settings';
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
+  { version: '0.27.0', date: '2026-12-05', items: [
+    '"Stop listening" ends the conversation but keeps "Hey Alice" on. To turn the microphone fully off, say "turn the microphone off"',
+    'No more long silent pauses: the screen shows what Alice is doing ("Checking your calendar… 6 s"), and if something takes too long she tells you and finishes it in the background',
+    'Calendar: Alice won\'t add the same event twice, and tells you when a new event overlaps another one',
+    'Workout mode: short answers, timers and logging first, no commentary',
+    'Settings > Diagnostics shows problems and your logged reports, grouped',
+    'Health access is kept when you install Alice with Sideloadly (if your Apple ID allows it)',
+    'Easier-to-read secondary text',
+  ] },
   { version: '0.26.1', date: '2026-12-05', items: [
     'If one AI account runs out of credit mid-conversation, Alice switches to the other one and keeps talking',
     'Music keeps its volume while you talk to Alice; "skip" keeps playing; "play my songs" and "play my Liked Songs" play your library and Favorite Songs',

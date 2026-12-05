@@ -74,6 +74,21 @@ jobs:
             -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             | tail -n 80
+      # The unsigned build carries no entitlements, so Sideloadly signed Alice without HealthKit ("Missing
+      # com.apple.developer.healthkit entitlement", diary 2026-12-05). Embed them with an ad-hoc signature;
+      # Sideloadly re-signs and keeps the ones your Apple ID is allowed to use.
+      - name: Embed entitlements (ad-hoc signature)
+        run: |
+          APP=$(ls -d build/Build/Products/Release-iphoneos/*.app | head -n1); NAME=$(basename "$APP" .app)
+          for F in "$APP"/Frameworks/* "$APP"/PlugIns/*.appex/Frameworks/*; do [ -e "$F" ] && codesign --force --sign - --timestamp=none "$F"; done
+          for X in "$APP"/PlugIns/*.appex; do
+            [ -d "$X" ] || continue
+            E=$(ls targets/*/generated.entitlements 2>/dev/null | head -n1)
+            if [ -n "$E" ]; then codesign --force --sign - --entitlements "$E" --timestamp=none "$X"; else codesign --force --sign - --timestamp=none "$X"; fi
+          done
+          E=$(ls ios/*/*.entitlements | grep -v Pods | head -n1); echo "app entitlements: $E"; cat "$E"
+          codesign --force --sign - --entitlements "$E" --timestamp=none "$APP"
+          codesign -d --entitlements :- "$APP" | head -n 40
       - name: Package .ipa
         run: |
           mkdir -p Payload

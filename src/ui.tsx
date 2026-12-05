@@ -50,7 +50,7 @@ export const S = StyleSheet.create({
   h1: { color: C.ink, fontSize: 30, lineHeight: 36, fontFamily: F.display, letterSpacing: -0.6 },
   h2: { color: C.ink, fontSize: 17, lineHeight: 22, fontFamily: F.display },
   body: { color: C.ink, fontSize: 16, lineHeight: 23, fontFamily: F.regular },
-  dim: { color: C.sub, fontSize: 14, lineHeight: 20, fontFamily: F.regular },
+  dim: { color: C.sub, fontSize: 15, lineHeight: 22, fontFamily: F.regular },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   input: { color: C.ink, backgroundColor: 'rgba(255,255,255,0.06)', borderRadius: 14, borderWidth: 1, borderColor: C.glassBorder, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, fontFamily: F.regular },
 });

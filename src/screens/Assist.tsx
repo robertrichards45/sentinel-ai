@@ -210,7 +210,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
   };
 
   const liveOrb: Record<LiveState, OrbState> = { off: 'idle', error: 'idle', connecting: 'thinking', listening: 'listening', thinking: 'thinking', speaking: 'speaking' };
-  const liveStatus: Record<LiveState, string> = { off: 'Tap Alice to start talking', error: 'Tap Alice to try again', connecting: liveNote || 'Connecting…', listening: 'Listening… just talk', thinking: 'Thinking…', speaking: 'Speaking · just talk to interrupt' };
+  const liveStatus: Record<LiveState, string> = { off: 'Tap Alice to start talking', error: 'Tap Alice to try again', connecting: liveNote || 'Connecting…', listening: 'Listening… just talk', thinking: liveNote ? `${liveNote}…` : 'Thinking…', speaking: 'Speaking · just talk to interrupt' };
   const state: OrbState = useLive ? liveOrb[liveState] : listening ? 'listening' : busy ? 'thinking' : speaking ? 'speaking' : 'idle';
   const status = useLive ? liveStatus[liveState] : listening ? (handsFree ? 'Listening… just talk' : 'Listening… let go to send') : busy ? 'Thinking…' : speaking ? 'Speaking · tap Alice to stop' : 'Tap Alice, or hold to talk';
   const hint = mode.id === 'translator' ? `Speak, and Alice says it in ${s.translateTo}.` : HINT[mode.id] ?? mode.prompt.slice(0, 90);
@@ -257,6 +257,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
         <View style={{ height: 44, justifyContent: 'center' }}>
           {(useLive ? liveState === 'listening' : listening) ? <VoiceBars active /> : <Text style={{ fontFamily: F.light, fontSize: 24, color: C.ink, letterSpacing: -0.3 }}>{status}</Text>}
         </View>
+        {useLive && liveState === 'thinking' ? <StillHere /> : null}
         <Text style={[S.dim, { textAlign: 'center' }]}>{glassesNote || (useLive && liveState === 'listening' && liveNote ? liveNote : listening ? `Microphone: ${mic}` : hint)}</Text>
       </View>
 
@@ -352,4 +353,12 @@ function FileHits() {
       <Btn kind="ghost" title="Clear" onPress={() => setHits([])} />
     </Card>
   );
+}
+
+/** Shown while Alice works on something: proof she's still in the conversation (no spoken filler). */
+function StillHere() {
+  const [s, setS] = React.useState(0);
+  React.useEffect(() => { const t0 = Date.now(); const i = setInterval(() => setS(Math.floor((Date.now() - t0) / 1000)), 500); return () => clearInterval(i); }, []);
+  if (s < 3) return null;
+  return <Text style={[S.dim, { textAlign: 'center' }]}>Still here, working on it ({s} s). You can keep talking.</Text>;
 }

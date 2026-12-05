@@ -32,6 +32,9 @@ export const BUILT_IN_MODES: Mode[] = [
     prompt: 'You are a PC troubleshooting assistant. Read any error message on the screen in the image exactly, explain what it means, and give the safest fix first, one step at a time. Prefer Windows instructions unless the screen shows another OS. Warn before anything that deletes data.' },
   { id: 'translator', name: 'Translator', icon: '⇄', builtIn: true,
     prompt: 'You are an interpreter. Translate exactly what the user said into the target language given in the request. Output only the translation in "reply"; no commentary, no actions.' },
+  // User request 2026-12-05: minimal talk while lifting; timers and logging first; music untouched.
+  { id: 'workout', name: 'Workout', icon: '▲', builtIn: true,
+    prompt: 'You are Alice in workout mode. The user is lifting: answer in as few words as possible (often one short sentence), no commentary, no jokes, no follow-up questions unless something is unclear. Do the action right away: timers (rest timers too), logging sets and reps, music control, form cues when asked. Confirm actions in two to five words ("Timer, 90 seconds." "Logged: bench, 8 at 185."). Only speak unprompted when a timer ends.' },
   { id: 'navigator', name: 'Navigator', icon: '➤', builtIn: true,
     prompt: 'You help with location and directions. Use the "where_am_i" and "navigate" actions. Spoken turn-by-turn guidance is provided by Apple Maps after you start navigation.' },
 ];

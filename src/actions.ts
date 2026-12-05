@@ -174,6 +174,7 @@ async function runActionInner(a: Action): Promise<string> {
       let added;
       try { added = await addEvent({ title: a.title, start: a.start, end: a.end, durationMin: a.durationMin, allDay: a.allDay, startDate: a.startDate, endDate: a.endDate, location: a.place, notes: a.notes, alarms }); }
       catch (e: any) { return e instanceof CalendarError ? e.message : `I couldn't add that to your calendar: ${String(e?.message ?? e).slice(0, 120)}`; }
+      if (added.duplicate) return `${added.said}.`;
       lastMade = { what: `${a.title} on your calendar`, remove: () => added.ev.delete() };
       note('event-added', { cal: String(added.calendar).slice(0, 30), allDay: added.span.allDay, hours: Math.round((added.span.end.getTime() - added.span.start.getTime()) / 3600000) });
       if (getSettings().memoryEnabled) memory.note(`Has "${a.title}" ${added.said}`).catch(() => {});

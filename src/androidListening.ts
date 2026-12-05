@@ -2,7 +2,7 @@
  * Android: "Hey Alice" (and a conversation or note) may only use the microphone in the background while a
  * microphone foreground service is running, and Android only lets it START while Alice is on screen. So it
  * starts whenever Alice is visible with Hey Alice on, shows a "Alice is listening" notification, and stops
- * when you turn Hey Alice off or say "Stop listening" (which releases the microphone).
+ * when you turn Hey Alice off or say "turn the microphone off" (which releases it).
  */
 import { AppState, PermissionsAndroid, Platform } from 'react-native';
 import { AliceNative } from '../modules/alice-native';
@@ -19,7 +19,7 @@ async function sync(why: string) {
   if (AppState.currentState !== 'active') return; // Android refuses to start it from the background
   if (!asked && Platform.Version >= 33) { asked = true; try { await PermissionsAndroid.request('android.permission.POST_NOTIFICATIONS' as any); } catch {} }
   if (AliceNative.listeningServiceState?.().running) return;
-  const ok = AliceNative.startListeningService('Listening for "Hey Alice". Say "Stop listening" to turn the microphone off.');
+  const ok = AliceNative.startListeningService('Listening for "Hey Alice". Say "turn the microphone off" to stop it.');
   note('android-listen-on', { ok, why, error: ok ? undefined : AliceNative.listeningServiceState?.().error });
 }
 

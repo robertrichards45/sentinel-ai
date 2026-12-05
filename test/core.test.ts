@@ -18,6 +18,7 @@ import { NoiseGate, saysNoMemory, looksSpanish } from '../src/liveCore';
 import { writeFileSync, mkdirSync } from 'fs';
 import { routeState, describeDevices, routeChange, classify } from '../src/deviceRouteCore';
 import { choosePictureSize } from '../src/vision';
+import { clashes, describeOverlaps } from '../src/calendarCore';
 import { zipSync, strToU8, zlibSync } from 'fflate';
 import { xlsxText, docxText, pdfText, timeHint, searchIndex, describeHit, difference, concepts, datesIn } from '../src/fileSearchCore';
 import { parsePhotoFiling } from '../src/photoCore';
@@ -612,6 +613,20 @@ const two=[E('A/receipt_tires.pdf','Tire receipt total $812.44 07/12/2026',new D
 const s2=searchIndex(two,'tire receipt last summer',now); check('two similar = close', s2.close);
 check('difference mentions dates/amounts', /07\/12\/2026|08\/20\/2026/.test(difference(s2.hits[0],s2.hits[1])) && /\$/.test(difference(s2.hits[0],s2.hits[1])));
 check('no match = empty', searchIndex(idx,'passport photo',now).hits.length===0);
+}
+
+
+// ---- calendar clashes (2026-12-05 requests) ----
+{
+  const mk = (title: string, a: Date, b: Date, allDay = false) => ({ id: title, calendarId: 'c', calendarTitle: 'Home', writable: true, title, start: a, end: b, allDay, recurring: false });
+  const d = (h: number, m = 0) => new Date(2026, 11, 8, h, m);
+  const ex = [mk('Dentist', d(15), d(16)), mk('Gym', d(15, 30), d(16, 30)), mk('Trip', new Date(2026, 11, 8), new Date(2026, 11, 8, 23, 59), true)];
+  const c1 = clashes({ start: d(15), end: d(16), allDay: false }, 'dentist appointment', ex);
+  check('clash: same title + start = duplicate', c1.duplicate?.title === 'Dentist');
+  const c2 = clashes({ start: d(15, 45), end: d(16, 15), allDay: false }, 'Call with Sam', ex);
+  check('clash: overlaps listed, all-day ignored', c2.overlaps.length === 2 && !c2.duplicate);
+  check('clash: described', /overlaps Dentist .* and Gym/.test(describeOverlaps(c2.overlaps)));
+  check('clash: no overlap', clashes({ start: d(17), end: d(18), allDay: false }, 'Dinner', ex).overlaps.length === 0);
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');

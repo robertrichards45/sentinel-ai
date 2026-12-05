@@ -6,6 +6,7 @@ import { Platform } from 'react-native';
 import * as Calendar from 'expo-calendar';
 import {
   Span, FoundEvent, EventInput, EditInput, resolveSpan, describeSpan, rankMatches, describeFound, editedTimes, allDaySpan, ymdOf,
+  clashes, describeOverlaps,
 } from './calendarCore';
 
 const plat = (): 'ios' | 'android' => (Platform.OS === 'android' ? 'android' : 'ios');
@@ -53,7 +54,7 @@ const toFound = (e: any, cal: any): FoundEvent => ({
   location: e.location || undefined, recurring: !!e.recurrenceRule || !!e.originalId || !!e.instanceId, timeZone: e.timeZone || undefined,
 });
 
-export type Added = { span: Span; title: string; calendar: string; ev: any; said: string };
+export type Added = { span: Span; title: string; calendar: string; ev: any; said: string; duplicate?: boolean };
 
 /** Add an event (any length, or an all-day range) and read it back from the calendar. */
 export async function addEvent(a: EventInput & { title: string; location?: string; notes?: string; alarms?: { relativeOffset: number }[]; calendarId?: string }): Promise<Added> {
@@ -61,6 +62,14 @@ export async function addEvent(a: EventInput & { title: string; location?: strin
   if ('error' in span) throw new CalendarError(span.error);
   await ensureWrite();
   const cal: any = await writableCalendar(a.calendarId);
+  // Same event already there? Don't add it twice. Overlaps are mentioned in the read-back.
+  let overlapNote = '';
+  try {
+    const near = await listRange(new Date(span.start.getTime() - 86400000), new Date(span.end.getTime() + 86400000));
+    const c = clashes(span, a.title, near);
+    if (c.duplicate) return { span, title: a.title, calendar: c.duplicate.calendarTitle, ev: null, duplicate: true, said: `${c.duplicate.title} is already on your ${c.duplicate.calendarTitle} calendar, ${describeSpan(span)}, so I didn't add it again` };
+    overlapNote = describeOverlaps(c.overlaps);
+  } catch {} // reading the calendar isn't allowed (write-only access): just add it
   const ev: any = await cal.createEvent({
     title: a.title, startDate: span.start, endDate: span.end, allDay: span.allDay,
     timeZone: span.timeZone ?? tzName(),
@@ -74,7 +83,7 @@ export async function addEvent(a: EventInput & { title: string; location?: strin
     if (back) stored = { start: toDate(back.startDate), end: toDate(back.endDate), allDay: !!back.allDay, timeZone: span.timeZone };
     else if (Platform.OS === 'ios') throw new CalendarError('The calendar accepted the event but I could not find it afterwards. Check the Calendar app.');
   } catch (e) { if (e instanceof CalendarError) throw e; }
-  return { span: stored, title: a.title, calendar: cal.title ?? 'your', ev, said: `${a.title}, ${describeSpan(stored)}, on your ${cal.title ?? ''} calendar`.replace('  ', ' ') };
+  return { span: stored, title: a.title, calendar: cal.title ?? 'your', ev, said: `${a.title}, ${describeSpan(stored)}, on your ${cal.title ?? ''} calendar`.replace('  ', ' ') + (overlapNote ? `.${overlapNote.replace(/\.$/, '')}` : '') };
 }
 
 /** Events in a date range across every calendar Alice can read. */

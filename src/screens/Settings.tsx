@@ -231,6 +231,7 @@ export default function Settings() {
         <Text style={S.dim}>Commands to glasses: {WRITES_ENABLED ? 'on' : 'off (read-only)'}. Firmware-update service: always blocked. Packets logged: {glasses.log.length}.</Text>
         <Btn kind="ghost" title="Share Bluetooth log" disabled={!glasses.log.length} onPress={exportLog} />
         <Btn kind="ghost" title="Share diagnostic diary" onPress={exportDiary} />
+        <DiaryGroups />
         <Text style={S.dim}>The diary records events only (connections, commands, reply times, errors), never what you say, except problems you report ("Alice, log a problem: ..."). It is also sent to Alice's server unless Privacy mode is on.</Text>
       </Card>
 
@@ -363,5 +364,26 @@ function FoldersCard() {
       {folders.length ? <Text style={S.dim}>{st.busy ? 'Reading your files…' : st.indexedAt ? `${st.files} files ready to search (updated ${new Date(st.indexedAt).toLocaleTimeString()}).` : 'Files are read the first time you search.'}</Text> : null}
       {st.problems.map((p, i) => <Text key={i} style={[S.dim, { color: C.amber }]}>{p}</Text>)}
     </Card>
+  );
+}
+
+/** The diary grouped: problems Alice hit, and the problems and ideas you asked her to log (last 7 days). */
+function DiaryGroups() {
+  const [open, setOpen] = React.useState<'' | 'errors' | 'reports'>('');
+  const since = Date.now() - 7 * 86400000;
+  const ev = diaryEvents().filter((e: any) => e.t >= since);
+  const errors = ev.filter((e: any) => /error|fail|blocked|paused|exhausted|loop|slow|stuck/i.test(e.k) && e.k !== 'wake-paused-by-user');
+  const reports = ev.filter((e: any) => e.k === 'user-report');
+  const byKind: Record<string, number> = {};
+  for (const e of errors as any[]) byKind[e.k] = (byKind[e.k] ?? 0) + 1;
+  return (
+    <View style={{ gap: 6 }}>
+      <View style={[S.row, { gap: 8 }]}>
+        <Btn style={{ flex: 1 }} kind="ghost" title={`Problems (${errors.length})`} onPress={() => setOpen(open === 'errors' ? '' : 'errors')} />
+        <Btn style={{ flex: 1 }} kind="ghost" title={`Your reports (${reports.length})`} onPress={() => setOpen(open === 'reports' ? '' : 'reports')} />
+      </View>
+      {open === 'errors' ? Object.entries(byKind).sort((a, b) => b[1] - a[1]).map(([k, n]) => <Text key={k} style={S.dim}>{k}: {n}</Text>) : null}
+      {open === 'reports' ? (reports as any[]).slice(-15).reverse().map((e, i) => <Text key={i} style={S.dim}>{new Date(e.t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}: {String(e.d?.text ?? '')}</Text>) : null}
+    </View>
   );
 }
