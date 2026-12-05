@@ -109,6 +109,56 @@ jobs:
           gh release delete latest --yes --cleanup-tag 2>/dev/null || true
           gh release create latest Alice.ipa "Alice-$VER.ipa" --title "Alice $VER" --notes "Install with Sideloadly. Version $VER, built from ${GITHUB_SHA::7}." --latest
 
+  smoke:
+    # Launch test: builds Alice for the iPhone simulator, opens it, and fails if it closes by itself.
+    # Prints the crash report / JavaScript error so a launch crash can be fixed without a phone.
+    needs: [test]
+    runs-on: xcode-27
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - name: Use Xcode 27.1 or newer (needed to fill the iPhone Duo screens; older SDKs are letterboxed)
+        run: |
+          ls -d /Applications/Xcode*.app || true
+          X=$(ls -d /Applications/Xcode_27*.app /Applications/Xcode_28*.app 2>/dev/null | grep -v -i beta | sort -V | tail -n1)
+          [ -z "$X" ] && X=$(ls -d /Applications/Xcode_27*.app /Applications/Xcode_28*.app 2>/dev/null | sort -V | tail -n1)
+          if [ -z "$X" ] && xcodebuild -version | grep -q "Xcode 2[7-9]"; then X=$(xcode-select -p | sed 's#/Contents/Developer##'); fi
+          if [ -z "$X" ]; then echo "::error::No Xcode 27 on this runner"; exit 1; fi
+          sudo xcode-select -s "$X/Contents/Developer"
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i iphoneos
+          xcodebuild -showsdks | grep -Eq "iphoneos27\.[1-9]|iphoneos2[8-9]" || { echo "::error::Need the iOS 27.1 SDK or newer for iPhone Duo"; exit 1; }
+      - name: Generate native iOS project
+        run: npx expo prebuild --platform ios --clean
+        env: { CI: 1 }
+      - name: Build for the simulator (Release, JavaScript bundled in)
+        run: |
+          set -o pipefail
+          WS=$(ls -d ios/*.xcworkspace | head -n1); SCHEME=$(basename "$WS" .xcworkspace)
+          xcodebuild -workspace "$WS" -scheme "$SCHEME" -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath simbuild CODE_SIGNING_ALLOWED=NO | tail -n 30
+      - name: Launch in the simulator and watch for a crash
+        run: |
+          APP=$(ls -d simbuild/Build/Products/Release-iphonesimulator/*.app | head -n1)
+          BID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")
+          DEV=$(xcrun simctl list devices available -j | node -e 'const d=JSON.parse(require("fs").readFileSync(0)).devices;const k=Object.keys(d).filter(x=>/iOS-2[7-9]/.test(x)).sort().pop();const p=(d[k]||[]).find(x=>/iPhone/.test(x.name));console.log(p?p.udid:"")')
+          echo "device $DEV  app $BID"
+          xcrun simctl boot "$DEV"; xcrun simctl bootstatus "$DEV" -b
+          xcrun simctl install "$DEV" "$APP"
+          xcrun simctl privacy "$DEV" grant all "$BID" || true
+          (xcrun simctl spawn "$DEV" log stream --level debug --predicate "process == \"$(basename "$APP" .app)\"" > applog.txt 2>&1 &)
+          xcrun simctl launch "$DEV" "$BID"
+          sleep 45
+          echo "---- app log (errors / exceptions) ----"
+          grep -iE "exception|fatal|error|crash|unhandled|RCTFatal|Invariant" applog.txt | grep -v "nw_\|CoreAnalytics" | head -n 120 || true
+          echo "---- crash reports ----"
+          ls -t ~/Library/Logs/DiagnosticReports/ 2>/dev/null | head
+          for f in $(ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -n 2); do echo "== $f"; head -c 12000 "$f"; echo; done
+          if xcrun simctl spawn "$DEV" launchctl list | grep -q "UIKitApplication:$BID"; then echo "Alice is still running after 45 s: launch OK"; else echo "::error::Alice closed by itself after launch"; exit 1; fi
+
   android:
     # The Android version (Galaxy Z Fold and other Android phones). Output: an installable .apk.
     needs: [test, live]
