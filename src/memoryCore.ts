@@ -1,5 +1,23 @@
 /** Pure memory logic (unit-tested on the PC). Persistence lives in memory.ts. */
-export type Fact = { id: string; text: string; created: number };
+export type Ctx = 'gym' | 'work' | 'health' | 'home' | 'people' | 'personal';
+export type Fact = { id: string; text: string; created: number; ctx?: Ctx };
+
+/**
+ * Which part of life a fact belongs to, so preferences don't leak between them (request 2026-12-05:
+ * "remember preferences per context without mixing them up"). Keyword-based and predictable.
+ */
+const CTX_WORDS: [Ctx, RegExp][] = [
+  ['gym', /\b(gym|workout|work out|lift|lifting|bench|squat|deadlift|reps?|sets?|cardio|run(ning)?|protein|creatine|training|exercise|pr\b|personal record|strong app|hevy)\b/i],
+  ['work', /\b(work|job|office|shift|boss|supervisor|coworker|co-worker|colleague|meeting|client|project|deadline|patrol|police|duty|watch command|mcpd|leave|roster|schedule at work|team)\b/i],
+  ['health', /\b(doctor|dentist|medicine|medication|allerg|diet|sleep|blood|injur|therapy|clinic|calorie)\w*/i],
+  ['home', /\b(home|house|apartment|kitchen|garage|car|truck|bills?|rent|mortgage|chores?|groceries)\b/i],
+  ['people', /\b(wife|husband|son|daughter|kid|kids|mom|mother|dad|father|brother|sister|friend|girlfriend|boyfriend|partner)\b/i],
+];
+export function contextOf(text: string): Ctx {
+  for (const [c, re] of CTX_WORDS) if (re.test(text)) return c;
+  return 'personal';
+}
+const CTX_TITLE: Record<Ctx, string> = { gym: 'Gym and training', work: 'Work', health: 'Health', home: 'Home and car', people: 'Family and friends', personal: 'General' };
 export type Turn = { role: 'user' | 'assistant'; text: string; t: number };
 export type Note = { id: string; text: string; created: number; image?: string };
 export type MemoryState = { facts: Fact[]; history: Turn[]; notes: Note[] };
@@ -13,7 +31,7 @@ const id = (now: number) => now.toString(36) + Math.random().toString(36).slice(
 
 export function addFact(m: MemoryState, text: string, now = Date.now()): MemoryState {
   if (m.facts.some((f) => norm(f.text) === norm(text))) return m;
-  return { ...m, facts: [...m.facts, { id: id(now), text, created: now }].slice(-MAX_FACTS) };
+  return { ...m, facts: [...m.facts, { id: id(now), text, created: now, ctx: contextOf(text) }].slice(-MAX_FACTS) };
 }
 
 /** Removes every fact/note containing the phrase. Returns how many were removed. */
@@ -49,7 +67,13 @@ export function addTurn(m: MemoryState, role: Turn['role'], text: string, now = 
 /** Context block sent with each request. Only facts the user explicitly asked to keep. */
 export function memoryPrompt(m: MemoryState, now = new Date()): string {
   const lines = [`Current local time: ${now.toString()}`, 'You DO remember past conversations with the user: recent turns are included, and the recall tool / recall action searches everything older. Never say you have no access to previous messages or past conversations.'];
-  if (m.facts.length) lines.push('What you know about the user (use it naturally when it helps, e.g. their car for car questions; never recite the list unprompted):\n' + m.facts.map((f) => '- ' + f.text).join('\n'));
+  if (m.facts.length) {
+    const groups = new Map<Ctx, string[]>();
+    for (const f of m.facts) { const c = f.ctx ?? contextOf(f.text); groups.set(c, [...(groups.get(c) ?? []), f.text]); }
+    const order: Ctx[] = ['personal', 'people', 'work', 'gym', 'health', 'home'];
+    const body = order.filter((c) => groups.has(c)).map((c) => `${CTX_TITLE[c]}:\n` + groups.get(c)!.map((t) => '- ' + t).join('\n')).join('\n');
+    lines.push('What you know about the user, grouped by part of their life (use it naturally when it helps; never recite the list unprompted). Apply a preference only in its own part: a gym preference is for workouts, a work one for work. If two seem to conflict, follow the one that matches what the user is talking about now, and ask if it is unclear:\n' + body);
+  }
   const recentNotes = m.notes.slice(-10);
   if (recentNotes.length) lines.push('Recent notes:\n' + recentNotes.map((n) => '- ' + n.text).join('\n'));
   return lines.join('\n\n');

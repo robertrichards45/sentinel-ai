@@ -9,6 +9,12 @@ import { readJson, writeJson } from './storage';
 import { getSettings } from './settings';
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
+  { version: '0.28.1', date: '2026-12-05', items: [
+    '"Hey Alice" comes back by itself after a phone call, Siri or another app interrupts it (it used to stay off until you opened Alice)',
+    'Calendar: adding leave or events for different people is no longer flagged as a duplicate',
+    'Memory keeps gym, work, health, home and family preferences apart, and uses each one only where it belongs',
+    'Suggestions (Settings): Alice may mention one useful thing, like an event starting soon or a date she noticed that is not on your calendar. Light by default; she never acts on it without asking',
+  ] },
   { version: '0.28.0', date: '2026-12-05', items: [
     'Change Alice\'s voice by asking: "switch to Cedar with a British accent", "talk faster". New styles: gravelly, dramatic, whisper',
     'Smoother conversations: she picks up where she was cut off, tries another way when something fails, keeps gym, work and personal topics apart, and asks "was that you?" when the TV talks',

@@ -36,6 +36,7 @@ import { getSettings } from './settings';
 import { memory } from './memory';
 import { describeNow, glassesAudioArrived, onDevices, deviceState, setCamera } from './deviceRoute';
 import { latestFrame, sharpFrame, cameraOpen, Frame } from './vision';
+import { proactiveLine } from './proactive';
 import { floatToPcm16, resampleLinear, frameText, NoiseGate, saysNoMemory, looksSpanish, openaiTools, openaiVoice } from './liveCore';
 import { VOICE_STYLES, setLiveSpeaker } from './voice';
 
@@ -267,6 +268,7 @@ class LiveSession {
       mode.id === 'translator' ? '' : 'Always speak English unless the user clearly speaks to you in another language or asks you to translate.',
       'This is a live spoken conversation. Speak naturally and briefly (1-3 sentences) unless asked for detail. The user can interrupt you.',
       `Devices right now, read from the phone itself: ${describeNow()} Never say the user is talking through smart glasses, or that you hear or see through any device, unless this (or a later "Audio route update") says so. Choosing glasses in Settings does not mean their mic or speakers are in use. If asked what you are using, call device_status and say exactly what it returns.`,
+      proactiveLine(),
       // Requested 2026-12-05 (interruptions, failures, topic jumps, multi-step tasks):
       'If the user cuts you off, stop and deal with what they said; if they then say "go on" or "where were you", pick up from the point you stopped, not from the start.',
       'If an action fails, say so in one short sentence and, if there is a sensible alternative, try it once (another calendar, a web search instead of an app, a timer instead of an alarm) and say what you did. Never pretend something worked.',

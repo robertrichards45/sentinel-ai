@@ -31,7 +31,7 @@ function tick() {
     else if (live.state === 'connecting' && age > 25000) { live.stop(); fixed('live-stuck-connecting', { age }); }
     else if (live.state === 'speaking' && age > 120000) { live.cutOff(); fixed('live-stuck-speaking', { age }); }
     const w = wakeWordHealth();
-    if (getSettings().heyAlice && w.enabled && !w.running && !w.busy && !w.paused && w.idleMs > 20000) { restartWakeWord(); fixed('wake-word-restart', { idleMs: w.idleMs }); }
+    if (getSettings().heyAlice && w.enabled && !w.running && !w.busy && !w.paused && !w.blocked && w.idleMs > 20000) { restartWakeWord(); fixed('wake-word-restart', { idleMs: w.idleMs }); }
     if (glasses.wantsConnection && glasses.state === 'error') { glasses.connect().catch(() => {}); fixed('glasses-reconnect'); }
   } catch (e: any) { note('self-repair-error', { msg: String(e?.message ?? e) }); }
 }

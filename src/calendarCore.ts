@@ -164,9 +164,20 @@ export function editedTimes(e: FoundEvent, x: EditInput): { start: Date; end: Da
  * All-day events don't count as clashes with timed ones.
  */
 export function clashes(span: Span, title: string, existing: FoundEvent[]): { duplicate?: FoundEvent; overlaps: FoundEvent[] } {
-  const duplicate = existing.find((e) => Math.max(titleScore(e.title, title), titleScore(title, e.title)) >= 80 && Math.abs(e.start.getTime() - span.start.getTime()) < 60000 && e.allDay === span.allDay);
+  const duplicate = existing.find((e) => sameTitle(e.title, title) && Math.abs(e.start.getTime() - span.start.getTime()) < 60000 && e.allDay === span.allDay);
   const overlaps = span.allDay ? [] : existing.filter((e) => e !== duplicate && !e.allDay && e.start < span.end && e.end > span.start);
   return { duplicate, overlaps };
 }
 const hm = (d: Date) => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 export const describeOverlaps = (o: FoundEvent[]) => !o.length ? '' : ` Heads up: it overlaps ${o.slice(0, 2).map((e) => `${e.title} (${hm(e.start)} to ${hm(e.end)})`).join(' and ')}${o.length > 2 ? ` and ${o.length - 2} more` : ''}. Want me to move one of them?`;
+
+/** Same event name, ignoring case, punctuation and filler ("appointment", "the"): "Dentist" = "dentist appointment",
+ *  but "Green leave" is not "Mitchell leave" (diary 2026-12-05: three people's leave flagged as duplicates). */
+export function sameTitle(a: string, b: string): boolean {
+  const FILL = new Set(['the', 'a', 'an', 'my', 'appointment', 'appt', 'meeting', 'event', 'with', 'at', 'for', 'to']);
+  const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter((w) => w && !FILL.has(w)).map((w) => w.replace(/s$/, ''));
+  const x = words(a), y = words(b);
+  if (!x.length || !y.length) return a.trim().toLowerCase() === b.trim().toLowerCase();
+  const [short, long] = x.length <= y.length ? [x, y] : [y, x];
+  return short.every((w) => long.includes(w)) && long.length - short.length <= 1;
+}

@@ -18,7 +18,9 @@ import { NoiseGate, saysNoMemory, looksSpanish } from '../src/liveCore';
 import { writeFileSync, mkdirSync } from 'fs';
 import { routeState, describeDevices, routeChange, classify } from '../src/deviceRouteCore';
 import { choosePictureSize } from '../src/vision';
-import { clashes, describeOverlaps } from '../src/calendarCore';
+import { clashes, describeOverlaps, sameTitle } from '../src/calendarCore';
+import * as mc from '../src/memoryCore';
+import { pickHints, hintsPrompt } from '../src/proactiveCore';
 import { zipSync, strToU8, zlibSync } from 'fflate';
 import { xlsxText, docxText, pdfText, timeHint, searchIndex, describeHit, difference, concepts, datesIn } from '../src/fileSearchCore';
 import { parsePhotoFiling } from '../src/photoCore';
@@ -626,7 +628,30 @@ check('no match = empty', searchIndex(idx,'passport photo',now).hits.length===0)
   const c2 = clashes({ start: d(15, 45), end: d(16, 15), allDay: false }, 'Call with Sam', ex);
   check('clash: overlaps listed, all-day ignored', c2.overlaps.length === 2 && !c2.duplicate);
   check('clash: described', /overlaps Dentist .* and Gym/.test(describeOverlaps(c2.overlaps)));
+  check('clash: different people\'s leave is not a duplicate', !sameTitle('Green leave', 'Mitchell leave') && !sameTitle('Mitchell leave', 'Ortega leave') && sameTitle('Dentist', 'dentist appointment') && sameTitle('Team meeting', 'team'));
   check('clash: no overlap', clashes({ start: d(17), end: d(18), allDay: false }, 'Dinner', ex).overlaps.length === 0);
+}
+
+// ---- memory contexts (2026-12-05 request) ----
+{
+  check('ctx: gym', mc.contextOf('Prefers 90 second rest between sets') === 'gym');
+  check('ctx: work', mc.contextOf('Works night shift on patrol') === 'work');
+  check('ctx: people', mc.contextOf('His wife is called Angela') === 'people');
+  check('ctx: general', mc.contextOf('Likes short answers') === 'personal');
+  let m = mc.EMPTY; m = mc.addFact(m, 'Prefers 90 second rest between sets'); m = mc.addFact(m, 'Likes short answers'); m = mc.addFact(m, 'Works night shift on patrol');
+  const p = mc.memoryPrompt(m);
+  check('ctx: prompt grouped', /General:\n- Likes short answers/.test(p) && /Work:\n- Works night shift/.test(p) && /Gym and training:\n- Prefers 90/.test(p) && /only in its own part/.test(p));
+}
+
+// ---- proactive hints ----
+{
+  const now = new Date(2026, 11, 5, 9, 0);
+  const inp = { now, agenda: [{ when: new Date(2026, 11, 5, 9, 40), text: 'Dentist' }, { when: new Date(2026, 11, 5, 15, 0), text: 'Gym' }], foresee: [{ title: 'Car registration renewal', date: '2026-12-07', why: 'from your scanned letter' }] };
+  check('hints: off = none', pickHints(inp, 'off').length === 0);
+  const light = pickHints(inp, 'light');
+  check('hints: light = one, the soonest', light.length === 1 && /Dentist starts in 40 minutes/.test(light[0].text));
+  check('hints: normal = two incl. foresight', pickHints(inp, 'normal').length === 2 && /registration/.test(pickHints(inp, 'normal')[1].text));
+  check('hints: prompt says at most one', /at most ONE/.test(hintsPrompt(light)) && hintsPrompt([]) === '');
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');

@@ -17,6 +17,7 @@ import { isDeepAsleep, whenSleeping, whenWoken } from './quiet';
 import { glassesVoiceActive } from './glassesVoice';
 import { wake } from './triggers';
 import { note } from './diary';
+import { AudioManager } from 'react-native-audio-api';
 import { deviceState } from './deviceRoute';
 import { wakeUp } from './quiet';
 
@@ -34,11 +35,14 @@ let pauseUntil = 0;
 onSpeaking((on) => { speaking = on; });
 
 let handoffUntil = 0;
-let lentUntil = 0; // the conversation is opening its mic: don't grab it back meanwhile
+let lentUntil = 0;
+// A call, Siri or another app took the audio. Restarting before it ends fails in the background ('!int',
+// diary 2026-12-05 08:22) and then stays off, so wait for iOS to say the interruption ended (or 90 s).
+let interruptedUntil = 0; // the conversation is opening its mic: don't grab it back meanwhile
 let blockedInBg = false;
 // While the conversation connects, Hey Alice keeps the mic (the conversation takes it over right before its
 // own mic opens). Right after a hand-back, ignore appMicBusy's 3 s tail.
-const aliceBusy = () => Date.now() < lentUntil || isDeepAsleep() || speaking || glassesVoiceActive() || live.micActive() || (Date.now() < handoffUntil ? phoneMicOn() : appMicBusy());
+const aliceBusy = () => Date.now() < lentUntil || Date.now() < interruptedUntil || isDeepAsleep() || speaking || glassesVoiceActive() || live.micActive() || (Date.now() < handoffUntil ? phoneMicOn() : appMicBusy());
 const inBg = () => AppState.currentState !== 'active';
 
 function start() {
@@ -91,7 +95,8 @@ ExpoSpeechRecognitionModule.addListener('end', () => { const w = endWaiters; end
 ExpoSpeechRecognitionModule.addListener('error', (e: any) => {
   // iOS refused the mic in the background ('!int' and similar): wait for Alice to be opened, don't retry.
   if (inBg() && (cannotInterruptOthers(e) || e?.error === 'audio-capture')) { blockedInBg = true; running = false; note('wake-bg-blocked', { msg: String(e?.message ?? '').slice(0, 80) }); return; }
-  if (e?.error === 'interrupted') wakeInterrupted(); ended(); if (e?.error && e.error !== 'no-speech' && e.error !== 'aborted') note('wake-error', { error: e.error, msg: e.message }); });
+  if (e?.error === 'interrupted') { wakeInterrupted(); interruptedUntil = Date.now() + 90000; running = false; note('wake-interrupted', { bg: inBg() }); return; }
+  ended(); if (e?.error && e.error !== 'no-speech' && e.error !== 'aborted') note('wake-error', { error: e.error, msg: e.message }); });
 
 async function setEnabled(on: boolean) {
   if (on === enabled) return;
@@ -150,3 +155,15 @@ setInterval(() => {
   if (!inBg() || !getSettings().heyAlice) return;
   note('bg-alive', { listening: running, busy: aliceBusy(), blocked: blockedInBg, paused: Date.now() < pauseUntil, live: live.state, mic: deviceState().mic.kind, out: deviceState().output.kind });
 }, 120000);
+
+// Interruption over (call ended, Siri done): iOS lets a background app take the microphone back now.
+try {
+  AudioManager.observeAudioInterruptions(true);
+  AudioManager.addSystemEventListener('interruption', (e: any) => {
+    if (e?.type !== 'ended') return;
+    const wasBlocked = blockedInBg;
+    interruptedUntil = 0; blockedInBg = false; pauseUntil = 0; quickFails = 0;
+    note('wake-interruption-ended', { shouldResume: !!e?.shouldResume, wasBlocked });
+    setTimeout(() => { if (enabled && !aliceBusy()) start(); }, 400);
+  });
+} catch {}

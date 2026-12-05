@@ -34,6 +34,7 @@ export type Settings = {
   webhooks: { name: string; url: string }[]; // custom connections
   toured: boolean; // has seen the 'what Alice can do' tour
   noiseFilter: boolean; // ignore background noise on the phone mic
+  proactive: 'off' | 'light' | 'normal'; // suggestions Alice may mention (see proactiveCore)
   cameraHidden: boolean; // live camera runs without showing the preview
   foldable?: boolean;
   bgSetup?: number; // one-time upgrade: turn on background listening (0.22) // this phone has been seen unfolded (iPhone Duo, Galaxy Z Fold)
@@ -77,6 +78,7 @@ export const DEFAULTS: Settings = {
   webhooks: [],
   toured: false,
   noiseFilter: true,
+  proactive: 'light',
   cameraHidden: false,
   customWords: [],
   shortcuts: [],

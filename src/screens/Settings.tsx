@@ -166,6 +166,12 @@ export default function Settings() {
 
       <Card title="Listening">
         <Toggle label="Ignore background noise" hint="Alice learns your room's normal noise (TV, fan, people nearby) and only listens when someone is clearly talking to her. Turn off if she misses you when you speak quietly." value={s.noiseFilter} onChange={(v) => updateSettings({ noiseFilter: v })} />
+        <Text style={[S.dim, { marginTop: 8 }]}>Suggestions: Alice may mention one useful thing in a conversation (an event starting soon, a date she noticed that isn't on your calendar). She never acts on it without asking.</Text>
+        <View style={[S.row, { gap: 8 }]}>
+          {(['off', 'light', 'normal'] as const).map((v) => (
+            <Btn key={v} style={{ flex: 1 }} kind={(s.proactive ?? 'light') === v ? 'primary' : 'ghost'} title={v === 'off' ? 'Off' : v === 'light' ? 'Light' : 'More'} onPress={() => { updateSettings({ proactive: v }); }} />
+          ))}
+        </View>
       </Card>
 
       <Card title="Catch-ups and recaps">
