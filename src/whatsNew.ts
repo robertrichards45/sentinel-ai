@@ -1,3 +1,4 @@
+import Constants from 'expo-constants';
 /**
  * Alice knows what she can do and what changed. After an update she mentions the new things once (at the start
  * of the next conversation, and on the Home screen), and "what's new?" / "what can you do now?" always works.
@@ -8,6 +9,9 @@ import { readJson, writeJson } from './storage';
 import { getSettings } from './settings';
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
+  { version: '0.28.0', date: '2026-12-05', items: [
+    'Alice updates herself: new versions download over the internet and start the next time you open her (Settings > App updates). Only updates signed by you are accepted. Bigger changes still need Sideloadly',
+  ] },
   { version: '0.27.3', date: '2026-12-05', items: [
     'Fixed: Alice closing as soon as she opened (since 0.25). The Take Notes banner called a function that was not loaded yet',
     'Fixed: a crash in "Hey Alice" when the microphone changed (Bluetooth or glasses connecting). If Alice hits a problem while starting, she now shows it on screen and sends it to her diagnostics log instead of closing',
@@ -106,7 +110,8 @@ export const RELEASES: { version: string; date: string; items: string[] }[] = [
   ] },
 ];
 
-export const appVersion = () => Application.nativeApplicationVersion ?? RELEASES[0].version;
+// The JavaScript's own version (from app.json, carried by over-the-air updates), not the installed app's.
+export const appVersion = () => (Constants.expoConfig?.version as string | undefined) ?? Application.nativeApplicationVersion ?? RELEASES[0].version;
 
 let freshUpdate: string[] | null = null;
 /** Call once at app start: remembers which version you last used. */

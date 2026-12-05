@@ -19,6 +19,7 @@ import { connSecret, homeControl } from '../connections';
 import { connectGmail, disconnectGmail, gmailConnected, gmailConfigured } from '../gmail';
 import { showTour } from '../triggers';
 import { accessMap, fixAccess, openAppSettings, Access } from '../permissions';
+import { updateState, onUpdateState, checkForUpdate, restartToUpdate, runningUpdate } from '../appUpdates';
 import { listFolders, addFolder, removeFolder, refreshIndex, indexStatus, onFilesChanged, fileSearchSupported, Folder } from '../fileSearch';
 
 const STATUS_COLOR: Record<Status, string> = { tested: C.mint, built: C.violet, partial: C.amber, blocked: C.red, unsupported: C.sub, proposed: C.sub };
@@ -182,6 +183,8 @@ export default function Settings() {
       <Card title="Read with Alice">
         <Text style={S.dim}>Copy a link or some text, then say "Alice, read me this" (or "sum this up"). To read straight from the Share button: in the Shortcuts app, make a shortcut that shows in the Share Sheet, receives URLs and text, runs URL Encode on the Shortcut Input, then opens alice://read?url=[URL Encoded Text]. Name it Read with Alice. Ask me and I'll walk you through it.</Text>
       </Card>
+
+      <UpdatesCard />
 
       <AccessCard />
 
@@ -411,6 +414,31 @@ function AccessCard() {
         </View>
       ))}
       <Btn kind="ghost" icon="settings-outline" title="Open Alice in the Settings app" onPress={() => { openAppSettings(); }} />
+    </Card>
+  );
+}
+
+/** App updates: Alice updates herself over the internet (signed updates only); native changes still need a reinstall. */
+function UpdatesCard() {
+  const [st, setSt] = React.useState(updateState());
+  React.useEffect(() => onUpdateState(() => setSt({ ...updateState() })), []);
+  const run = runningUpdate();
+  const text = st.status === 'off' ? 'Updates are off in this build.'
+    : st.status === 'checking' ? 'Checking for an update…'
+    : st.status === 'downloading' ? 'Downloading the new version…'
+    : st.status === 'ready' ? 'A new version is ready. Restart Alice to use it (or it starts next time you open her).'
+    : st.status === 'current' ? 'Alice is up to date.'
+    : st.status === 'error' ? `Couldn't check: ${st.detail ?? 'unknown error'}`
+    : 'Alice checks for updates when you open her.';
+  return (
+    <Card title="App updates">
+      <Text style={S.dim}>{text}</Text>
+      <View style={[S.row, { gap: 8 }]}>
+        {st.status === 'ready'
+          ? <Btn style={{ flex: 1 }} icon="refresh" title="Restart to update" onPress={() => { restartToUpdate(); }} />
+          : <Btn style={{ flex: 1 }} kind="ghost" icon="cloud-download-outline" title="Check now" disabled={st.status === 'checking' || st.status === 'downloading' || st.status === 'off'} onPress={() => { checkForUpdate('manual'); }} />}
+      </View>
+      <Text style={S.dim}>{run.embedded ? 'Running the installed version.' : `Running an update from ${run.created ? new Date(run.created).toLocaleString() : 'the server'}.`} Updates are signed; Alice won't install anything else. Bigger changes still need Sideloadly.</Text>
     </Card>
   );
 }

@@ -25,6 +25,7 @@ import { requestListen, requestAsk, isTalkLink, onWake, parseAliceLink } from '.
 import { onEntry, entryFromUrl, Entry } from './src/entry';
 import { startDeviceWatch } from './src/deviceRoute';
 import { startAndroidListening } from './src/androidListening';
+import { startUpdateChecks } from './src/appUpdates';
 import { ScanHost, requestScan } from './src/screens/ScanReview';
 import { notesRunning, startNotes, stopNotes } from './src/meetingNotes';
 import { readThis } from './src/readAloud';
@@ -158,6 +159,7 @@ function Shell() {
       setReady(true);
       startDeviceWatch(); // which mic / speaker / camera are really in use (phone-only too)
       startAndroidListening(); // Android: microphone foreground service for background "Hey Alice"
+      startUpdateChecks(); // over-the-air updates (signed)
       if (getSettings().glassesModel) {
         startGlasses(); // connects G2's data link; other glasses are plain iPhone Bluetooth audio
         if (!glassesInfoActive().caps.dataLink) maybeHeadsUp(2000);

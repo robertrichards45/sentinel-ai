@@ -18,6 +18,7 @@ import * as openai from './providers/openai.mjs';
 import * as mock from './providers/mock.mjs';
 import { readPage, findPlaces } from './reader.mjs';
 import { handleGateway, recordDiag } from './gateway.mjs';
+import { handleUpdates } from './updates.mjs';
 
 const PROVIDERS = { gemini, openai };
 const providerFor = (name) => (config.mock ? mock : PROVIDERS[name]);
@@ -88,6 +89,9 @@ export const server = createServer(async (req, res) => {
       const b = await body(req);
       return send(res, 200, issueToken(clean(b.installId, 64)));
     }
+
+    // Over-the-air app updates (signed in CI; see updates.mjs). Public: the app checks before signing in.
+    if (req.method === 'GET' && await handleUpdates(req, url, res)) return;
 
     // Read-only diagnostics gateway for Claude / ChatGPT (its own keys; see gateway.mjs).
     if (handleGateway(req, url, (status, obj) => send(res, status, obj))) return;

@@ -96,6 +96,24 @@ jobs:
           (cd Full && zip -qry ../Alice-full-unsigned.ipa Payload)
           unzip -l SENTINEL-AI-unsigned.ipa | grep -c "PlugIns/" || echo "sideload ipa: no extensions"
           ls -lh SENTINEL-AI-unsigned.ipa Alice-full-unsigned.ipa
+      # Over-the-air update: the same JavaScript, signed, for every installed Alice with this native build
+      # (runtime version read from the app just built). Alice checks Alice's server, which serves it from
+      # the "ota-ios" release. Needs the ALICE_UPDATE_PRIVATE_KEY secret (see scripts/publish-ota.mjs).
+      - name: Publish over-the-air update
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OTA_PRIVATE_KEY: ${{ secrets.ALICE_UPDATE_PRIVATE_KEY }}
+        run: |
+          APP=$(ls -d Payload/*.app | head -n1)
+          RT=$(/usr/libexec/PlistBuddy -c "Print :EXUpdatesRuntimeVersion" "$APP/Expo.plist" 2>/dev/null || true)
+          echo "runtime version: $RT"
+          if [ -z "$RT" ]; then echo "::warning::No runtime version in the app (expo-updates missing?); no OTA published"; exit 0; fi
+          npx expo export --platform ios --output-dir ota-dist > /dev/null
+          OTA_RUNTIME="$RT" node scripts/publish-ota.mjs ios ota-dist ota-out
+          [ -f "ota-out/manifest-$RT.json" ] || exit 0
+          gh release view ota-ios >/dev/null 2>&1 || gh release create ota-ios --title "Alice over-the-air updates (iPhone)" --notes "Signed update files read by Alice's server. Not an app download." --prerelease --latest=false
+          gh release upload ota-ios ota-out/* --clobber
       - uses: actions/upload-artifact@v4
         with:
           name: Alice-unsigned-ipa

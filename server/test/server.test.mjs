@@ -197,3 +197,21 @@ test('diagnostics gateway: refuses without the key, reads with it, read-only', a
   assert.equal(s.body.problems['wake-error'], 1);
   assert.equal((await call('/v1/diagnostics/openapi.json', undefined)).status, 200);
 });
+
+test('updates: 204 when nothing published, 400 without runtime', async () => {
+  const { handleUpdates } = await import('../src/updates.mjs');
+  const mk = (headers) => new Promise((resolve) => {
+    const res = { status: 0, headers: {}, writeHead(s, h) { this.status = s; this.headers = h; }, end(b) { resolve({ status: this.status, headers: this.headers, body: b }); } };
+    handleUpdates({ headers }, new URL('/v1/updates/manifest', 'http://x'), res);
+  });
+  const bad = await mk({ 'expo-platform': 'ios' });
+  assert.equal(bad.status, 400);
+  const orig = globalThis.fetch; globalThis.fetch = async () => ({ ok: false });
+  const none = await mk({ 'expo-platform': 'ios', 'expo-runtime-version': 'abc123' });
+  assert.equal(none.status, 204); assert.equal(none.headers['expo-protocol-version'], '1');
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ id: 'u1', manifest: '{"id":"u1"}', signature: 'c2ln' }) });
+  const ok = await mk({ 'expo-platform': 'ios', 'expo-runtime-version': 'def456' });
+  globalThis.fetch = orig;
+  assert.equal(ok.status, 200); assert.match(ok.headers['content-type'], /multipart\/mixed; boundary=/);
+  assert.match(ok.body, /expo-signature: sig="c2ln", keyid="main"/); assert.match(ok.body, /\{"id":"u1"\}/);
+});
