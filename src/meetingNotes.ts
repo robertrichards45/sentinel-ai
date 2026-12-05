@@ -12,7 +12,9 @@ const toMeeting = (s: N.NotesSession): Meeting => ({
   summary: s.notes ? [s.notes.summary ?? s.notes.cleaned, ...(s.notes.actionItems ?? []).map((a) => `- ${a.task}${a.owner ? ` (${a.owner})` : ''}`)].filter(Boolean).join('\n') : undefined,
 });
 export async function listMeetings(): Promise<Meeting[]> { return (await N.listNotes()).map(toMeeting); }
-export const onMeetings = N.onNotes;
+// A function, not a copy: notes.ts and this file import each other, so N.onNotes can still be undefined
+// when this module loads (0.25-0.27.1 closed on launch with "undefined is not a function" here).
+export const onMeetings = (fn: () => void) => N.onNotes(fn);
 export const deleteMeeting = (id: string) => N.deleteNotePart(id, 'all');
 export const resummarize = (id: string) => N.processNotes(id);
 export const takingNotes = () => N.notesRunning();

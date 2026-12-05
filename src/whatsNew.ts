@@ -8,7 +8,8 @@ import { readJson, writeJson } from './storage';
 import { getSettings } from './settings';
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
-  { version: '0.27.2', date: '2026-12-05', items: [
+  { version: '0.27.3', date: '2026-12-05', items: [
+    'Fixed: Alice closing as soon as she opened (since 0.25). The Take Notes banner called a function that was not loaded yet',
     'Fixed: a crash in "Hey Alice" when the microphone changed (Bluetooth or glasses connecting). If Alice hits a problem while starting, she now shows it on screen and sends it to her diagnostics log instead of closing',
     'Fixed: Alice closing as soon as she opened after sideloading (the iPhone download no longer carries the widget add-on or permissions a free Apple ID can\'t use)',
     '"Stop listening" ends the conversation and "Hey Alice" keeps working; say "turn the microphone off" to switch the mic off completely',
