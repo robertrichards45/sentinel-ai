@@ -14,6 +14,7 @@ import { live } from './live';
 import { memory } from './memory';
 import { setPhoneMic } from './micState';
 import { note } from './diary';
+import { AliceNative } from '../modules/alice-native';
 
 export type Meeting = { id: string; title: string; started: number; ended?: number; transcript: string; summary?: string };
 
@@ -65,6 +66,9 @@ async function rotate(final = false) {
   }, CHUNK_MS);
 }
 
+/** True while a recording is running (for the Record Meeting shortcut, which starts or stops). */
+export const notesRunning = () => !!current;
+
 export async function startNotes(title = 'Meeting'): Promise<string> {
   if (current) return "I'm already taking notes. Press the glasses button or tap Stop notes when you're done.";
   await listMeetings();
@@ -86,6 +90,7 @@ export async function startNotes(title = 'Meeting'): Promise<string> {
       m.started = Date.now();
       chunkTimer = setTimeout(() => rotate(), CHUNK_MS);
       note('notes-start', {});
+      AliceNative?.startMeetingActivity(m.started).then((ok) => note('notes-live-activity', { ok })).catch(() => {}); // Lock Screen timer
     } catch (e: any) {
       note('notes-error', { step: 'start', msg: String(e?.message ?? e) });
       meetings = meetings.filter((x) => x !== m); current = null; setPhoneMic(false); await save();
@@ -110,6 +115,7 @@ export async function stopNotes(): Promise<string> {
   chunkTimer = null;
   await rotate(true);
   current = null;
+  AliceNative?.endMeetingActivity().catch(() => {});
   setPhoneMic(false);
   await enablePlaybackSession();
   m.ended = Date.now();

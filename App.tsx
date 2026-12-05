@@ -21,7 +21,9 @@ import { loadModes } from './src/modeStore';
 import { glasses } from './src/ble';
 import { useGlasses } from './src/hooks';
 import { onGlassesButton } from './src/glassesState';
-import { requestListen, isTalkLink, onWake, parseAliceLink } from './src/triggers';
+import { requestListen, requestAsk, isTalkLink, onWake, parseAliceLink } from './src/triggers';
+import { onEntry, entryFromUrl, Entry } from './src/entry';
+import { notesRunning, startNotes, stopNotes } from './src/meetingNotes';
 import { readThis } from './src/readAloud';
 import * as Calendar from 'expo-calendar';
 import { speakRecap, recapReady } from './src/recap';
@@ -161,7 +163,18 @@ function Shell() {
     const offWake = onWake(talk);
     const offSetup = onSettings((st) => { if (!st.glassesModel) setNeedsSetup(true); });
     wakeWordReady();
+    // One-tap entries (Action button, widgets, Control Center, Lock Screen).
+    const entry = (e: Entry) => {
+      if (e === 'talk') return talk();
+      if (e === 'note') { setTab('assist'); setCoverFull(false); requestAsk('Take a quick note.'); return; }
+      if (e === 'scan') { setTab('assist'); setCoverFull(false); requestAsk('Scan to calendar: take a picture of a schedule and add it to my calendar.'); return; }
+      if (e === 'meeting') { setTab('memory'); (notesRunning() ? stopNotes() : startNotes()).then((m) => speak(m).catch(() => {})); return; }
+      if (e === 'meeting-stop') { if (notesRunning()) stopNotes().then((m) => speak(m).catch(() => {})); }
+    };
+    const offEntry = onEntry(entry);
     const link = (u?: string | null) => {
+      const e = entryFromUrl(u);
+      if (e) return entry(e);
       if (isTalkLink(u)) return talk();
       const l = parseAliceLink(u);
       if (l?.kind === 'recap') speakRecap();
@@ -179,7 +192,7 @@ function Shell() {
       } catch {}
     })();
     const offBtn = onGlassesButton(talk);
-    return () => { sub.remove(); offBtn(); offWake(); offSetup(); };
+    return () => { sub.remove(); offBtn(); offWake(); offSetup(); offEntry(); };
   }, []);
 
   const screens: Record<Tab, React.ReactNode> = {

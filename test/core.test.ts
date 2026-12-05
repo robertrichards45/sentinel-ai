@@ -6,6 +6,7 @@ import { recall, dateRange } from '../src/recallCore';
 import { appUrl, androidPackage } from '../src/appsCore';
 import { isWide, splitWidths, isCoverShape, isFoldModel } from '../src/layoutCore';
 import { openaiTools, openaiVoice } from '../src/liveCore';
+import { entryFromUrl } from '../src/entryCore';
 import { planOrder, storeLink } from '../src/shopCore';
 import { parseForesight } from '../src/foresightCore';
 import { parseMusicRequest } from '../src/musicCore';
@@ -441,6 +442,10 @@ check('English is not Spanish', !looksSpanish("Sure, what do you want me to do n
   check('old Gemini voice maps', openaiVoice('Sulafat') === 'marin' && openaiVoice('Gacrux') === 'cedar');
   check('unknown voice defaults', openaiVoice(undefined) === 'marin' && openaiVoice('zzz') === 'marin');
 }
+
+// --- one-tap entries ---
+check('entry urls', entryFromUrl('alice://talk') === 'talk' && entryFromUrl('alice://scan') === 'scan' && entryFromUrl('alice://note') === 'note'
+  && entryFromUrl('alice://meeting') === 'meeting' && entryFromUrl('alice://meeting/stop') === 'meeting-stop' && entryFromUrl('alice://read?x') === null && entryFromUrl('https://x') === null);
 
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);
