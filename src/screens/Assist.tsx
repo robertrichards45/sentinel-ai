@@ -25,6 +25,9 @@ import { onLook, onAsk } from '../triggers';
 import { Btn, C, Card, F, Glass, Ionicons, S, tick } from '../ui';
 import { CoverGlance } from './CoverGlance';
 import { lastFileHits, onFilesChanged, openFile } from '../fileSearch';
+import { xlsxText, docxText } from '../fileSearchCore';
+import { Buffer } from 'buffer';
+import { onPhotoRequest } from '../triggers';
 
 const HINT: Record<string, string> = {
   general: 'Ask anything. Try "remind me to call the VA at 9 tomorrow".',
@@ -129,6 +132,15 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
   const askRef = useRef<(t: string) => void>(() => {});
   askRef.current = (t: string) => { if (liveOn) live.sendText(t, true); else run({ text: t }); };
   useEffect(() => onAsk((t) => askRef.current(t)), []);
+  // "Look at this photo": pick a picture from the photo library and show it to Alice.
+  const photoRef = useRef<() => void>(() => {});
+  photoRef.current = async () => {
+    const b64 = await snap(true);
+    if (!b64) return;
+    if (live.state !== 'off' && live.state !== 'error') live.sendImage(b64);
+    else run({ text: 'Here is a photo from my library. Look at it and tell me what it shows.', imageBase64: b64 });
+  };
+  useEffect(() => onPhotoRequest(() => photoRef.current()), []);
   useEffect(() => onListenRequest(() => (offlineNow() ? offlineTurn() : useLive ? (liveOn ? undefined : toggleLive()) : listenHandsFree())));
 
   const start = async (fromHandsFree = false) => {
@@ -174,13 +186,23 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
   /** Pick a PDF, text file or picture; Alice reads it aloud and keeps it for follow-up questions. */
   const pickFile = async () => {
     setErr('');
-    const r = await DocumentPicker.getDocumentAsync({ type: ['application/pdf', 'text/*', 'image/*'], copyToCacheDirectory: true });
+    const r = await DocumentPicker.getDocumentAsync({ type: ['application/pdf', 'text/*', 'image/*', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'], copyToCacheDirectory: true });
     if (r.canceled || !r.assets?.[0]) return;
     const a = r.assets[0];
     if ((a.size ?? 0) > 8_000_000) { setErr('That file is over 8 MB. Try a smaller PDF or a photo of the page.'); return; }
     const ext = (a.name.split('.').pop() ?? '').toLowerCase();
     const mime = a.mimeType && a.mimeType !== 'application/octet-stream' ? a.mimeType
       : ext === 'pdf' ? 'application/pdf' : ext === 'png' ? 'image/png' : ['jpg', 'jpeg'].includes(ext) ? 'image/jpeg' : ext === 'md' ? 'text/markdown' : ext === 'csv' ? 'text/csv' : 'text/plain';
+    // Excel and Word: read on the phone and passed on as text (the AI can't open those formats directly).
+    if (ext === 'xlsx' || ext === 'docx') {
+      try {
+        const bytes = await new File(a.uri).bytes();
+        const text = ext === 'xlsx' ? xlsxText(bytes, 60000) : docxText(bytes).slice(0, 60000);
+        const f: Attachment = { mime: 'text/plain', base64: Buffer.from(`${a.name}\n\n${text}`, 'utf8').toString('base64'), name: a.name };
+        setAttached(f); setLastAttachment(f); run({ file: f });
+      } catch { setErr(`I couldn't read ${a.name}.`); }
+      return;
+    }
     const file: Attachment = { mime: mime.startsWith('text/') && !['text/plain', 'text/markdown', 'text/csv', 'text/html'].includes(mime) ? 'text/plain' : mime, base64: await new File(a.uri).base64(), name: a.name };
     setAttached(file);
     setLastAttachment(file);

@@ -9,6 +9,11 @@ import { getSettings } from './settings';
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
   { version: '0.26.0', date: '2026-12-05', items: [
+    'If one AI account runs out of credit mid-conversation, Alice switches to the other one and keeps talking',
+    'Music keeps its volume while you talk to Alice; "skip" keeps playing; "play my songs" and "play my Liked Songs" play your library and Favorite Songs',
+    'Timers: Alice says "your timer is done" herself, no phone notification',
+    'Self-check no longer cuts the conversation off; Alice can reach her server with the phone locked',
+    'Show Alice a photo from your library ("look at this photo"); Excel files can be opened and searched',
     'Calendar events can span days: "an all-day trip Friday through Sunday" or "a conference Friday at 2 through Sunday at noon", and Alice reads back exactly what she saved',
     'Find and change calendar events: "find my dentist appointment next month", "when was my last eye exam?", "move my dentist appointment to Thursday at 3"',
     'Alice tells you truthfully which microphone, speaker and camera she is using, and notices when your glasses disconnect',

@@ -44,12 +44,15 @@ export async function textContact(who: string, body: string): Promise<string> {
 
 // ---------- Timers & alarms (local notifications; they sound through the glasses when connected) ----------
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
+  // Alice's own timer backups don't show while she is open (she says it instead).
+  handleNotification: async (n) => ((n.request.content.data as any)?.backup
+    ? { shouldShowBanner: false, shouldShowList: false, shouldPlaySound: false, shouldSetBadge: false }
+    : { shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
 });
 // If Alice is open when it goes off, she says it too.
 Notifications.addNotificationReceivedListener((n) => {
   const d: any = n.request.content.data ?? {};
-  if (d.alice) speak(d.say || n.request.content.title || 'Time is up.');
+  if (d.alice && !d.backup) speak(d.say || n.request.content.title || 'Time is up.');
 });
 async function notifyPermission() {
   const p = await Notifications.requestPermissionsAsync();
@@ -57,15 +60,32 @@ async function notifyPermission() {
 }
 const human = (s: number) => (s >= 3600 ? `${Math.round(s / 360) / 10} hours` : s >= 60 ? `${Math.round(s / 6) / 10} minutes` : `${s} seconds`);
 
+/**
+ * Timers are Alice's own: she says "your timer is done" in her voice (through the glasses when connected),
+ * with no phone notification (user request 2026-12-05). A notification is kept only as a backup, set a few
+ * seconds later and cancelled when Alice speaks, so it appears only if iPhone had stopped Alice by then.
+ */
+const voiceTimers = new Map<string, ReturnType<typeof setTimeout>>();
 export async function setTimer(seconds: number, label?: string): Promise<string> {
-  await notifyPermission();
-  const title = label ? `${label} timer is done` : 'Timer is done';
-  await Notifications.scheduleNotificationAsync({
-    content: { title, body: label ? `Your ${human(seconds)} ${label} timer.` : `Your ${human(seconds)} timer.`, sound: 'default', data: { alice: true, say: `Hey, your ${label ? label + ' ' : ''}timer is done.` } },
-    trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: Math.max(1, Math.round(seconds)) },
-  });
-  note('timer', { seconds });
-  return `Timer set for ${human(seconds)}.`;
+  const secs = Math.max(1, Math.round(seconds));
+  const say = `Hey, your ${label ? label + ' ' : ''}timer is done.`;
+  let backup = '';
+  try {
+    const p = await Notifications.getPermissionsAsync();
+    if (p.granted) backup = await Notifications.scheduleNotificationAsync({
+      content: { title: label ? `${label} timer is done` : 'Timer is done', body: label ? `Your ${human(secs)} ${label} timer.` : `Your ${human(secs)} timer.`, sound: 'default', data: { alice: true, backup: true } },
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: secs + 6 },
+    });
+  } catch {}
+  const key = backup || `t${Date.now()}`;
+  voiceTimers.set(key, setTimeout(() => {
+    voiceTimers.delete(key);
+    if (backup) Notifications.cancelScheduledNotificationAsync(backup).catch(() => {});
+    note('timer-done', { by: 'voice' });
+    speak(say).catch(() => {});
+  }, secs * 1000));
+  note('timer', { seconds: secs, backup: !!backup });
+  return `Timer set for ${human(secs)}.`;
 }
 
 export async function setAlarm(atIso: string, label?: string): Promise<string> {
@@ -85,6 +105,9 @@ export async function cancelTimers(): Promise<string> {
   const all = await Notifications.getAllScheduledNotificationsAsync();
   const mine = all.filter((n) => (n.content.data as any)?.alice);
   for (const n of mine) await Notifications.cancelScheduledNotificationAsync(n.identifier);
+  const voiceOnly = [...voiceTimers.keys()].filter((k) => !mine.some((n) => n.identifier === k)).length;
+  voiceTimers.forEach((t) => clearTimeout(t)); voiceTimers.clear();
+  if (voiceOnly && !mine.length) return `Cancelled ${voiceOnly} timer${voiceOnly > 1 ? 's' : ''}.`;
   return mine.length ? `Cancelled ${mine.length} timer${mine.length > 1 ? 's and alarms' : ' or alarm'}.` : 'You have no timers or alarms from me.';
 }
 

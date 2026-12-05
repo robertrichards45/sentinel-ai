@@ -14,7 +14,7 @@ import { Buffer } from 'buffer';
 import { AliceNative } from '../modules/alice-native';
 import { readJson, writeJson } from './storage';
 import { note } from './diary';
-import { Entry, Hit, READABLE, TEXT_EXT, docxText, pdfText, searchIndex, describeHit, difference } from './fileSearchCore';
+import { Entry, Hit, READABLE, TEXT_EXT, docxText, xlsxText, pdfText, searchIndex, describeHit, difference } from './fileSearchCore';
 
 export type Folder = { id: string; name: string; uri?: string; ok: boolean; error?: string };
 type AndroidFolder = { id: string; name: string; uri: string };
@@ -108,11 +108,13 @@ async function readText(folder: Folder, l: Listed): Promise<{ text: string; meth
   if (Platform.OS === 'ios') {
     const r = await AliceNative!.extractText!(folder.id, l.rel, MAX_TEXT, true);
     if (!r.ok) return { text: '', method: r.method, error: r.error };
+    if (r.method === 'xlsx-base64') { try { return { text: xlsxText(new Uint8Array(Buffer.from(r.text, 'base64')), MAX_TEXT), method: 'xlsx' }; } catch { return { text: '', method: 'xlsx', error: "couldn't read this spreadsheet" }; } }
     if (r.method === 'docx-base64') { try { return { text: docxText(new Uint8Array(Buffer.from(r.text, 'base64'))).slice(0, MAX_TEXT), method: 'docx' }; } catch { return { text: '', method: 'docx', error: "couldn't read this Word document" }; } }
     return { text: r.text, method: r.method };
   }
   const f = new File(l.uri);
   if (TEXT_EXT.test(l.rel)) return { text: (await f.text()).slice(0, MAX_TEXT), method: 'text' };
+  if (/\.xlsx$/i.test(l.rel)) return { text: xlsxText(await f.bytes(), MAX_TEXT), method: 'xlsx' };
   if (/\.docx$/i.test(l.rel)) return { text: docxText(await f.bytes()).slice(0, MAX_TEXT), method: 'docx' };
   if (/\.pdf$/i.test(l.rel)) { const t = pdfText(await f.bytes(), MAX_TEXT); return { text: t, method: t ? 'pdf-text' : 'pdf-no-text' }; }
   return { text: '', method: 'image-no-ocr' }; // Android: no on-device text recognition in this build
@@ -180,7 +182,7 @@ export async function findFiles(query: string): Promise<FileResult> {
   return { hits, said: `${describeHit(hits[0])}${hits.length > 1 ? ` (${hits.length - 1} weaker match${hits.length > 2 ? 'es' : ''} too.)` : ''} Say "open it" or tap Open.${reach}` };
 }
 
-const MIME: Record<string, string> = { pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', txt: 'text/plain', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', csv: 'text/csv' };
+const MIME: Record<string, string> = { xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', txt: 'text/plain', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', csv: 'text/csv' };
 export async function openFile(h: Hit): Promise<string> {
   const name = h.e.rel.split('/').pop();
   try {

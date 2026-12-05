@@ -155,9 +155,9 @@ final class FolderAccess: NSObject, UIDocumentPickerDelegate, QLPreviewControlle
       guard allowOCR else { return ["ok": true, "text": "", "method": "image"] }
       guard let img = UIImage(contentsOfFile: url.path), let cg = img.cgImage else { return ["ok": false, "text": "", "method": "ocr", "error": "Couldn't open this picture."] }
       return ["ok": true, "text": cap(ocr(cg)), "method": "ocr"]
-    case "docx":
-      guard let d = try? Data(contentsOf: url), d.count < 25_000_000 else { return ["ok": false, "text": "", "method": "docx", "error": "Couldn't read this Word document."] }
-      return ["ok": true, "text": d.base64EncodedString(), "method": "docx-base64"]
+    case "docx", "xlsx":
+      guard let d = try? Data(contentsOf: url), d.count < 25_000_000 else { return ["ok": false, "text": "", "method": ext, "error": ext == "xlsx" ? "Couldn't read this spreadsheet." : "Couldn't read this Word document."] }
+      return ["ok": true, "text": d.base64EncodedString(), "method": "\(ext)-base64"]
     default:
       return ["ok": true, "text": "", "method": "name-only"]
     }

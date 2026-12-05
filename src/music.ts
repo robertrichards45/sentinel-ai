@@ -17,6 +17,8 @@ export async function playAppleMusic(query: string): Promise<string | null> {
   if (!r.term) return 'What should I play?';
   const res = await AliceMusic.play(r.kind, r.term, r.shuffle).catch(() => ({ found: false } as any));
   note('music-play', { found: res.found, kind: res.kind });
+  if (res.found && (res.kind === 'library' || res.kind === 'favorites')) return res.kind === 'library' ? `Playing your library${r.shuffle ? ' on shuffle' : ''}.` : 'Playing your Favorite Songs.';
+  if (!res.found && (r.kind === 'library' || r.kind === 'favorites')) return r.kind === 'favorites' ? "I couldn't find a Favorite Songs playlist in your library. Heart some songs in Apple Music and I'll play them." : "Your music library looks empty, so there's nothing to play.";
   if (res.found) return `Playing ${res.kind === 'playlist' ? `your ${r.term} playlist` : res.kind === 'artist' ? `${res.artist || r.term}${r.shuffle ? ', shuffled' : ''}` : res.kind === 'album' ? `the album ${r.term}` : `${res.title}${res.artist ? ' by ' + res.artist : ''}`}.`;
   await Linking.openURL(`music://music.apple.com/us/search?term=${encodeURIComponent(r.term)}`).catch(() => {});
   return `${r.term} isn't in your library, so I opened it in Apple Music. Tap play, or add it to your library and next time I'll play it straight away.`;

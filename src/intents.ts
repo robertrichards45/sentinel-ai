@@ -75,6 +75,7 @@ export type Action =
   | { type: 'agenda'; days?: number }
   | { type: 'device_status' }
   | { type: 'look_closer' }
+  | { type: 'show_photo' }
   | { type: 'find_files'; query: string }
   | { type: 'open_file'; n?: number }
   | { type: 'set_mode'; mode: string }
@@ -215,6 +216,7 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
     case 'glasses_status': return { type: 'glasses_status' };
     case 'device_status': return { type: 'device_status' };
     case 'look_closer': return { type: 'look_closer' };
+    case 'show_photo': return { type: 'show_photo' };
     case 'find_files': return typeof a.query === 'string' && a.query.trim() ? { type: 'find_files', query: a.query.trim().slice(0, 200) } : null;
     case 'open_file': return { type: 'open_file', n: Number.isFinite(+a.n) && +a.n >= 1 ? Math.floor(+a.n) : undefined };
     case 'agenda': { const d = Number(a.days); return Number.isFinite(d) && d >= 1 && d <= 31 ? { type: 'agenda', days: Math.round(d) } : { type: 'agenda' }; }
@@ -307,6 +309,7 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"glasses_status"}
 {"type":"find_files","query":"receipt for the tires I bought last summer"}   search files in the folders the user approved, by name AND contents (PDF, Word, scans); use the user's own words
 {"type":"open_file","n":1}   open file n from the last file search (default 1)
+{"type":"show_photo"}   let the user pick a picture from their photo library to show Alice ("look at this photo", "I want to show you my workout plan picture")
 {"type":"device_status"}   which mic, speaker and camera Alice is really using ("are you using my glasses?")
 {"type":"agenda","days":7}   what's coming up / what do I have today, this week, on Tuesday (calendar + reminders)
 {"type":"set_mode","mode":"<mode id>"}

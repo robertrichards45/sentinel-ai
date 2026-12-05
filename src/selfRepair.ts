@@ -50,8 +50,13 @@ export async function selfCheck(): Promise<string> {
   await perm('location', () => Location.getForegroundPermissionsAsync());
   await perm('contacts', () => contactsPerm());
   await perm('notifications', () => Notifications.getPermissionsAsync());
-  if (live.state === 'thinking' || live.state === 'connecting') { await live.stop(); did.push('restarted a stuck conversation'); }
-  if (getSettings().heyAlice) { restartWakeWord(); did.push('restarted Hey Alice'); }
+  // Only a conversation that has really been stuck for a while. When you ask by voice, the conversation is
+  // "thinking" because it is running this very check: stopping it cut Alice off mid-check (diary 2026-12-05).
+  const age = Date.now() - live.stateSince;
+  if ((live.state === 'thinking' && age > 30000) || (live.state === 'connecting' && age > 25000)) { await live.stop(); did.push('restarted a stuck conversation'); }
+  // Restart "Hey Alice" only if it should be listening and isn't (a running conversation has the mic).
+  const w = wakeWordHealth();
+  if (getSettings().heyAlice && !w.running && !w.busy) { restartWakeWord(); did.push('restarted Hey Alice'); }
   if (glasses.wantsConnection && glasses.state !== 'connected') { glasses.connect().catch(() => {}); did.push('reconnecting the glasses'); }
   else if (glasses.state === 'connected') { ok.push('glasses'); try { (glasses as any).syncAudio?.(true); did.push('re-sent the glasses headphones setup'); } catch {} }
   note('self-check', { ok: ok.length, bad, did, fixesSoFar: fixes, offline: offlineNow() });

@@ -25,6 +25,33 @@ export function docxText(bytes: Uint8Array): string {
   return decodeEntities(s.replace(/<w:tab\/>/g, ' ').replace(/<\/w:p>/g, '\n').replace(/<[^>]+>/g, '')).replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
 }
 
+/** Excel (.xlsx): every sheet as tab-separated rows ("Sheet: name" headers), shared and inline strings. */
+export function xlsxText(bytes: Uint8Array, maxChars = 20000): string {
+  const files = unzipSync(bytes, { filter: (f) => f.name === 'xl/sharedStrings.xml' || f.name === 'xl/workbook.xml' || /^xl\/worksheets\/sheet\d+\.xml$/.test(f.name) });
+  const shared: string[] = [];
+  const ss = files['xl/sharedStrings.xml'] ? strFromU8(files['xl/sharedStrings.xml']) : '';
+  for (const si of ss.match(/<si>[\s\S]*?<\/si>/g) ?? []) shared.push(decodeEntities((si.match(/<t[^>]*>([\s\S]*?)<\/t>/g) ?? []).map((t) => t.replace(/<[^>]+>/g, '')).join('')));
+  const names = files['xl/workbook.xml'] ? [...strFromU8(files['xl/workbook.xml']).matchAll(/<sheet [^>]*name="([^"]*)"/g)].map((m) => decodeEntities(m[1])) : [];
+  const sheets = Object.keys(files).filter((n) => n.startsWith('xl/worksheets/')).sort((a, b) => +a.replace(/\D/g, '') - +b.replace(/\D/g, ''));
+  let out = '';
+  for (const [i, n] of sheets.entries()) {
+    const xml = strFromU8(files[n]);
+    out += `Sheet: ${names[i] ?? i + 1}\n`;
+    for (const row of xml.match(/<row[^>]*>[\s\S]*?<\/row>/g) ?? []) {
+      const cells: string[] = [];
+      for (const c of row.match(/<c [^>]*?(?:\/>|>[\s\S]*?<\/c>)/g) ?? []) {
+        const type = (c.match(/ t="([^"]+)"/) ?? [])[1];
+        const v = (c.match(/<v>([\s\S]*?)<\/v>/) ?? [])[1];
+        const inline = (c.match(/<is>[\s\S]*?<t[^>]*>([\s\S]*?)<\/t>/) ?? [])[1];
+        cells.push(type === 's' && v != null ? shared[+v] ?? '' : inline != null ? decodeEntities(inline) : v != null ? decodeEntities(v) : '');
+      }
+      if (cells.some(Boolean)) out += cells.join('\t') + '\n';
+      if (out.length > maxChars) return out.slice(0, maxChars);
+    }
+  }
+  return out.trim();
+}
+
 /** Literal strings in a PDF content stream: (text) Tj, [(te) -20 (xt)] TJ. */
 function pdfStrings(content: string): string {
   const out: string[] = [];
@@ -71,7 +98,7 @@ export function pdfText(bytes: Uint8Array, maxChars = 20000): string {
 function latin1(b: Uint8Array): string { let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, Array.from(b.subarray(i, i + 8192))); return s; }
 
 export const TEXT_EXT = /\.(txt|md|csv|json|log|html?|xml|tsv|rtf)$/i;
-export const READABLE = /\.(txt|md|csv|json|log|html?|xml|tsv|rtf|pdf|docx|jpe?g|png|heic|heif|tiff?)$/i;
+export const READABLE = /\.(txt|md|csv|json|log|html?|xml|tsv|rtf|pdf|docx|xlsx|jpe?g|png|heic|heif|tiff?)$/i;
 
 // ---------- understanding the request ----------
 const STOP = new Set('a an the and or of for to in on at my me i we our you your it its this that these those with from by about find look search show get open where is are was were did do does have has had file files document documents doc docs folder folders please can could would some any one which what when ive i\'ve bought buy purchased got paid last this next ago'.split(' '));

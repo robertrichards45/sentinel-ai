@@ -16,7 +16,7 @@ public class AliceMusicModule: Module {
     // kind: "song" | "artist" | "album" | "playlist" | "any"
     AsyncFunction("play") { (kind: String, term: String, shuffle: Bool) -> [String: Any] in
       guard MPMediaLibrary.authorizationStatus() == .authorized else { return ["found": false, "reason": "permission"] }
-      let order: [String] = kind == "any" ? ["playlist", "artist", "album", "song"] : [kind]
+      let order: [String] = kind == "any" ? ["playlist", "artist", "album", "song"] : kind == "favorites" ? ["favorites", "library"] : [kind]
       for k in order {
         let items = self.find(kind: k, term: term)
         if !items.isEmpty {
@@ -34,9 +34,14 @@ public class AliceMusicModule: Module {
       switch command {
       case "pause": self.player.pause()
       case "resume": self.player.play()
-      case "next": self.player.skipToNextItem()
-      case "previous": self.player.skipToPreviousItem()
-      case "restart": self.player.skipToBeginning()
+      // Skipping can leave the Music player paused (user report 2026-12-05): keep it playing if it was.
+      case "next", "previous", "restart":
+        let wasPlaying = self.player.playbackState == .playing || self.player.playbackState == .interrupted
+        if command == "next" { self.player.skipToNextItem() } else if command == "previous" { self.player.skipToPreviousItem() } else { self.player.skipToBeginning() }
+        if wasPlaying || self.player.playbackState != .playing {
+          self.player.play()
+          DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { if self.player.playbackState != .playing { self.player.play() } }
+        }
       case "shuffle_on": self.player.shuffleMode = .songs
       case "shuffle_off": self.player.shuffleMode = .off
       case "repeat_on": self.player.repeatMode = .all
@@ -64,6 +69,13 @@ public class AliceMusicModule: Module {
     let q: MPMediaQuery
     let prop: String
     switch kind {
+    case "library":
+      return MPMediaQuery.songs().items ?? []
+    case "favorites":
+      // Apple Music's "Favorite Songs" playlist (any language: the one whose name has "favo"/"loved").
+      let lists = (MPMediaQuery.playlists().collections as? [MPMediaPlaylist]) ?? []
+      let fav = lists.first { $0.name?.lowercased() == "favorite songs" } ?? lists.first { let n = $0.name?.lowercased() ?? ""; return n.contains("favo") || n.contains("loved") || n.contains("liked") }
+      return fav?.items ?? []
     case "playlist": q = MPMediaQuery.playlists(); prop = MPMediaPlaylistPropertyName
     case "artist": q = MPMediaQuery.songs(); prop = MPMediaItemPropertyArtist
     case "album": q = MPMediaQuery.songs(); prop = MPMediaItemPropertyAlbumTitle
@@ -71,7 +83,11 @@ public class AliceMusicModule: Module {
     }
     q.addFilterPredicate(MPMediaPropertyPredicate(value: term, forProperty: prop, comparisonType: .contains))
     if kind == "playlist" {
-      return (q.collections ?? []).first?.items ?? []
+      // Prefer the playlist whose name is exactly what you said, then the shortest name containing it.
+      let lists = (q.collections as? [MPMediaPlaylist]) ?? []
+      let exact = lists.first { ($0.name ?? "").caseInsensitiveCompare(term) == .orderedSame }
+      let best = exact ?? lists.filter { !$0.items.isEmpty }.min { ($0.name ?? "").count < ($1.name ?? "").count }
+      return best?.items ?? []
     }
     return q.items ?? []
   }

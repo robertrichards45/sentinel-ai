@@ -175,13 +175,20 @@ export const server = createServer(async (req, res) => {
     }
 
     const mode = clean(b.mode, 32) || 'general';
-    const rt = route(mode, b.provider);
+    let rt = route(mode, b.provider);
     let audio = b.audio && typeof b.audio.base64 === 'string' && AUDIO_TYPES.includes(b.audio.mime) ? { mime: b.audio.mime, base64: b.audio.base64 } : undefined;
     let heard;
     if (audio && rt.name !== 'gemini') { // only Gemini takes audio directly; others transcribe first
       let tname = config.transcribeProvider; if (!hasKey(tname)) tname = rt.name;
-      heard = (await providerFor(tname).transcribe({ audioBase64: audio.base64, mime: audio.mime })).text;
-      b.text = heard; audio = undefined;
+      try {
+        heard = (await providerFor(tname).transcribe({ audioBase64: audio.base64, mime: audio.mime })).text;
+        b.text = heard; audio = undefined;
+      } catch (e) {
+        // Out of credit on the transcribing account: let Gemini take the audio directly instead.
+        if (!(isAccountProblem(e) && hasKey('gemini'))) throw e;
+        console.error(new Date().toISOString(), 'failover', tname, '-> gemini (audio)', String(e.message).slice(0, 120));
+        rt = { ...rt, name: 'gemini' };
+      }
     }
     const history = Array.isArray(b.history) ? b.history.slice(-24).map((h) => ({ role: h.role === 'assistant' ? 'assistant' : 'user', text: clean(h.text, 4000) })) : [];
     const args = {

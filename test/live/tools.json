@@ -763,6 +763,14 @@
   }
  },
  {
+  "name": "show_photo",
+  "description": "Open the photo library so the user can pick a picture to show you (\"look at this photo\", \"I want to show you my workout plan\"). The picture then arrives in the conversation; describe or read it.",
+  "parameters": {
+   "type": "OBJECT",
+   "properties": {}
+  }
+ },
+ {
   "name": "look_closer",
   "description": "Take a sharp, high-resolution picture with the phone camera right now (Show Alice must be open). Call it for \"read this\", \"what does this say\", \"look closer\", small print, labels, screens, or whenever the live view is not clear enough to read. Then read only what is actually legible.",
   "parameters": {

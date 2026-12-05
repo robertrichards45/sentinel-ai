@@ -39,8 +39,27 @@ export function deleteFile(name: string) {
   if (f.exists) f.delete();
 }
 
+/**
+ * Keychain secrets (Alice's server token etc.). Saved "after first unlock" so Alice can still reach her
+ * server while the phone is locked: the old "when unlocked" setting made every read fail in the background
+ * with "User interaction is not allowed" (diary 2026-12-05). Older items are re-saved the next time they
+ * are read while unlocked, and values are kept in memory so a locked read still works this session.
+ */
+const KC = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY };
+const cache = new Map<string, string | null>();
+const migrated = new Set<string>();
 export const secret = {
-  get: (k: string) => SecureStore.getItemAsync(k),
-  set: (k: string, v: string) => SecureStore.setItemAsync(k, v, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY }),
-  del: (k: string) => SecureStore.deleteItemAsync(k),
+  get: async (k: string): Promise<string | null> => {
+    try {
+      const v = await SecureStore.getItemAsync(k, KC);
+      cache.set(k, v);
+      if (v != null && !migrated.has(k)) { migrated.add(k); SecureStore.setItemAsync(k, v, KC).catch(() => migrated.delete(k)); }
+      return v;
+    } catch (e) {
+      if (cache.has(k)) return cache.get(k) ?? null;
+      throw e;
+    }
+  },
+  set: async (k: string, v: string) => { cache.set(k, v); migrated.add(k); await SecureStore.setItemAsync(k, v, KC); },
+  del: async (k: string) => { cache.delete(k); await SecureStore.deleteItemAsync(k, KC); },
 };

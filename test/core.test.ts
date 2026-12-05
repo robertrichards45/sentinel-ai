@@ -19,7 +19,7 @@ import { writeFileSync, mkdirSync } from 'fs';
 import { routeState, describeDevices, routeChange, classify } from '../src/deviceRouteCore';
 import { choosePictureSize } from '../src/vision';
 import { zipSync, strToU8, zlibSync } from 'fflate';
-import { docxText, pdfText, timeHint, searchIndex, describeHit, difference, concepts, datesIn } from '../src/fileSearchCore';
+import { xlsxText, docxText, pdfText, timeHint, searchIndex, describeHit, difference, concepts, datesIn } from '../src/fileSearchCore';
 import { parsePhotoFiling } from '../src/photoCore';
 import { addPersonNote, findPerson, describePerson } from '../src/peopleCore';
 import { chunksForReading } from '../src/speechCore';
@@ -398,6 +398,9 @@ check('mode pack: 1 added, 2 rejected', imp.added.length === 1 && imp.added[0].i
 {
   const p1 = parseMusicRequest('play my workout playlist'); check('music playlist', p1.kind === 'playlist' && p1.term === 'workout', p1);
   const p2 = parseMusicRequest('play some Drake'); check('music any', p2.kind === 'any' && p2.term === 'Drake', p2);
+  check('music my songs = library', parseMusicRequest('play my songs').kind === 'library' && parseMusicRequest('shuffle my music').kind === 'library');
+  check('music liked songs = favorites', parseMusicRequest('play my Liked Songs').kind === 'favorites' && parseMusicRequest('play my favorites').kind === 'favorites');
+  check('music workout playlist unchanged', parseMusicRequest('play my workout playlist').kind === 'playlist');
   const p3 = parseMusicRequest('play the album Thriller'); check('music album', p3.kind === 'album' && p3.term === 'Thriller', p3);
   const p4 = parseMusicRequest('shuffle my gym playlist'); check('music shuffle', p4.shuffle && p4.kind === 'playlist' && p4.term === 'shuffle gym'.replace('shuffle ', ''), p4);
   check('music control mapping', (validateAction({ type: 'music_control', command: 'skip' }, modes) as any)?.command === 'next');
@@ -583,6 +586,8 @@ check('entry urls', entryFromUrl('alice://talk') === 'talk' && entryFromUrl('ali
 {
 const docx = zipSync({'word/document.xml': strToU8('<w:document><w:body><w:p><w:r><w:t>Hello &amp; welcome</w:t></w:r></w:p><w:p><w:r><w:t>Line two</w:t></w:r></w:p></w:body></w:document>')});
 check('docx', docxText(docx)==='Hello & welcome\nLine two');
+const xlsx = zipSync({'xl/workbook.xml': strToU8('<workbook><sheets><sheet name="Workout" sheetId="1"/></sheets></workbook>'), 'xl/sharedStrings.xml': strToU8('<sst><si><t>Exercise</t></si><si><t>Bench press</t></si></sst>'), 'xl/worksheets/sheet1.xml': strToU8('<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="inlineStr"><is><t>Sets</t></is></c></row><row r="2"><c r="A2" t="s"><v>1</v></c><c r="B2"><v>4</v></c></row></sheetData></worksheet>')});
+check('xlsx', xlsxText(xlsx)==='Sheet: Workout\nExercise\tSets\nBench press\t4');
 const content = 'BT /F1 12 Tf 72 700 Td (Discount Tire Invoice) Tj T* [(4 ) -300 (tires) ] TJ (Date: 07/12/2026) Tj ET';
 const z = zlibSync(strToU8(content));
 const pdf = new Uint8Array([...strToU8('%PDF-1.4\n1 0 obj << /Length '+z.length+' /Filter /FlateDecode >>\nstream\n'), ...z, ...strToU8('\nendstream\nendobj\n%%EOF')]);

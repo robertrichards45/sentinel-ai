@@ -90,6 +90,7 @@ const TOOLS = [
   { name: 'where_am_i', description: "Tell the user where they are (street/city).", parameters: { type: 'OBJECT', properties: {} } },
   { name: 'find_files', description: 'Search files on the phone in the folders the user approved (Settings > Choose folders), by file name AND by what is inside (PDF, Word, text, scans). Use for "find the receipt for the tires I bought last summer", "where is my lease". Pass the user\'s own words as query. Read back the file name, where it is and what matched; if two files could be right, say both and the difference.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' } }, required: ['query'] } },
   { name: 'open_file', description: 'Open file number n (default 1) from the last file search, e.g. "open it", "open the second one".', parameters: { type: 'OBJECT', properties: { n: { type: 'NUMBER' } } } },
+  { name: 'show_photo', description: 'Open the photo library so the user can pick a picture to show you ("look at this photo", "I want to show you my workout plan"). The picture then arrives in the conversation; describe or read it.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'look_closer', description: 'Take a sharp, high-resolution picture with the phone camera right now (Show Alice must be open). Call it for "read this", "what does this say", "look closer", small print, labels, screens, or whenever the live view is not clear enough to read. Then read only what is actually legible.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'device_status', description: 'Which microphone, speaker/earpiece/glasses output and camera Alice is using right now, read from the phone. Call it when asked "are you using my glasses?", "what mic are you using?" and say exactly what it returns.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'agenda', description: 'What is coming up: calendar events and reminders for the next N days (default 7). Use for "what do I have today/this week/on Tuesday".', parameters: { type: 'OBJECT', properties: { days: { type: 'NUMBER' } } } },
@@ -125,7 +126,10 @@ const BARGE_RMS = 0.045; // phone-mic loudness of a close voice; Alice's echo fr
 
 /** Set when Google refuses live voice for an account reason (out of credit); cleared after 30 minutes. */
 let blockedUntil = 0;
-export const liveBlocked = () => Date.now() < blockedUntil;
+/** An AI account that just said it's out of credit: skip it for 30 minutes and use the other one. */
+const outOfCredit: Record<'gemini' | 'openai', number> = { gemini: 0, openai: 0 };
+const otherProvider = (p: 'gemini' | 'openai') => (p === 'openai' ? 'gemini' : 'openai');
+export const liveBlocked = () => Date.now() < blockedUntil || (Date.now() < outOfCredit.openai && Date.now() < outOfCredit.gemini);
 /** Whether Alice should use live (real-time) conversation right now. */
 export const liveWanted = () => getSettings().liveConversation && !liveBlocked();
 
@@ -203,9 +207,12 @@ class LiveSession {
       // Other glasses (and Meta): their only mic is the hands-free one, so allow it when they are worn.
       const model = getSettings().glassesModel || 'g2';
       const headsetMic = this.useMic && (model === 'headphones' || model === 'meta');
-      AudioManager.setSystemOptions({ ios: { category: 'playAndRecord', mode: 'default', options: headsetMic ? ['allowBluetoothHFP', 'allowBluetoothA2DP', 'defaultToSpeaker', 'duckOthers'] : ['allowBluetoothA2DP', 'defaultToSpeaker', 'duckOthers'] } });
+      AudioManager.setSystemOptions({ ios: { category: 'playAndRecord', mode: 'default', options: headsetMic ? ['allowBluetoothHFP', 'allowBluetoothA2DP', 'defaultToSpeaker', 'mixWithOthers'] : ['allowBluetoothA2DP', 'defaultToSpeaker', 'mixWithOthers'] } });
+      // mixWithOthers, not duckOthers: music keeps its volume for the whole conversation (user report
+      // 2026-12-05) and the category matches "Hey Alice", so handing the mic over doesn't reset audio.
       await AudioManager.setAudioSessionActivity(true);
-      const t = await liveSession();
+      const skip = (['openai', 'gemini'] as const).find((p) => Date.now() < outOfCredit[p]);
+      const t = await liveSession(skip ? otherProvider(skip) : undefined);
       this.endpoints = t.endpoints; this.model = t.model; this.provider = t.provider; this.token = t.token; this.transcribeModel = t.transcribeModel ?? '';
       this.ctx = new AudioContext({ sampleRate: 24000 });
       this.newQueue();
@@ -295,10 +302,8 @@ class LiveSession {
       // Google refuses live voice when the AI account is out of credit. Don't retry: switch Alice to
       // one-question-at-a-time for a while (the server answers that through the backup AI account).
       if (!ready && /credit|quota|billing|exhausted/i.test(String(ev?.reason ?? ''))) {
-        blockedUntil = Date.now() + 30 * 60_000;
-        note('live-out-of-credit', { reason: String(ev.reason).slice(0, 120) });
-        this.set('error', "My live voice isn't available right now, so I'm answering one question at a time.");
-        this.teardown(); return;
+        note('live-out-of-credit', { provider: 'gemini', reason: String(ev.reason).slice(0, 120) });
+        this.outOfCredit('gemini'); return;
       }
       if (!ready) return this.connect(i + 1); // try the other API version
       // Google ends each connection after ~10 minutes. Resume the same conversation on a NEW connection —
@@ -421,12 +426,10 @@ class LiveSession {
         return;
       case 'error': {
         const code = String(m.error?.code ?? ''); const msg = String(m.error?.message ?? '');
-        note('live-error', { provider: 'openai', code, msg: msg.slice(0, 160) });
-        if (/insufficient_quota|billing|credit|quota/i.test(code + ' ' + msg)) {
-          blockedUntil = Date.now() + 30 * 60_000;
-          this.set('error', "My live voice isn't available right now, so I'm answering one question at a time.");
-          this.teardown();
-        } else if (!this.oaiConfigured) { this.set('error', `Live voice could not start: ${msg || code}`); this.teardown(); }
+        if (code !== 'response_cancel_not_active') note('live-error', { provider: 'openai', code, msg: msg.slice(0, 160) });
+        if (/insufficient_quota|billing|credit|quota/i.test(code + ' ' + msg)) this.outOfCredit('openai');
+        else if (code === 'response_cancel_not_active') return; // she had already finished: nothing to stop
+        else if (!this.oaiConfigured) { this.set('error', `Live voice could not start: ${msg || code}`); this.teardown(); }
         return;
       }
       case 'input_audio_buffer.speech_started':
@@ -545,6 +548,21 @@ class LiveSession {
       if (this.provider === 'openai') this.ws.send(JSON.stringify({ type: 'conversation.item.create', item: { type: 'message', role: 'system', content: [{ type: 'input_text', text }] } }));
       else this.ws.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text: `[System note, do not reply] ${text}` }] }], turnComplete: false } }));
     } catch {}
+  }
+
+  /** This AI account is out of credit: carry on with the other one (same conversation), if it has credit. */
+  private async outOfCredit(p: 'gemini' | 'openai') {
+    outOfCredit[p] = Date.now() + 30 * 60_000;
+    const alt = otherProvider(p);
+    await this.teardown();
+    if (Date.now() < outOfCredit[alt]) {
+      blockedUntil = Date.now() + 30 * 60_000;
+      this.set('error', "My live voice isn't available right now (both AI accounts are out of credit), so I'm answering one question at a time.");
+      return;
+    }
+    note('live-failover', { from: p, to: alt });
+    this.set('off');
+    this.start();
   }
 
   private camItem: string | null = null;
