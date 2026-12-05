@@ -24,6 +24,10 @@ import { LiveCamera } from '../LiveCamera';
 import { onLook, onAsk } from '../triggers';
 import { Btn, C, Card, F, Glass, Ionicons, S, tick } from '../ui';
 import { CoverGlance } from './CoverGlance';
+import { lastFileHits, onFilesChanged, openFile } from '../fileSearch';
+import { xlsxText, docxText } from '../fileSearchCore';
+import { Buffer } from 'buffer';
+import { onPhotoRequest } from '../triggers';
 
 const HINT: Record<string, string> = {
   general: 'Ask anything. Try "remind me to call the VA at 9 tomorrow".',
@@ -128,6 +132,15 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
   const askRef = useRef<(t: string) => void>(() => {});
   askRef.current = (t: string) => { if (liveOn) live.sendText(t, true); else run({ text: t }); };
   useEffect(() => onAsk((t) => askRef.current(t)), []);
+  // "Look at this photo": pick a picture from the photo library and show it to Alice.
+  const photoRef = useRef<() => void>(() => {});
+  photoRef.current = async () => {
+    const b64 = await snap(true);
+    if (!b64) return;
+    if (live.state !== 'off' && live.state !== 'error') live.sendImage(b64);
+    else run({ text: 'Here is a photo from my library. Look at it and tell me what it shows.', imageBase64: b64 });
+  };
+  useEffect(() => onPhotoRequest(() => photoRef.current()), []);
   useEffect(() => onListenRequest(() => (offlineNow() ? offlineTurn() : useLive ? (liveOn ? undefined : toggleLive()) : listenHandsFree())));
 
   const start = async (fromHandsFree = false) => {
@@ -173,13 +186,23 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
   /** Pick a PDF, text file or picture; Alice reads it aloud and keeps it for follow-up questions. */
   const pickFile = async () => {
     setErr('');
-    const r = await DocumentPicker.getDocumentAsync({ type: ['application/pdf', 'text/*', 'image/*'], copyToCacheDirectory: true });
+    const r = await DocumentPicker.getDocumentAsync({ type: ['application/pdf', 'text/*', 'image/*', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'], copyToCacheDirectory: true });
     if (r.canceled || !r.assets?.[0]) return;
     const a = r.assets[0];
     if ((a.size ?? 0) > 8_000_000) { setErr('That file is over 8 MB. Try a smaller PDF or a photo of the page.'); return; }
     const ext = (a.name.split('.').pop() ?? '').toLowerCase();
     const mime = a.mimeType && a.mimeType !== 'application/octet-stream' ? a.mimeType
       : ext === 'pdf' ? 'application/pdf' : ext === 'png' ? 'image/png' : ['jpg', 'jpeg'].includes(ext) ? 'image/jpeg' : ext === 'md' ? 'text/markdown' : ext === 'csv' ? 'text/csv' : 'text/plain';
+    // Excel and Word: read on the phone and passed on as text (the AI can't open those formats directly).
+    if (ext === 'xlsx' || ext === 'docx') {
+      try {
+        const bytes = await new File(a.uri).bytes();
+        const text = ext === 'xlsx' ? xlsxText(bytes, 60000) : docxText(bytes).slice(0, 60000);
+        const f: Attachment = { mime: 'text/plain', base64: Buffer.from(`${a.name}\n\n${text}`, 'utf8').toString('base64'), name: a.name };
+        setAttached(f); setLastAttachment(f); run({ file: f });
+      } catch { setErr(`I couldn't read ${a.name}.`); }
+      return;
+    }
     const file: Attachment = { mime: mime.startsWith('text/') && !['text/plain', 'text/markdown', 'text/csv', 'text/html'].includes(mime) ? 'text/plain' : mime, base64: await new File(a.uri).base64(), name: a.name };
     setAttached(file);
     setLastAttachment(file);
@@ -187,7 +210,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
   };
 
   const liveOrb: Record<LiveState, OrbState> = { off: 'idle', error: 'idle', connecting: 'thinking', listening: 'listening', thinking: 'thinking', speaking: 'speaking' };
-  const liveStatus: Record<LiveState, string> = { off: 'Tap Alice to start talking', error: 'Tap Alice to try again', connecting: liveNote || 'Connecting…', listening: 'Listening… just talk', thinking: 'Thinking…', speaking: 'Speaking · just talk to interrupt' };
+  const liveStatus: Record<LiveState, string> = { off: 'Tap Alice to start talking', error: 'Tap Alice to try again', connecting: liveNote || 'Connecting…', listening: 'Listening… just talk', thinking: liveNote ? `${liveNote}…` : 'Thinking…', speaking: 'Speaking · just talk to interrupt' };
   const state: OrbState = useLive ? liveOrb[liveState] : listening ? 'listening' : busy ? 'thinking' : speaking ? 'speaking' : 'idle';
   const status = useLive ? liveStatus[liveState] : listening ? (handsFree ? 'Listening… just talk' : 'Listening… let go to send') : busy ? 'Thinking…' : speaking ? 'Speaking · tap Alice to stop' : 'Tap Alice, or hold to talk';
   const hint = mode.id === 'translator' ? `Speak, and Alice says it in ${s.translateTo}.` : HINT[mode.id] ?? mode.prompt.slice(0, 90);
@@ -234,6 +257,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
         <View style={{ height: 44, justifyContent: 'center' }}>
           {(useLive ? liveState === 'listening' : listening) ? <VoiceBars active /> : <Text style={{ fontFamily: F.light, fontSize: 24, color: C.ink, letterSpacing: -0.3 }}>{status}</Text>}
         </View>
+        {useLive && liveState === 'thinking' ? <StillHere /> : null}
         <Text style={[S.dim, { textAlign: 'center' }]}>{glassesNote || (useLive && liveState === 'listening' && liveNote ? liveNote : listening ? `Microphone: ${mic}` : hint)}</Text>
       </View>
 
@@ -267,6 +291,8 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
           <Ionicons name="arrow-up" size={20} color="#FFFFFF" />
         </Pressable>
       </Glass> : null}
+
+      <FileHits />
 
       {err ? (
         <Card tone="alert">
@@ -307,4 +333,32 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
       ))}
     </ScrollView>
   );
+}
+
+/** Files Alice just found: name, where it is, what matched, and an Open button (two shown when it's close). */
+function FileHits() {
+  const [hits, setHits] = React.useState(lastFileHits());
+  React.useEffect(() => onFilesChanged(() => setHits([...lastFileHits()])), []);
+  if (!hits.length) return null;
+  return (
+    <Card title="Files found">
+      {hits.slice(0, 3).map((h, i) => (
+        <View key={h.e.folderId + h.e.rel} style={{ gap: 4 }}>
+          <Text style={{ color: C.ink, fontFamily: F.semibold }}>{i + 1}. {h.e.rel.split('/').pop()}</Text>
+          <Text style={S.dim}>{[h.e.folderName, ...h.e.rel.split('/').slice(0, -1)].join(' › ')}{h.why.length ? ` · ${h.why.join('; ')}` : ''}</Text>
+          {h.snippet ? <Text style={S.dim} numberOfLines={3}>“{h.snippet}”</Text> : null}
+          <Btn kind="ghost" icon="open-outline" title="Open" onPress={() => { openFile(h); }} />
+        </View>
+      ))}
+      <Btn kind="ghost" title="Clear" onPress={() => setHits([])} />
+    </Card>
+  );
+}
+
+/** Shown while Alice works on something: proof she's still in the conversation (no spoken filler). */
+function StillHere() {
+  const [s, setS] = React.useState(0);
+  React.useEffect(() => { const t0 = Date.now(); const i = setInterval(() => setS(Math.floor((Date.now() - t0) / 1000)), 500); return () => clearInterval(i); }, []);
+  if (s < 3) return null;
+  return <Text style={[S.dim, { textAlign: 'center' }]}>Still here, working on it ({s} s). You can keep talking.</Text>;
 }

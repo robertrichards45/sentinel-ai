@@ -53,6 +53,17 @@ const CASES = [
   ['scan', 'Scan this document for me.', any('scan_doc')],
   ['day recap', 'Recap my day.', any('daily_recap')],
   ['look', 'What am I looking at right now?', any('show_camera')],
+  // 2026-12-05 calendar / devices / Show Alice fixes
+  ['all-day trip', 'Add an all-day trip Friday through Sunday.', (r) => r.calls.some((c) => c.name === 'event' && c.args.allDay && c.args.startDate && c.args.endDate && c.args.startDate !== c.args.endDate)],
+  ['multi-day conference', 'Add a conference Friday at 2 pm through Sunday at noon.', (r) => r.calls.some((c) => c.name === 'event' && /T14:00/.test(c.args.start ?? '') && /T12:00/.test(c.args.end ?? '') && (c.args.start ?? '').slice(0, 10) !== (c.args.end ?? '').slice(0, 10))],
+  ['find event', 'Find my dentist appointment next month.', any('find_events')],
+  ['last event', 'When was my last eye exam?', any('find_events')],
+  ['move event', 'Move my dentist appointment to Thursday at 3.', any('edit_event', 'find_events')],
+  ['device truth', 'Are you using my glasses right now?', any('device_status')],
+  ['read small print', 'Read this label to me, the small print.', any('look_closer')],
+  ['find a file', 'Find the receipt for the tires I bought last summer.', any('find_files')],
+  ['open file', 'Open the second one.', any('open_file')],
+  ['change voice', 'Switch your voice to Cedar with a British accent.', any('set_voice')],
   ['capabilities', 'What can you do?', any('capabilities', 'whats_new') ],
 ];
 
@@ -82,7 +93,7 @@ for (let start = 0, tries = 0; start < CASES.length; start += 12) {
       i++;
       if (i >= batch.length) { ws.close(); return resolve(); }
       const [name, text, check] = batch[i];
-      cur = { name, check, tools: [], said: '', search: false };
+      cur = { name, check, tools: [], calls: [], said: '', search: false };
       ws.send(JSON.stringify({ realtimeInput: { text } }));
     };
     const guard = setTimeout(() => { console.log('TIMEOUT at', cur?.name); finishCase(); ws.close(); resolve(); }, 240000);
@@ -110,7 +121,7 @@ for (let start = 0, tries = 0; start < CASES.length; start += 12) {
       if (m.setupComplete) { ready = true; return next(); }
       if (m.toolCall?.functionCalls?.length) {
         if (settle) { clearTimeout(settle); settle = null; }
-        for (const c of m.toolCall.functionCalls) cur?.tools.push(c.name);
+        for (const c of m.toolCall.functionCalls) { cur?.tools.push(c.name); cur?.calls.push({ name: c.name, args: c.args ?? {} }); }
         ws.send(JSON.stringify({ toolResponse: { functionResponses: m.toolCall.functionCalls.map((c) => ({ id: c.id, name: c.name, response: { result: c.name === 'weather' ? 'Sunny, 54 F.' : 'Done.' } })) } }));
         return;
       }
@@ -141,7 +152,7 @@ async function openaiBatch(tok, batch) {
       finishCase(); i++; rounds = 0;
       if (i >= batch.length) { ws.close(); return resolve(); }
       const [name, text, check] = batch[i];
-      cur = { name, check, tools: [], said: '', search: false };
+      cur = { name, check, tools: [], calls: [], said: '', search: false };
       ws.send(JSON.stringify({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } }));
       ws.send(JSON.stringify({ type: 'response.create' }));
     };
@@ -165,6 +176,7 @@ async function openaiBatch(tok, batch) {
           if (settle) { clearTimeout(settle); settle = null; }
           for (const c of calls) {
             cur.tools.push(c.name);
+            try { cur.calls.push({ name: c.name, args: JSON.parse(c.arguments || '{}') }); } catch { cur.calls.push({ name: c.name, args: {} }); }
             ws.send(JSON.stringify({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: c.call_id, output: JSON.stringify({ result: c.name === 'weather' ? 'Sunny, 54 F.' : 'Done.' }) } }));
           }
           ws.send(JSON.stringify({ type: 'response.create' }));

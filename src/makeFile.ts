@@ -73,9 +73,19 @@ export async function makeFile(kind: FileKind, request: string, title?: string):
   const dest = new File(dir, name);
   if (bytes) { dest.create(); await dest.write(bytes); }
   else { const { uri } = await Print.printToFileAsync({ html: pdfHtml }); new File(uri).move(dest); }
-  if (await Sharing.isAvailableAsync()) Sharing.shareAsync(dest.uri, { mimeType: MIME[kind], UTI: UTI[kind], dialogTitle: finalTitle }).catch(() => {});
+  // Not opened automatically any more (user request 2026-12-05): Alice asks, and opens it if you say so.
+  lastMadeFile = { uri: dest.uri, kind, title: finalTitle };
   const label = kind === 'word' ? 'Word document' : kind === 'excel' ? 'Excel spreadsheet' : kind === 'powerpoint' ? 'PowerPoint' : 'PDF';
   const std = standard && !/^none/i.test(standard) ? ` I followed ${standard.replace(/\.$/, '')}.` : '';
   const holes = /\[[^\]]{2,40}\]/.test(r.text) ? ' Fill in the parts in square brackets.' : '';
-  return `Your ${label}, "${finalTitle}", is ready.${std}${holes} It's in Files, On My iPhone, Alice, Alice Documents, and the share sheet is open so you can send or save it.`;
+  return `Your ${label}, "${finalTitle}", is ready.${std}${holes} It's saved in Files, On My iPhone, Alice, Alice Documents. Want me to open it now, or leave it there?`;
+}
+
+let lastMadeFile: { uri: string; kind: keyof typeof MIME; title: string } | null = null;
+/** "Open it": show the file Alice just made (preview, send or save from there). */
+export async function openMadeFile(): Promise<string> {
+  if (!lastMadeFile) return "I haven't made a file yet in this session. It's all in Files, On My iPhone, Alice, Alice Documents.";
+  if (!(await Sharing.isAvailableAsync())) return 'I can\'t open files here. It\'s in Files, On My iPhone, Alice, Alice Documents.';
+  Sharing.shareAsync(lastMadeFile.uri, { mimeType: MIME[lastMadeFile.kind], UTI: UTI[lastMadeFile.kind], dialogTitle: lastMadeFile.title }).catch(() => {});
+  return `Opening "${lastMadeFile.title}".`;
 }

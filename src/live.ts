@@ -1,12 +1,17 @@
 import { note } from './diary';
-import { whenSleeping, goToSleep } from './quiet';
+import { AppState } from 'react-native';
+import { whenSleeping, goToSleep, isDeepAsleep } from './quiet';
 
 /** Phrases that end the conversation immediately, whatever the AI makes of them. */
-export const STOP_WORDS = /\b(stop listening|stop listening to me|go to sleep|that'?s all(?: for now)?|good ?bye,? alice|bye,? alice|alice,? stop|be quiet|quit listening|you can stop|stop the conversation|end the conversation)\b/i;
-/** Of those, the ones that also turn "Hey Alice" off until you wake her by hand. */
-export const DEEP_STOP_WORDS = /\b(stop listening|stop listening to me|go to sleep|be quiet|quit listening)\b/i;
+export const STOP_WORDS = /\b(stop listening|stop listening to me|go to sleep|turn (?:off )?(?:the |your )?(?:mic|microphone)(?: off)?|mic off|microphone off|turn off hey alice|stop listening completely|that'?s all(?: for now)?|good ?bye,? alice|bye,? alice|alice,? stop|be quiet|quit listening|you can stop|stop the conversation|end the conversation)\b/i;
+/**
+ * Of those, the ones that also turn the microphone fully off ("Hey Alice" too) until you wake her by hand.
+ * Only an explicit "microphone off" does that: plain "stop listening" ends the conversation and leaves
+ * "Hey Alice" on (user report 2026-12-05: "after stop listening, Hey Alice doesn't wake her").
+ */
+export const DEEP_STOP_WORDS = /\b(turn (?:off )?(?:the |your )?(?:mic|microphone)(?: off)?|mic off|microphone off|turn off hey alice|stop listening completely|stop listening for good)\b/i;
 import { setLiveRestarter } from './liveRestart';
-import { setPhoneMic } from './micState';
+import { setPhoneMic, releaseWakeMic, returnMicToWake } from './micState';
 /**
  * Real-time conversation with Alice (Gemini Live), ChatGPT-voice style:
  * the microphone streams continuously, Alice answers in ~1-2 s, and you can interrupt her.
@@ -29,6 +34,8 @@ import { runAction, byVoice } from './actions';
 import { allModes } from './modeStore';
 import { getSettings } from './settings';
 import { memory } from './memory';
+import { describeNow, glassesAudioArrived, onDevices, deviceState, setCamera } from './deviceRoute';
+import { latestFrame, sharpFrame, cameraOpen, Frame } from './vision';
 import { floatToPcm16, resampleLinear, frameText, NoiseGate, saysNoMemory, looksSpanish, openaiTools, openaiVoice } from './liveCore';
 import { VOICE_STYLES, setLiveSpeaker } from './voice';
 
@@ -43,7 +50,9 @@ const NATURAL = ['Sulafat', 'Aoede', 'Laomedeia', 'Achernar', 'Vindemiatrix', 'D
 const TOOLS = [
   { name: 'remember', description: 'Save a lasting fact about the user: ALWAYS call it when they tell you something about themselves worth knowing later (their car, family, job, home, likes, plans, preferences) or say remember. Write it as a short standalone sentence, e.g. "Drives a 2021 Dodge Charger".', parameters: { type: 'OBJECT', properties: { fact: { type: 'STRING' } }, required: ['fact'] } },
   { name: 'reminder', description: 'Create an iPhone reminder. due is ISO 8601 with the user UTC offset.', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, due: { type: 'STRING' } }, required: ['title'] } },
-  { name: 'event', description: 'Add an event to the iPhone Calendar right away (no need to ask first; it can be undone). start: ISO 8601 with the local UTC offset, worked out from today\'s date. place (optional): where it is; adds a time-to-leave alert. Read back the title, day and time from the result.', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, start: { type: 'STRING' }, durationMin: { type: 'NUMBER' }, place: { type: 'STRING' } }, required: ['title', 'start'] } },
+  { name: 'event', description: 'Add an event to the phone calendar right away (it can be undone), without asking first: if no title is given use a plain one from the words ("an all-day trip" = "Trip"), and a weekday means the next one coming. Any length. Timed: start and end as local wall time "YYYY-MM-DDTHH:MM" with no offset (or durationMin). All-day or multi-day trips: allDay true with startDate and endDate "YYYY-MM-DD", both days included ("Friday through Sunday" = Fri..Sun). place (optional) adds a time-to-leave alert. Read back exactly what the result says was saved.', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, start: { type: 'STRING' }, end: { type: 'STRING' }, durationMin: { type: 'NUMBER' }, allDay: { type: 'BOOLEAN' }, startDate: { type: 'STRING' }, endDate: { type: 'STRING' }, place: { type: 'STRING' }, notes: { type: 'STRING' } }, required: ['title'] } },
+  { name: 'find_events', description: 'Search the calendar (past and future, every calendar Alice can read) by partial title and/or dates "YYYY-MM-DD". when: "last" for the most recent past one ("when was my last eye exam"), "next" for the next one. Read back what it finds; it returns a numbered list when there are several.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' }, from: { type: 'STRING' }, to: { type: 'STRING' }, when: { type: 'STRING', enum: ['next', 'last', 'any'] } } } },
+  { name: 'edit_event', description: 'Change an existing calendar event in place: move it (newDate "YYYY-MM-DD" and/or newTime "HH:MM", or newStart), newEnd, newTitle, newLocation. Keeps its length and everything else. Find it with query (+ from/to/when) or match = its number from the last list. If the result lists several, ask which one; never guess. For a repeating event, ask "just this one or the whole series?" then call again with scope "one" or "series". Only say it changed when the result says Done.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' }, match: { type: 'NUMBER' }, from: { type: 'STRING' }, to: { type: 'STRING' }, when: { type: 'STRING', enum: ['next', 'last', 'any'] }, newTitle: { type: 'STRING' }, newDate: { type: 'STRING' }, newTime: { type: 'STRING' }, newStart: { type: 'STRING' }, newEnd: { type: 'STRING' }, newLocation: { type: 'STRING' }, scope: { type: 'STRING', enum: ['one', 'series'] } } } },
   { name: 'email', description: 'Open an email draft for the user to send.', parameters: { type: 'OBJECT', properties: { to: { type: 'STRING' }, subject: { type: 'STRING' }, body: { type: 'STRING' } }, required: ['subject', 'body'] } },
   { name: 'navigate', description: 'Start Apple Maps directions.', parameters: { type: 'OBJECT', properties: { destination: { type: 'STRING' }, mode: { type: 'STRING', enum: ['walking', 'driving', 'transit'] } }, required: ['destination'] } },
   { name: 'save_spot', description: 'Remember the user\'s current location, e.g. where they parked. label defaults to car.', parameters: { type: 'OBJECT', properties: { label: { type: 'STRING' } } } },
@@ -51,7 +60,7 @@ const TOOLS = [
   { name: 'place_reminder', description: 'Reminder that goes off when the user arrives at or leaves a place ("remind me when I get home"). place: home, work, a saved spot, an address or a store name.', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, place: { type: 'STRING' }, when: { type: 'STRING', enum: ['arrive', 'leave'] } }, required: ['title', 'place'] } },
   { name: 'what_you_know', description: 'List what Alice remembers about the user ("what do you know about me?").', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'forget', description: 'Forget a remembered fact. match: the exact fact text as it appears in what you know.', parameters: { type: 'OBJECT', properties: { match: { type: 'STRING' } }, required: ['match'] } },
-  { name: 'take_notes', description: 'Meeting notes. action start: Alice goes quiet, records and transcribes the meeting; stop: writes summary, decisions and action items. Say the result back.', parameters: { type: 'OBJECT', properties: { action: { type: 'STRING', enum: ['start', 'stop'] }, title: { type: 'STRING' } }, required: ['action'] } },
+  { name: 'take_notes', description: 'Take Notes: records audio on the iPhone (keeps going when locked), then makes a transcript and notes. mode meeting ("take notes", "start taking notes", "record this meeting": summary, decisions, action items) or quick ("take a quick note": a cleaned-up note). action start / pause / resume / stop. Say the result back briefly.', parameters: { type: 'OBJECT', properties: { action: { type: 'STRING', enum: ['start', 'stop', 'pause', 'resume'] }, mode: { type: 'STRING', enum: ['meeting', 'quick'] }, title: { type: 'STRING' } }, required: ['action'] } },
   { name: 'directions', description: 'Spoken turn-by-turn directions through the glasses from where the user is now (the app knows their location). to: address, business or place; mode: driving or walking. If the result lists options and asks which one, read them, let the user pick, then call again with the same to and choice 1-3. Otherwise read back the overview.', parameters: { type: 'OBJECT', properties: { to: { type: 'STRING' }, mode: { type: 'STRING', enum: ['driving', 'walking'] }, choice: { type: 'NUMBER' } }, required: ['to'] } },
   { name: 'stop_directions', description: 'Stop turn-by-turn directions.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'catch_up', description: 'What did I miss: rest of today, next events, timers, weather. Say the result.', parameters: { type: 'OBJECT', properties: {} } },
@@ -83,6 +92,14 @@ const TOOLS = [
   { name: 'report_problem', description: 'Add a problem report to Alice\'s diagnostic log, in the user\'s words, when they say something went wrong ("log that", "that didn\'t work", "note a problem").', parameters: { type: 'OBJECT', properties: { text: { type: 'STRING' } }, required: ['text'] } },
   { name: 'weather', description: 'Live weather and forecast. Omit place for the user\'s current location.', parameters: { type: 'OBJECT', properties: { place: { type: 'STRING' }, days: { type: 'NUMBER' } } } },
   { name: 'where_am_i', description: "Tell the user where they are (street/city).", parameters: { type: 'OBJECT', properties: {} } },
+  { name: 'find_files', description: 'Search files on the phone in the folders the user approved (Settings > Choose folders), by file name AND by what is inside (PDF, Word, text, scans). Use for "find the receipt for the tires I bought last summer", "where is my lease". Pass the user\'s own words as query. Read back the file name, where it is and what matched; if two files could be right, say both and the difference.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' } }, required: ['query'] } },
+  { name: 'open_file', description: 'Open file number n (default 1) from the last file search, e.g. "open it", "open the second one".', parameters: { type: 'OBJECT', properties: { n: { type: 'NUMBER' } } } },
+  { name: 'open_made_file', description: 'Open the file you just made (preview / send / save). Only when the user says yes to opening it.', parameters: { type: 'OBJECT', properties: {} } },
+  { name: 'set_voice', description: 'Change your own voice (marin, cedar, coral, sage, shimmer, alloy, ash, ballad, echo, verse), style/accent (natural, american, british, futuristic, refined, calm, energetic…) or speaking speed (0.5-1.6), when the user asks. Never imitate a real person\'s voice.', parameters: { type: 'OBJECT', properties: { voice: { type: 'STRING' }, style: { type: 'STRING' }, speed: { type: 'NUMBER' } } } },
+  { name: 'open_settings', description: 'Open Alice\'s page in the iPhone Settings app so the user can turn on a permission that is off (location, microphone, contacts, photos…). Use after self_check reports something not working.', parameters: { type: 'OBJECT', properties: {} } },
+  { name: 'show_photo', description: 'Open the photo library so the user can pick a picture to show you ("look at this photo", "I want to show you my workout plan"). The picture then arrives in the conversation; describe or read it.', parameters: { type: 'OBJECT', properties: {} } },
+  { name: 'look_closer', description: 'Take a sharp, high-resolution picture with the phone camera right now (Show Alice must be open). Call it for "read this", "what does this say", "look closer", small print, labels, screens, or whenever the live view is not clear enough to read. Then read only what is actually legible.', parameters: { type: 'OBJECT', properties: {} } },
+  { name: 'device_status', description: 'Which microphone, speaker/earpiece/glasses output and camera Alice is using right now, read from the phone. Call it when asked "are you using my glasses?", "what mic are you using?" and say exactly what it returns.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'agenda', description: 'What is coming up: calendar events and reminders for the next N days (default 7). Use for "what do I have today/this week/on Tuesday".', parameters: { type: 'OBJECT', properties: { days: { type: 'NUMBER' } } } },
   { name: 'glasses_status', description: 'Glasses connection, battery and photo count.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'recall', description: 'Search everything the user and Alice said in past conversations (any day). query: topic words and/or a time ("yesterday", "last week"). last: N for "the last N things I said". who: user, assistant or any.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' }, last: { type: 'NUMBER' }, who: { type: 'STRING', enum: ['user', 'assistant', 'any'] } } } },
@@ -115,8 +132,20 @@ const tzOffset = () => { const m = -new Date().getTimezoneOffset(); const a = Ma
 const BARGE_RMS = 0.045; // phone-mic loudness of a close voice; Alice's echo from the glasses is well below this
 
 /** Set when Google refuses live voice for an account reason (out of credit); cleared after 30 minutes. */
+/** What Alice is doing, shown on screen while she works (no spoken filler). */
+const TOOL_LABEL: Record<string, string> = {
+  look_up: 'Looking that up', event: 'Adding to your calendar', find_events: 'Checking your calendar', edit_event: 'Updating your calendar',
+  agenda: 'Checking your calendar', find_files: 'Searching your files', make_file: 'Making the file', email_check: 'Checking your email',
+  weather: 'Checking the weather', directions: 'Getting directions', play_music: 'Starting your music', reminder: 'Setting the reminder',
+  self_check: 'Running a self-check', health_summary: 'Reading Health', shop: 'Opening the store', look_closer: 'Taking a sharper picture',
+};
+const SLOW_TOOLS = new Set(['make_file', 'look_up', 'find_files', 'self_check', 'email_check', 'read_this']);
+
 let blockedUntil = 0;
-export const liveBlocked = () => Date.now() < blockedUntil;
+/** An AI account that just said it's out of credit: skip it for 30 minutes and use the other one. */
+const outOfCredit: Record<'gemini' | 'openai', number> = { gemini: 0, openai: 0 };
+const otherProvider = (p: 'gemini' | 'openai') => (p === 'openai' ? 'gemini' : 'openai');
+export const liveBlocked = () => Date.now() < blockedUntil || (Date.now() < outOfCredit.openai && Date.now() < outOfCredit.gemini);
 /** Whether Alice should use live (real-time) conversation right now. */
 export const liveWanted = () => getSettings().liveConversation && !liveBlocked();
 
@@ -139,7 +168,10 @@ class LiveSession {
   private get inRate() { return this.provider === 'openai' ? 24000 : 16000; }
   private b64 = (f: Float32Array) => { const pcm = floatToPcm16(f); return Buffer.from(pcm.buffer as ArrayBuffer, pcm.byteOffset, pcm.byteLength).toString('base64'); };
   /** Sends one chunk of microphone audio (16 kHz or 24 kHz mono floats, matching inRate). */
+  private audioNoted = false;
   private sendPcm(ws: WebSocket, f: Float32Array) {
+    // Diagnostics (no audio or words logged): the first time the conversation's audio reaches the AI.
+    if (!this.audioNoted && this.role === 'chat') { this.audioNoted = true; note('live-audio', { mic: deviceState().mic.kind, verified: deviceState().mic.verified, bg: AppState.currentState !== 'active', afterMs: Date.now() - this.t0 }); }
     if (this.provider === 'openai') ws.send(JSON.stringify({ type: 'input_audio_buffer.append', audio: this.b64(f) }));
     else ws.send(JSON.stringify({ realtimeInput: { audio: { data: this.b64(f), mimeType: 'audio/pcm;rate=16000' } } }));
   }
@@ -165,11 +197,12 @@ class LiveSession {
   private muted = false; // drop the rest of a reply you cut off
   private gate = new NoiseGate();
   private set(s: LiveState, detail?: string) {
-    if (s === 'error' || (s === 'listening' && this.state === 'connecting')) note(s === 'error' ? 'live-error' : 'live-connected', { detail, ms: Date.now() - this.t0 }); if (this.state === 'speaking' && s !== 'speaking') this.spokeAt = Date.now(); setPhoneMic(this.useMic && s !== 'off' && s !== 'error'); if (s !== this.state) this.stateSince = Date.now(); this.state = s; this.detail = detail ?? ''; this.ev.state(s, detail); }
+    if (s === 'error' || (s === 'listening' && this.state === 'connecting')) note(s === 'error' ? 'live-error' : 'live-connected', { detail, ms: Date.now() - this.t0 }); if (this.state === 'speaking' && s !== 'speaking') this.spokeAt = Date.now(); setPhoneMic(!!this.recorder && s !== 'off' && s !== 'error'); if (s !== this.state) this.stateSince = Date.now(); this.state = s; this.detail = detail ?? ''; this.ev.state(s, detail); }
 
   /** mic:false = no phone microphone; the words come from the glasses' own mic via sendText (glasses button). */
   useMic = true;
   async start(opts: { mic?: boolean } = {}) {
+    if (this.role === 'chat') { this.audioNoted = false; note('live-open', { bg: AppState.currentState !== 'active', mic: opts.mic !== false }); }
     if (this.state !== 'off' && this.state !== 'error') return;
     if (this.role === 'chat' && speaker.state !== 'off') await speaker.stop(); // one audio session at a time
     this.useMic = opts.mic !== false;
@@ -190,13 +223,12 @@ class LiveSession {
       // Other glasses (and Meta): their only mic is the hands-free one, so allow it when they are worn.
       const model = getSettings().glassesModel || 'g2';
       const headsetMic = this.useMic && (model === 'headphones' || model === 'meta');
-      // Keep the session explicitly mixable. iOS rejects activation from the background with
-      // OSStatus 560557684 ("cannotInterruptOthers") when the previous category can interrupt
-      // another app. `duckOthers` is intended to mix, but declaring `mixWithOthers` as well keeps
-      // the category stable when we hand the microphone back to the background wake-word listener.
-      AudioManager.setSystemOptions({ ios: { category: 'playAndRecord', mode: 'default', options: headsetMic ? ['allowBluetoothHFP', 'allowBluetoothA2DP', 'defaultToSpeaker', 'duckOthers', 'mixWithOthers'] : ['allowBluetoothA2DP', 'defaultToSpeaker', 'duckOthers', 'mixWithOthers'] } });
+      AudioManager.setSystemOptions({ ios: { category: 'playAndRecord', mode: 'default', options: headsetMic ? ['allowBluetoothHFP', 'allowBluetoothA2DP', 'defaultToSpeaker', 'mixWithOthers'] : ['allowBluetoothA2DP', 'defaultToSpeaker', 'mixWithOthers'] } });
+      // mixWithOthers, not duckOthers: music keeps its volume for the whole conversation (user report
+      // 2026-12-05) and the category matches "Hey Alice", so handing the mic over doesn't reset audio.
       await AudioManager.setAudioSessionActivity(true);
-      const t = await liveSession();
+      const skip = (['openai', 'gemini'] as const).find((p) => Date.now() < outOfCredit[p]);
+      const t = await liveSession(skip ? otherProvider(skip) : undefined);
       this.endpoints = t.endpoints; this.model = t.model; this.provider = t.provider; this.token = t.token; this.transcribeModel = t.transcribeModel ?? '';
       this.ctx = new AudioContext({ sampleRate: 24000 });
       this.newQueue();
@@ -233,7 +265,14 @@ class LiveSession {
       `What you can do (short): ${CAPABILITIES_SPOKEN}`,
       tone && tone.id !== 'natural' ? `Your speaking voice: ${tone.style}.` : '',
       mode.id === 'translator' ? '' : 'Always speak English unless the user clearly speaks to you in another language or asks you to translate.',
-      'This is a live spoken conversation through smart glasses. Speak naturally and briefly (1-3 sentences) unless asked for detail. The user can interrupt you.',
+      'This is a live spoken conversation. Speak naturally and briefly (1-3 sentences) unless asked for detail. The user can interrupt you.',
+      `Devices right now, read from the phone itself: ${describeNow()} Never say the user is talking through smart glasses, or that you hear or see through any device, unless this (or a later "Audio route update") says so. Choosing glasses in Settings does not mean their mic or speakers are in use. If asked what you are using, call device_status and say exactly what it returns.`,
+      // Requested 2026-12-05 (interruptions, failures, topic jumps, multi-step tasks):
+      'If the user cuts you off, stop and deal with what they said; if they then say "go on" or "where were you", pick up from the point you stopped, not from the start.',
+      'If an action fails, say so in one short sentence and, if there is a sensible alternative, try it once (another calendar, a web search instead of an app, a timer instead of an alarm) and say what you did. Never pretend something worked.',
+      'The user jumps between topics (gym, work, personal). Keep each thread straight: answer the current one, and if they come back to an earlier one, continue it with the details already given.',
+      'For a task with several steps, say the plan in one sentence, do the steps, and finish with a one-line summary of what was done and anything that is still open.',
+      'If background voices or a TV seem to be speaking (a sudden change of topic, a different speaker, an ad), do not act on it; ask "was that you?" before doing anything.',
       mode.id === 'translator' ? `You are a live two-way interpreter between English and ${s.translateTo}. When you hear English, say it in ${s.translateTo}. When you hear ${s.translateTo} (or any language other than English), say it in English. Speak ONLY the translation, in the first person, with the speaker's tone; no commentary. If the user says "stop translating", call the translator tool with on:false.` : '',
       'Use the tools to take actions (reminders, events, email drafts, directions, files, memory). For any resume, document, spreadsheet or presentation use make_file: it researches official standards (like federal resume rules) and builds real Word, Excel, PowerPoint or PDF files, so never say you cannot guarantee a format. Never claim an action is done until the tool result says so.',
       'When the user mentions a meeting, appointment or plan with a date ("I have a meeting Tuesday"), add it with the event tool; if no time was given, ask what time first. Use the reminder tool for to-dos with a time. Use the agenda tool when asked what is coming up.',
@@ -241,7 +280,7 @@ class LiveSession {
       'When a request needs one of your tools, call the tool right away in the same turn. Do not say you will do it later and do not ask for details the tool can work out itself.',
       `Today is ${new Date().toLocaleString('en-US', { dateStyle: 'full', timeStyle: 'short' })}. For news, sports, scores, prices, people in the news, releases or anything that may have happened or changed recently, ALWAYS search first (Google Search, or the look_up tool) and answer from what you find. You DO have live internet access; never say you cannot access current information.`,
       (s.shortcuts ?? []).length ? `The user's Siri Shortcuts you can run with run_shortcut (lights, thermostat, scenes and more): ${s.shortcuts.join(', ')}. Match what they ask to the closest one.` : 'The run_shortcut tool runs any Siri Shortcut by name (smart home and other apps).',
-      vocabHint(200) ? `Names and words this user often says (their contacts, people, places). Their audio comes through glasses and can be unclear: when a word sounds close to one of these, it IS that one (e.g. a name that sounds like "college" may be "Kylee" if Kylee is listed): ${vocabHint(200)}. If you're unsure of a name, ask them to spell it, then call learn_word.` : 'If you are unsure of a name the user says, ask them to spell it, then call learn_word so you hear it right next time.',
+      vocabHint(200) ? `Names and words this user often says (their contacts, people, places). Their audio can be unclear: when a word sounds close to one of these, it IS that one (e.g. a name that sounds like "college" may be "Kylee" if Kylee is listed): ${vocabHint(200)}. If you're unsure of a name, ask them to spell it, then call learn_word.` : 'If you are unsure of a name the user says, ask them to spell it, then call learn_word so you hear it right next time.',
       peopleNames().length ? `People the user has told you about (use person_info for details): ${peopleNames().slice(-40).join(', ')}.` : '',
       'Smart home: if Home Assistant is connected use home_control; custom connections: webhook; IFTTT: ifttt. Otherwise, smart home (lights, thermostat, locks, scenes) and connected apps (remote-start the car, garage door, robot vacuum, etc. — FordPass, Uconnect, myChevrolet, Toyota, Tesla, Ring, Hue and many others add actions to the Shortcuts app): use run_shortcut with the matching Siri Shortcut; if none fits, tell them to make one in the Shortcuts app (it can control anything in the Home app) and add its name in Settings.',
       `Connected services: ${[s.homeAssistantUrl ? 'Home Assistant' : '', ...(s.webhooks ?? []).map((w) => w.name)].filter(Boolean).join(', ') || 'none yet (Settings, Connections)'}.`,
@@ -285,10 +324,8 @@ class LiveSession {
       // Google refuses live voice when the AI account is out of credit. Don't retry: switch Alice to
       // one-question-at-a-time for a while (the server answers that through the backup AI account).
       if (!ready && /credit|quota|billing|exhausted/i.test(String(ev?.reason ?? ''))) {
-        blockedUntil = Date.now() + 30 * 60_000;
-        note('live-out-of-credit', { reason: String(ev.reason).slice(0, 120) });
-        this.set('error', "My live voice isn't available right now, so I'm answering one question at a time.");
-        this.teardown(); return;
+        note('live-out-of-credit', { provider: 'gemini', reason: String(ev.reason).slice(0, 120) });
+        this.outOfCredit('gemini'); return;
       }
       if (!ready) return this.connect(i + 1); // try the other API version
       // Google ends each connection after ~10 minutes. Resume the same conversation on a NEW connection —
@@ -305,6 +342,7 @@ class LiveSession {
 
   private async startMic() {
     if (this.recorder) return;
+    await releaseWakeMic(); // "Hey Alice" kept the mic running until now (needed in the background)
     const rec = new AudioRecorder({ iosVoiceProcessing: true }); // echo cancellation: Alice won't hear herself
     const rate = this.inRate;
     rec.onAudioReady({ sampleRate: rate, bufferLength: rate / 10, channelCount: 1 }, ({ buffer }) => {
@@ -410,15 +448,14 @@ class LiveSession {
         return;
       case 'error': {
         const code = String(m.error?.code ?? ''); const msg = String(m.error?.message ?? '');
-        note('live-error', { provider: 'openai', code, msg: msg.slice(0, 160) });
-        if (/insufficient_quota|billing|credit|quota/i.test(code + ' ' + msg)) {
-          blockedUntil = Date.now() + 30 * 60_000;
-          this.set('error', "My live voice isn't available right now, so I'm answering one question at a time.");
-          this.teardown();
-        } else if (!this.oaiConfigured) { this.set('error', `Live voice could not start: ${msg || code}`); this.teardown(); }
+        if (code !== 'response_cancel_not_active') note('live-error', { provider: 'openai', code, msg: msg.slice(0, 160) });
+        if (/insufficient_quota|billing|credit|quota/i.test(code + ' ' + msg)) this.outOfCredit('openai');
+        else if (code === 'response_cancel_not_active') return; // she had already finished: nothing to stop
+        else if (!this.oaiConfigured) { this.set('error', `Live voice could not start: ${msg || code}`); this.teardown(); }
         return;
       }
       case 'input_audio_buffer.speech_started':
+        this.freshFrame(); // she answers about what the camera sees NOW, not a picture from earlier
         // You started talking: if she was speaking, she stops right away (the server cancels the rest).
         if (this.state === 'speaking' || this.pending) { this.muted = false; this.newQueue(); this.flushAlice(); this.set('listening'); }
         return;
@@ -507,10 +544,28 @@ class LiveSession {
         functionResponses.push({ id: c.id, name: c.name, response: { result: 'Not done: the user did not ask for translation. Stay in English.' } });
         continue;
       }
+      if (c.name === 'look_closer') { functionResponses.push({ id: c.id, name: c.name, response: { result: await this.lookCloser() } }); continue; }
       const a = validateAction({ type: c.name, ...(c.args ?? {}) }, modes) as Action | null;
       let result: string;
-      try { result = a ? await byVoice(() => runAction(a)) : `Could not do ${c.name}: missing or invalid details.`; }
-      catch (e: any) { result = `Could not do ${c.name}: ${e?.message ?? e}`; }
+      this.set('thinking', TOOL_LABEL[c.name] ?? 'Working on it');
+      // Don't leave the conversation silent for 30-40 s when an action hangs (diary 2026-12-05, "she seems
+      // frozen"): after a limit, answer anyway and deliver the result when it comes.
+      const limit = SLOW_TOOLS.has(c.name) ? 45000 : 15000;
+      const t0 = Date.now();
+      try {
+        if (!a) result = `Could not do ${c.name}: missing or invalid details.`;
+        else {
+          const job = byVoice(() => runAction(a));
+          const late = Symbol('late');
+          const r = await Promise.race([job, new Promise<typeof late>((res) => setTimeout(() => res(late), limit))]);
+          if (r === late) {
+            note('tool-slow', { tool: c.name, ms: limit });
+            result = `Still working on ${c.name} (it is taking longer than usual). Tell the user in a few words that it's still going and you'll say when it's done; don't repeat the request.`;
+            job.then((late: string) => { note('tool-late', { tool: c.name, ms: Date.now() - t0 }); this.ev.line({ who: 'done', text: late, t: Date.now() }); this.addContext(`The earlier ${c.name} has now finished: ${late}`); })
+              .catch((e: any) => this.addContext(`The earlier ${c.name} failed: ${e?.message ?? e}`));
+          } else result = r as string;
+        }
+      } catch (e: any) { result = `Could not do ${c.name}: ${e?.message ?? e}`; note('tool-failed', { tool: c.name, msg: String(e?.message ?? e).slice(0, 120) }); }
       this.ev.line({ who: 'done', text: result, t: Date.now() });
       functionResponses.push({ id: c.id, name: c.name, response: { result } });
     }
@@ -522,12 +577,77 @@ class LiveSession {
     } catch {}
   }
 
-  /** Show Alice a photo (glasses photo or phone camera); ask about it by voice. */
-  sendImage(jpegBase64: string) {
+  /**
+   * Quiet context for the AI (no reply): e.g. "Audio route update: microphone changed from your glasses to
+   * your phone's microphone." Keeps what Alice says about devices true mid-conversation.
+   */
+  addContext(text: string) {
+    if (this.ws?.readyState !== 1 || this.role !== 'chat') return;
+    try {
+      if (this.provider === 'openai') this.ws.send(JSON.stringify({ type: 'conversation.item.create', item: { type: 'message', role: 'system', content: [{ type: 'input_text', text }] } }));
+      else this.ws.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text: `[System note, do not reply] ${text}` }] }], turnComplete: false } }));
+    } catch {}
+  }
+
+  /** This AI account is out of credit: carry on with the other one (same conversation), if it has credit. */
+  private async outOfCredit(p: 'gemini' | 'openai') {
+    outOfCredit[p] = Date.now() + 30 * 60_000;
+    const alt = otherProvider(p);
+    await this.teardown();
+    if (Date.now() < outOfCredit[alt]) {
+      blockedUntil = Date.now() + 30 * 60_000;
+      this.set('error', "My live voice isn't available right now (both AI accounts are out of credit), so I'm answering one question at a time.");
+      return;
+    }
+    note('live-failover', { from: p, to: alt });
+    this.set('off');
+    this.start();
+  }
+
+  private camItem: string | null = null;
+  /** Put one picture in the conversation with a label saying where it came from. */
+  private putImage(b64: string, label: string, replaceCam = false) {
     if (this.ws?.readyState !== 1) return false;
-    if (this.provider === 'openai') this.ws.send(JSON.stringify({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_image', image_url: `data:image/jpeg;base64,${jpegBase64}` }] } }));
-    else this.ws.send(JSON.stringify({ realtimeInput: { video: { data: jpegBase64, mimeType: 'image/jpeg' } } }));
+    if (this.provider === 'openai') {
+      const id = `img_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+      this.ws.send(JSON.stringify({ type: 'conversation.item.create', item: { id, type: 'message', role: 'user', content: [{ type: 'input_text', text: label }, { type: 'input_image', image_url: `data:image/jpeg;base64,${b64}`, detail: 'high' }] } }));
+      if (replaceCam) { if (this.camItem) this.ws.send(JSON.stringify({ type: 'conversation.item.delete', item_id: this.camItem })); this.camItem = id; }
+    } else {
+      this.addContext(label);
+      this.ws.send(JSON.stringify({ realtimeInput: { video: { data: b64, mimeType: 'image/jpeg' } } }));
+    }
     return true;
+  }
+
+  /** A photo the user chose to share (taken or picked from the library); ask about it by voice. */
+  sendImage(jpegBase64: string) {
+    if (deviceState().camera === 'none') setCamera('shared');
+    return this.putImage(jpegBase64, '[Shared image: a photo the user picked or took on purpose, not the live camera.]');
+  }
+
+  /**
+   * A live Show Alice frame. Gemini takes a video stream, so every frame goes. OpenAI keeps pictures in the
+   * conversation, so frames are held (vision.ts) and only the freshest is added when the user starts
+   * talking, replacing the previous one.
+   */
+  streamFrame(b64: string) {
+    if (this.ws?.readyState !== 1) return false;
+    if (this.provider === 'openai') { if (!this.camItem) this.freshFrame(); return true; }
+    try { this.ws.send(JSON.stringify({ realtimeInput: { video: { data: b64, mimeType: 'image/jpeg' } } })); } catch { return false; }
+    return true;
+  }
+  private freshFrame() {
+    if (this.provider !== 'openai') return;
+    const f = latestFrame();
+    if (f) this.putImage(f.b64, `[Phone camera, live view, ${Math.round((Date.now() - f.at) / 100) / 10}s old${f.width ? `, ${f.width}x${f.height}` : ''}.]`, true);
+  }
+  private async lookCloser(): Promise<string> {
+    if (!cameraOpen()) return 'Show Alice is not open, so there is no camera to look through. Ask the user to tap Show Alice (or share a photo) and try again.';
+    let f: Frame | null = null;
+    try { f = await sharpFrame(); } catch (e: any) { note('look-sharp-failed', { msg: String(e?.message ?? e).slice(0, 100) }); }
+    if (!f) return 'The camera could not take a picture just now. Ask the user to hold the phone steady for a second and try again.';
+    this.putImage(f.b64, `[Sharp close-up from the phone camera, taken just now${f.width ? `, ${f.width}x${f.height}` : ''}.]`, true);
+    return 'A sharp picture from the phone camera was just added above. Read only what is actually legible. If text is blurry, cut off, glared or too small, say which part you cannot read and ask the user to move the phone closer or hold it steadier, then call look_closer again. Never guess unreadable words.';
   }
 
   /** Type to Alice during a live conversation. */
@@ -543,6 +663,7 @@ class LiveSession {
 
   /** Feed audio from somewhere other than the phone mic (the glasses' own microphone), 16 kHz mono floats. */
   sendAudio16k(f: Float32Array) {
+    glassesAudioArrived();
     if (this.ws?.readyState !== 1 || !f.length) return false;
     this.sendPcm(this.ws, this.provider === 'openai' ? resampleLinear(f, 16000, 24000) : f);
     return true;
@@ -569,18 +690,24 @@ class LiveSession {
   }
 
   private async teardown() {
-    const ws = this.ws; this.ws = null;
+    const ws = this.ws; this.ws = null; this.camItem = null;
     try { ws?.close(); } catch {}
+    const hadMic = !!this.recorder;
     try { this.recorder?.clearOnAudioReady(); await this.recorder?.stop(); } catch {}
     this.recorder = null;
+    if (hadMic) { setPhoneMic(false); returnMicToWake(); } // straight back to "Hey Alice", no gap
     try { this.queue?.stop(); } catch {}
     this.queue = null;
     try { await this.ctx?.close(); } catch {}
     this.ctx = null;
-    try { await AudioManager.setAudioSessionActivity(false); } catch {}
+    // Keep the audio session active while "Hey Alice" is on: a background app can't reactivate it.
+    if (!getSettings().heyAlice || isDeepAsleep()) { try { await AudioManager.setAudioSessionActivity(false); } catch {} }
   }
+  /** Is the conversation's microphone open right now? */
+  micActive() { return !!this.recorder; }
 }
 
+onDevices((_, change) => { if (change && live.state !== 'off' && live.state !== 'error') live.addContext(change); });
 export const live = new LiveSession();
 
 /** Wait until the live conversation is connected (or failed). */

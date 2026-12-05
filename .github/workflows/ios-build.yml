@@ -6,7 +6,7 @@ name: iOS build (unsigned IPA)
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, "upgrade/**"]
 
 permissions:
   contents: write
@@ -31,7 +31,7 @@ jobs:
       - run: npx tsx test/wakeWordCore.test.ts
       - run: npx tsx test/stress.test.ts
       - run: npx tsx test/core.test.ts
-        env: { G2_FIXTURES: test/fixtures }
+        env: { G2_FIXTURES: test/fixtures, TZ: America/New_York }
 
   live:
     # Alice's real voice brain, end to end: 34 everyday requests must use the right ability (>= 90%).
@@ -74,13 +74,47 @@ jobs:
           xcodebuild -workspace "$WS" -scheme "$SCHEME" \
             -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            | tail -n 80
+            > xcodebuild.log 2>&1 || { grep -E ": error:|error: " xcodebuild.log | head -n 40; tail -n 60 xcodebuild.log; exit 65; }
+          tail -n 20 xcodebuild.log
+      # Two packages:
+      #  - Alice.ipa (the one to sideload): no extensions and no embedded entitlements. Free Apple IDs can't
+      #    use push or the widget extension's capabilities, and builds that carried them crashed on launch with
+      #    Sideloadly (0.25 widget, 0.27 entitlements, 2026-12-05). This is the shape that last worked (0.24).
+      #  - Alice-full.ipa: widgets, Live Activity, Health and push entitlements embedded (ad-hoc), for signing
+      #    with a paid developer account.
       - name: Package .ipa
         run: |
-          mkdir -p Payload
-          cp -R build/Build/Products/Release-iphoneos/*.app Payload/
+          APP=$(ls -d build/Build/Products/Release-iphoneos/*.app | head -n1)
+          rm -rf Payload Full && mkdir -p Payload Full/Payload
+          cp -R "$APP" Payload/ && cp -R "$APP" Full/Payload/
+          rm -rf Payload/*.app/PlugIns
           zip -qry SENTINEL-AI-unsigned.ipa Payload
-          ls -lh SENTINEL-AI-unsigned.ipa
+          FA=$(ls -d Full/Payload/*.app)
+          for F in "$FA"/Frameworks/* "$FA"/PlugIns/*.appex/Frameworks/*; do [ -e "$F" ] && codesign --force --sign - --timestamp=none "$F" || true; done
+          for X in "$FA"/PlugIns/*.appex; do [ -d "$X" ] || continue; E=$(ls targets/*/generated.entitlements 2>/dev/null | head -n1); if [ -n "$E" ]; then codesign --force --sign - --entitlements "$E" --timestamp=none "$X"; else codesign --force --sign - --timestamp=none "$X"; fi; done
+          E=$(ls ios/*/*.entitlements | grep -v Pods | head -n1); codesign --force --sign - --entitlements "$E" --timestamp=none "$FA"
+          (cd Full && zip -qry ../Alice-full-unsigned.ipa Payload)
+          unzip -l SENTINEL-AI-unsigned.ipa | grep -c "PlugIns/" || echo "sideload ipa: no extensions"
+          ls -lh SENTINEL-AI-unsigned.ipa Alice-full-unsigned.ipa
+      # Over-the-air update: the same JavaScript, signed, for every installed Alice with this native build
+      # (runtime version read from the app just built). Alice checks Alice's server, which serves it from
+      # the "ota-ios" release. Needs the ALICE_UPDATE_PRIVATE_KEY secret (see scripts/publish-ota.mjs).
+      - name: Publish over-the-air update
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OTA_PRIVATE_KEY: ${{ secrets.ALICE_UPDATE_PRIVATE_KEY }}
+        run: |
+          APP=$(ls -d Payload/*.app | head -n1)
+          RT=$(/usr/libexec/PlistBuddy -c "Print :EXUpdatesRuntimeVersion" "$APP/Expo.plist" 2>/dev/null || true)
+          if [ "$RT" = "file:fingerprint" ]; then FP=$(find "$APP" -path "*EXUpdates.bundle/fingerprint" | head -n1); RT=$(cat "$FP" 2>/dev/null | tr -d '\n'); fi
+          echo "runtime version: $RT"
+          if [ -z "$RT" ]; then echo "::warning::No runtime version in the app (expo-updates missing?); no OTA published"; exit 0; fi
+          npx expo export --platform ios --output-dir ota-dist > /dev/null
+          OTA_RUNTIME="$RT" node scripts/publish-ota.mjs ios ota-dist ota-out
+          [ -f "ota-out/manifest-$RT.json" ] || exit 0
+          gh release view ota-ios >/dev/null 2>&1 || gh release create ota-ios --title "Alice over-the-air updates (iPhone)" --notes "Signed update files read by Alice's server. Not an app download." --prerelease --latest=false
+          gh release upload ota-ios ota-out/* --clobber
       - uses: actions/upload-artifact@v4
         with:
           name: Alice-unsigned-ipa
@@ -88,6 +122,17 @@ jobs:
           retention-days: 30
       # Also publish it as the "latest" release so it can be downloaded straight from GitHub on any device:
       # https://github.com/robertrichards45/sentinel-ai/releases/latest/download/Alice.ipa
+      # Feature branches publish a "preview" pre-release (never marked latest), so a branch build can be
+      # tried without replacing the everyday Alice: .../releases/download/preview/Alice-<ver>.ipa
+      - name: Publish branch preview
+        if: startsWith(github.ref, 'refs/heads/upgrade/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER=$(node -p "require('./app.json').expo.version")
+          cp SENTINEL-AI-unsigned.ipa "Alice-$VER-preview.ipa"; cp Alice-full-unsigned.ipa "Alice-$VER-preview-full.ipa"
+          gh release delete preview --yes --cleanup-tag 2>/dev/null || true
+          gh release create preview "Alice-$VER-preview.ipa" "Alice-$VER-preview-full.ipa" --title "Alice $VER preview (${GITHUB_REF_NAME})" --notes "Preview from branch ${GITHUB_REF_NAME}, ${GITHUB_SHA::7}. Not the everyday build." --prerelease --latest=false
       - name: Publish as latest release
         if: github.ref == 'refs/heads/main'
         env:
@@ -98,6 +143,62 @@ jobs:
           cp SENTINEL-AI-unsigned.ipa "Alice-$VER.ipa"
           gh release delete latest --yes --cleanup-tag 2>/dev/null || true
           gh release create latest Alice.ipa "Alice-$VER.ipa" --title "Alice $VER" --notes "Install with Sideloadly. Version $VER, built from ${GITHUB_SHA::7}." --latest
+
+  smoke:
+    # Launch test: builds Alice for the iPhone simulator, opens it, and fails if it closes by itself.
+    # Prints the crash report / JavaScript error so a launch crash can be fixed without a phone.
+    needs: [test]
+    runs-on: xcode-27
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - name: Use Xcode 27.1 or newer (needed to fill the iPhone Duo screens; older SDKs are letterboxed)
+        run: |
+          ls -d /Applications/Xcode*.app || true
+          X=$(ls -d /Applications/Xcode_27*.app /Applications/Xcode_28*.app 2>/dev/null | grep -v -i beta | sort -V | tail -n1)
+          [ -z "$X" ] && X=$(ls -d /Applications/Xcode_27*.app /Applications/Xcode_28*.app 2>/dev/null | sort -V | tail -n1)
+          if [ -z "$X" ] && xcodebuild -version | grep -q "Xcode 2[7-9]"; then X=$(xcode-select -p | sed 's#/Contents/Developer##'); fi
+          if [ -z "$X" ]; then echo "::error::No Xcode 27 on this runner"; exit 1; fi
+          sudo xcode-select -s "$X/Contents/Developer"
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i iphoneos
+          xcodebuild -showsdks | grep -Eq "iphoneos27\.[1-9]|iphoneos2[8-9]" || { echo "::error::Need the iOS 27.1 SDK or newer for iPhone Duo"; exit 1; }
+      - name: Generate native iOS project
+        run: npx expo prebuild --platform ios --clean
+        env: { CI: 1 }
+      - name: Build for the simulator (Release, JavaScript bundled in)
+        run: |
+          set -o pipefail
+          WS=$(ls -d ios/*.xcworkspace | head -n1); SCHEME=$(basename "$WS" .xcworkspace)
+          xcodebuild -workspace "$WS" -scheme "$SCHEME" -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath simbuild CODE_SIGNING_ALLOWED=NO | tail -n 30
+      - name: Launch in the simulator and watch for a crash
+        timeout-minutes: 15
+        run: |
+          set -x
+          APP=$(ls -d simbuild/Build/Products/Release-iphonesimulator/*.app | head -n1)
+          BID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")
+          DEV=$(xcrun simctl list devices available -j | node -e 'const d=JSON.parse(require("fs").readFileSync(0)).devices;const k=Object.keys(d).filter(x=>/iOS-2[7-9]/.test(x)).sort().pop();const p=(d[k]||[]).find(x=>/iPhone/.test(x.name));console.log(p?p.udid:"")')
+          echo "device $DEV  app $BID"
+          xcrun simctl boot "$DEV" || true
+          perl -e 'alarm 300; exec @ARGV' xcrun simctl bootstatus "$DEV" -b || echo "bootstatus timed out, trying anyway"
+          xcrun simctl install "$DEV" "$APP"
+          xcrun simctl privacy "$DEV" grant all "$BID" || true
+          nohup xcrun simctl spawn "$DEV" log stream --level debug --predicate "process == \"$(basename "$APP" .app)\"" > applog.txt 2>&1 < /dev/null &
+          LOGPID=$!
+          perl -e 'alarm 120; exec @ARGV' xcrun simctl launch "$DEV" "$BID" || echo "::warning::launch command did not return"
+          sleep 45
+          kill $LOGPID 2>/dev/null || true
+          echo "---- app log (errors / exceptions) ----"
+          grep -iE "exception|fatal|error|crash|unhandled|RCTFatal|Invariant" applog.txt | grep -v "nw_\|CoreAnalytics" | head -n 120 || true
+          echo "---- crash reports ----"
+          ls -t ~/Library/Logs/DiagnosticReports/ 2>/dev/null | head
+          for f in $(ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -n 2); do echo "== $f"; head -c 12000 "$f"; echo; done
+          tail -n 60 applog.txt || true
+          if xcrun simctl spawn "$DEV" launchctl list | grep -q "UIKitApplication:$BID"; then echo "Alice is still running after 45 s: launch OK"; else echo "::error::Alice closed by itself after launch"; exit 1; fi
 
   android:
     # The Android version (Galaxy Z Fold and other Android phones). Output: an installable .apk.
@@ -136,7 +237,7 @@ jobs:
     # Adds the .apk to the same "latest" release as the iPhone build:
     # https://github.com/robertrichards45/sentinel-ai/releases/latest/download/Alice.apk
     needs: [ios, android]
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/upgrade/')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -146,6 +247,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           VER=$(node -p "require('./app.json').expo.version")
-          cp app-release.apk Alice.apk
-          cp app-release.apk "Alice-$VER.apk"
-          gh release upload latest Alice.apk "Alice-$VER.apk" --clobber
+          if [ "$GITHUB_REF_NAME" = main ]; then
+            cp app-release.apk Alice.apk; cp app-release.apk "Alice-$VER.apk"
+            gh release upload latest Alice.apk "Alice-$VER.apk" --clobber
+          else
+            cp app-release.apk "Alice-$VER-preview.apk"
+            gh release upload preview "Alice-$VER-preview.apk" --clobber
+          fi

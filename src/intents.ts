@@ -8,10 +8,12 @@ export type Action =
   | { type: 'forget'; match: string }
   | { type: 'note'; text: string }
   | { type: 'reminder'; title: string; due?: string }
-  | { type: 'event'; title: string; start: string; durationMin: number; place?: string }
+  | { type: 'event'; title: string; start?: string; end?: string; durationMin?: number; allDay?: boolean; startDate?: string; endDate?: string; place?: string; notes?: string }
+  | { type: 'find_events'; query?: string; from?: string; to?: string; when?: 'next' | 'last' | 'any' }
+  | { type: 'edit_event'; query?: string; match?: number; from?: string; to?: string; when?: 'next' | 'last' | 'any'; newTitle?: string; newDate?: string; newTime?: string; newStart?: string; newEnd?: string; newLocation?: string; scope?: 'one' | 'series' }
   | { type: 'place_reminder'; title: string; place: string; when: 'arrive' | 'leave' }
   | { type: 'what_you_know' }
-  | { type: 'take_notes'; action: 'start' | 'stop'; title?: string }
+  | { type: 'take_notes'; action: 'start' | 'stop' | 'pause' | 'resume'; title?: string; mode?: 'meeting' | 'quick' }
   | { type: 'directions'; to: string; mode: 'driving' | 'walking'; choice?: number }
   | { type: 'stop_directions' }
   | { type: 'run_shortcut'; name: string }
@@ -71,12 +73,24 @@ export type Action =
   | { type: 'find_spot'; label?: string }
   | { type: 'glasses_status' }
   | { type: 'agenda'; days?: number }
+  | { type: 'device_status' }
+  | { type: 'look_closer' }
+  | { type: 'show_photo' }
+  | { type: 'open_settings' }
+  | { type: 'set_voice'; voice?: string; style?: string; speed?: number }
+  | { type: 'open_made_file' }
+  | { type: 'find_files'; query: string }
+  | { type: 'open_file'; n?: number }
   | { type: 'set_mode'; mode: string }
   | { type: 'document'; title: string; format: 'pdf' | 'text'; content: string };
 
 export type AssistantTurn = { reply: string; actions: Action[]; heard?: string };
 
 const str = (v: unknown, max = 500) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
+/** YYYY-MM-DD (a calendar day, no time zone). */
+const ymd = (v: unknown) => { const m = String(v ?? '').match(/^(\d{4}-\d{2}-\d{2})/); return m && !Number.isNaN(Date.parse(m[1])) ? m[1] : undefined; };
+/** A date-time kept as given: local wall time ("2026-12-11T14:00") or with an offset. */
+const when = (v: unknown) => { const s = str(v, 40); return s && /^\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}/.test(s) && !Number.isNaN(Date.parse(s.replace(' ', 'T'))) ? s.replace(' ', 'T') : undefined; };
 const iso = (v: unknown) => {
   const s = str(v, 40);
   return s && !Number.isNaN(Date.parse(s)) ? new Date(s).toISOString() : undefined;
@@ -88,7 +102,11 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
     case 'remember': { const fact = str(a.fact, 300); return fact ? { type: 'remember', fact } : null; }
     case 'place_reminder': { const title = str(a.title, 200), place = str(a.place, 200); return title && place ? { type: 'place_reminder', title, place, when: a.when === 'leave' ? 'leave' : 'arrive' } : null; }
     case 'what_you_know': return { type: 'what_you_know' };
-    case 'take_notes': { const title = str(a.title, 80); return { type: 'take_notes', action: a.action === 'stop' ? 'stop' : 'start', ...(title ? { title } : {}) }; }
+    case 'take_notes': {
+      const title = str(a.title, 80);
+      const action = ['stop', 'pause', 'resume'].includes(String(a.action)) ? a.action : 'start';
+      return { type: 'take_notes', action, ...(title ? { title } : {}), ...(a.mode === 'quick' ? { mode: 'quick' } : action === 'start' ? { mode: 'meeting' } : {}) };
+    }
     case 'directions': { const to = str(a.to, 200); const ch = Number(a.choice); return to ? { type: 'directions', to, mode: /walk|foot/i.test(String(a.mode ?? '')) ? 'walking' : 'driving', ...(Number.isInteger(ch) && ch >= 1 && ch <= 3 ? { choice: ch } : {}) } : null; }
     case 'stop_directions': return { type: 'stop_directions' };
     case 'run_shortcut': { const name = str(a.name, 100); return name ? { type: 'run_shortcut', name } : null; }
@@ -148,11 +166,39 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
       return due ? { type: 'reminder', title, due } : { type: 'reminder', title };
     }
     case 'event': {
-      const title = str(a.title, 200), start = iso(a.start);
+      // Timed: start (+ end or durationMin, any length). All-day: allDay + startDate..endDate (both days included).
+      const title = str(a.title, 200);
+      if (!title) return null;
+      const startDate = ymd(a.startDate), endDate = ymd(a.endDate);
+      const allDay = a.allDay === true || a.allDay === 'true' || (!!startDate && !a.start);
+      const start = when(a.start), end = when(a.end);
+      if (!allDay && !start) return null;
+      if (allDay && !startDate && !start) return null;
       const d = Number(a.durationMin);
-      if (!title || !start) return null;
-      const place = str(a.place, 200);
-      return { type: 'event', title, start, durationMin: Number.isFinite(d) && d > 0 && d <= 1440 ? Math.round(d) : 60, ...(place ? { place } : {}) };
+      const place = str(a.place, 200), notes = str(a.notes, 1000);
+      return {
+        type: 'event', title,
+        ...(allDay ? { allDay: true, startDate: startDate ?? start!.slice(0, 10), ...(endDate ? { endDate } : end ? { endDate: end.slice(0, 10) } : {}) }
+          : { start: start!, ...(end ? { end } : {}), ...(Number.isFinite(d) && d > 0 ? { durationMin: Math.round(d) } : {}) }),
+        ...(place ? { place } : {}), ...(notes ? { notes } : {}),
+      };
+    }
+    case 'find_events': {
+      const query = str(a.query, 120), from = ymd(a.from), to = ymd(a.to);
+      const w = ['next', 'last', 'any'].includes(String(a.when)) ? a.when : undefined;
+      return { type: 'find_events', ...(query ? { query } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}), ...(w ? { when: w } : {}) };
+    }
+    case 'edit_event': {
+      const r: any = { type: 'edit_event' };
+      for (const k of ['query', 'newTitle', 'newLocation']) { const v = typeof a[k] === 'string' ? a[k].trim().slice(0, 200) : undefined; if (v !== undefined && (v || k === 'newLocation')) r[k] = v; }
+      for (const k of ['from', 'to', 'newDate']) { const v = ymd(a[k]); if (v) r[k] = v; }
+      for (const k of ['newStart', 'newEnd']) { const v = when(a[k]); if (v) r[k] = v; }
+      const t = String(a.newTime ?? '').match(/^(\d{1,2}):(\d{2})/); if (t) r.newTime = `${t[1].padStart(2, '0')}:${t[2]}`;
+      const m = Number(a.match); if (Number.isFinite(m) && m >= 1 && m <= 25) r.match = Math.round(m);
+      if (['next', 'last', 'any'].includes(String(a.when))) r.when = a.when;
+      if (a.scope === 'one' || a.scope === 'series') r.scope = a.scope;
+      if (!r.query && !r.match) return null;
+      return r;
     }
     case 'email': {
       const subject = str(a.subject, 200), body = str(a.body, 5000), to = str(a.to, 200);
@@ -171,6 +217,19 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
       return { type: 'weather', ...(place ? { place } : {}), ...(Number.isFinite(d) && d >= 1 && d <= 7 ? { days: Math.round(d) } : {}) };
     }
     case 'glasses_status': return { type: 'glasses_status' };
+    case 'device_status': return { type: 'device_status' };
+    case 'look_closer': return { type: 'look_closer' };
+    case 'show_photo': return { type: 'show_photo' };
+    case 'open_settings': return { type: 'open_settings' };
+    case 'set_voice': {
+      const voice = typeof a.voice === 'string' ? a.voice.trim().toLowerCase().slice(0, 30) : undefined;
+      const style = typeof a.style === 'string' ? a.style.trim().toLowerCase().slice(0, 40) : undefined;
+      const speed = Number.isFinite(+a.speed) ? Math.min(1.6, Math.max(0.5, +a.speed)) : undefined;
+      return voice || style || speed ? { type: 'set_voice', voice, style, speed } : null;
+    }
+    case 'open_made_file': return { type: 'open_made_file' };
+    case 'find_files': return typeof a.query === 'string' && a.query.trim() ? { type: 'find_files', query: a.query.trim().slice(0, 200) } : null;
+    case 'open_file': return { type: 'open_file', n: Number.isFinite(+a.n) && +a.n >= 1 ? Math.floor(+a.n) : undefined };
     case 'agenda': { const d = Number(a.days); return Number.isFinite(d) && d >= 1 && d <= 31 ? { type: 'agenda', days: Math.round(d) } : { type: 'agenda' }; }
     case 'stop_listening': return { type: 'stop_listening' };
     case 'briefing': return { type: 'briefing' };
@@ -220,7 +279,7 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"forget","match":"exact text of the fact to forget, copied from what you know"}
 {"type":"place_reminder","title":"Take out the trash","place":"home","when":"arrive"}   "remind me when I get home / leave work / get to Walmart"
 {"type":"what_you_know"}   "what do you know about me?"
-{"type":"take_notes","action":"start","title":"Budget meeting"}   "take notes", "record this meeting"; action "stop" for "stop taking notes"
+{"type":"take_notes","action":"start","mode":"meeting","title":"Budget meeting"}   "take notes", "start taking notes", "record this meeting"; mode "quick" for "take a quick note"; action "stop" / "pause" / "resume"
 {"type":"directions","to":"Starbucks","mode":"walking"}   turn-by-turn spoken directions; mode driving (default) or walking. If the result lists options and asks "Which one?", ask the user, then send the same "to" with "choice": 1, 2 or 3
 {"type":"stop_directions"}   "stop directions", "cancel navigation"
 {"type":"run_shortcut","name":"Lights Off"}   runs one of the user's Siri Shortcuts (smart home, other apps)
@@ -238,7 +297,10 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"photo_file","target":"calendar"}   "take a picture of this and add it to my calendar / notes / reminders"; target auto if not said; fromLibrary true for "use a photo I already took"
 {"type":"note","text":"..."}
 {"type":"reminder","title":"...","due":"2026-11-26T09:00:00-05:00"}
-{"type":"event","place":"optional address or place name; adds a time-to-leave alert","title":"...","start":"...","durationMin":60}
+{"type":"event","title":"...","start":"2026-12-11T14:00","end":"2026-12-13T12:00","place":"optional; adds a time-to-leave alert"}   timed event of any length: start + end (or durationMin). Times are local wall time, no offset
+{"type":"event","title":"Trip","allDay":true,"startDate":"2026-12-11","endDate":"2026-12-13"}   all-day, first through last day (both included)
+{"type":"find_events","query":"dentist","from":"2027-01-01","to":"2027-01-31","when":"next|last|any"}   search the calendar by partial title and/or dates, past or future ("when was my last eye exam" = when:"last")
+{"type":"edit_event","query":"dentist","when":"next","newDate":"2026-12-10","newTime":"15:00"}   move/rename/relocate an existing event in place (keeps its length); newTitle / newLocation / newEnd; match: the number from the last list; scope: "one" or "series" for repeating events
 {"type":"email","to":"optional","subject":"...","body":"..."}   (opens a draft; the user sends it)
 {"type":"navigate","destination":"...","mode":"walking|driving|transit"}
 {"type":"where_am_i"}
@@ -256,6 +318,13 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"stop_listening"}   when the user says stop listening, go to sleep, that's all, leave me alone, be quiet, or ends the conversation
 {"type":"report_problem","text":"what went wrong, in the user's words"}   when the user reports a problem or bug with you, the app or the glasses ("note that...", "log a problem", "that didn't work")
 {"type":"glasses_status"}
+{"type":"find_files","query":"receipt for the tires I bought last summer"}   search files in the folders the user approved, by name AND contents (PDF, Word, scans); use the user's own words
+{"type":"open_file","n":1}   open file n from the last file search (default 1)
+{"type":"open_made_file"}   open the file Alice just made, only after the user says yes
+{"type":"set_voice","voice":"cedar","style":"british","speed":1.1}   change Alice's own voice, accent/style or speaking speed (any of the three)
+{"type":"open_settings"}   open Alice's page in the iPhone Settings app to turn on a permission (location, microphone…)
+{"type":"show_photo"}   let the user pick a picture from their photo library to show Alice ("look at this photo", "I want to show you my workout plan picture")
+{"type":"device_status"}   which mic, speaker and camera Alice is really using ("are you using my glasses?")
 {"type":"agenda","days":7}   what's coming up / what do I have today, this week, on Tuesday (calendar + reminders)
 {"type":"set_mode","mode":"<mode id>"}
 {"type":"recall","query":"truck","last":3,"who":"user"}   search past conversations ("what did I tell you about…", "the last 3 things I sent you", "what did we talk about yesterday"); query optional when using last

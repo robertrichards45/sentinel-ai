@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, F, Glass, Ionicons } from './ui';
-import { takingNotes, currentMeeting, stopNotes, onMeetings } from './meetingNotes';
+import { takingNotes, onMeetings } from './meetingNotes';
+import { RecorderBar } from './screens/RecorderBar';
 import { directionsTo, stopDirections, onDirections } from './navigation';
 import { speak } from './voice';
 import { isDeepAsleep, wakeUp, whenSleeping, whenWoken } from './quiet';
@@ -22,7 +23,6 @@ export function ActivityBanner() {
   const to = directionsTo();
   const sleeping = isDeepAsleep();
   if (!notes && !to && !sleeping) return null;
-  const mins = notes ? Math.max(0, Math.floor((Date.now() - (currentMeeting()?.started ?? Date.now())) / 60000)) : 0;
   const row = (icon: any, label: string, stopLabel: string, onStop: () => void) => (
     <Glass radius={20} intensity={50} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, paddingHorizontal: 14, backgroundColor: 'rgba(10,12,30,0.7)' }}>
       <Ionicons name={icon} size={20} color={C.mint} />
@@ -34,7 +34,7 @@ export function ActivityBanner() {
   );
   return (
     <View pointerEvents="box-none" style={{ position: 'absolute', left: 14, right: 14, bottom: Math.max(inset.bottom, 12) + 78, gap: 8 }}>
-      {notes ? row('document-text', `Taking notes · ${mins} min`, 'Stop notes', () => { stopNotes().then((t) => speak(t)).catch(() => {}); }) : null}
+      {notes ? <RecorderBar /> : null}
       {sleeping ? row('moon', 'Alice is asleep — not listening', 'Wake', () => { wakeUp(); tick((n) => n + 1); }) : null}
       {to ? row('navigate', `Directions to ${to}`, 'Stop', () => { stopDirections(); }) : null}
     </View>

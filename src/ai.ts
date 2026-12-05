@@ -119,8 +119,8 @@ export async function speechAudio(text: string, voice: string, style?: string): 
 }
 
 /** Short-lived token + endpoints for a real-time conversation (src/live.ts). */
-export async function liveSession(): Promise<{ token: string; model: string; endpoints: string[]; provider: 'gemini' | 'openai'; transcribeModel?: string }> {
-  const j = await call('/v1/live', {}, 20000);
+export async function liveSession(provider?: 'gemini' | 'openai'): Promise<{ token: string; model: string; endpoints: string[]; provider: 'gemini' | 'openai'; transcribeModel?: string }> {
+  const j = await call('/v1/live', provider ? { provider } : {}, 20000);
   if (!Array.isArray(j.endpoints) || !j.endpoints.length) throw new AIError("Couldn't start a live conversation.");
   return { token: j.token, model: j.model, endpoints: j.endpoints, provider: j.provider === 'openai' ? 'openai' : 'gemini', transcribeModel: j.transcribeModel };
 }

@@ -14,9 +14,9 @@ export const wakeUp = () => { const was = deep; asleep = false; deep = false; if
 export const whenSleeping = (fn: Fn) => { onSleep.add(fn); return () => { onSleep.delete(fn); }; };
 export const whenWoken = (fn: Fn) => { onWakeUp.add(fn); return () => { onWakeUp.delete(fn); }; };
 /**
- * deep = true for "stop listening" / "go to sleep" / "be quiet": the microphone goes fully off, including
- * "Hey Alice", until you tap the orb or press the glasses button. "That's all" / "bye Alice" just ends the
- * conversation and leaves "Hey Alice" on.
+ * deep = true for "turn the microphone off" / "turn off Hey Alice" / "stop listening completely": the
+ * microphone goes fully off, including "Hey Alice", until you tap the orb or press the glasses button.
+ * "Stop listening", "go to sleep", "that's all", "bye Alice" end the conversation and leave "Hey Alice" on.
  */
 export function goToSleep(isDeep = false) {
   asleep = true;

@@ -21,7 +21,13 @@ import { loadModes } from './src/modeStore';
 import { glasses } from './src/ble';
 import { useGlasses } from './src/hooks';
 import { onGlassesButton } from './src/glassesState';
-import { requestListen, isTalkLink, onWake, parseAliceLink } from './src/triggers';
+import { requestListen, requestAsk, isTalkLink, onWake, parseAliceLink } from './src/triggers';
+import { onEntry, entryFromUrl, Entry } from './src/entry';
+import { startDeviceWatch } from './src/deviceRoute';
+import { startAndroidListening } from './src/androidListening';
+import { startUpdateChecks } from './src/appUpdates';
+import { ScanHost, requestScan } from './src/screens/ScanReview';
+import { notesRunning, startNotes, stopNotes } from './src/meetingNotes';
 import { readThis } from './src/readAloud';
 import * as Calendar from 'expo-calendar';
 import { speakRecap, recapReady } from './src/recap';
@@ -151,6 +157,9 @@ function Shell() {
       setNeedsSetup(!getSettings().glassesModel);
       if (getSettings().glassesModel && !getSettings().toured) setTour(true); // existing users see the tour once
       setReady(true);
+      startDeviceWatch(); // which mic / speaker / camera are really in use (phone-only too)
+      startAndroidListening(); // Android: microphone foreground service for background "Hey Alice"
+      startUpdateChecks(); // over-the-air updates (signed)
       if (getSettings().glassesModel) {
         startGlasses(); // connects G2's data link; other glasses are plain iPhone Bluetooth audio
         if (!glassesInfoActive().caps.dataLink) maybeHeadsUp(2000);
@@ -161,7 +170,20 @@ function Shell() {
     const offWake = onWake(talk);
     const offSetup = onSettings((st) => { if (!st.glassesModel) setNeedsSetup(true); });
     wakeWordReady();
+    // Take Notes confirms with a tap you feel and the on-screen bar; spoken only if you turned that on.
+    const confirmNotes = (m: string) => { tick('success'); if (getSettings().notesSpeak) speak(m).catch(() => {}); };
+    // One-tap entries (Action button, widgets, Control Center, Lock Screen).
+    const entry = (e: Entry) => {
+      if (e === 'talk') return talk();
+      if (e === 'note') { setTab('memory'); if (!notesRunning()) startNotes(undefined, 'quick').then(confirmNotes); return; }
+      if (e === 'scan') { requestScan(); return; }
+      if (e === 'meeting') { setTab('memory'); (notesRunning() ? stopNotes() : startNotes(undefined, 'meeting')).then(confirmNotes); return; }
+      if (e === 'meeting-stop') { if (notesRunning()) stopNotes().then(confirmNotes); }
+    };
+    const offEntry = onEntry(entry);
     const link = (u?: string | null) => {
+      const e = entryFromUrl(u);
+      if (e) return entry(e);
       if (isTalkLink(u)) return talk();
       const l = parseAliceLink(u);
       if (l?.kind === 'recap') speakRecap();
@@ -179,7 +201,7 @@ function Shell() {
       } catch {}
     })();
     const offBtn = onGlassesButton(talk);
-    return () => { sub.remove(); offBtn(); offWake(); offSetup(); };
+    return () => { sub.remove(); offBtn(); offWake(); offSetup(); offEntry(); };
   }, []);
 
   const screens: Record<Tab, React.ReactNode> = {
@@ -207,6 +229,7 @@ function Shell() {
           : ready && fontsLoaded ? <FadeIn k={tab}>{screens[tab]}</FadeIn> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><Orb size={140} /></View>}
       </View>
       {ready && fontsLoaded && !needsSetup && !tour ? <ActivityBanner /> : null}
+      {ready && fontsLoaded ? <ScanHost /> : null}
       {ready && fontsLoaded && !needsSetup && !tour && !lay.wide && !(lay.cover && !coverFull)
         ? <TabBar tab={tab} setTab={(t) => { if (lay.cover && t === 'assist') setCoverFull(false); else setTab(t); }} /> : null}
     </View>

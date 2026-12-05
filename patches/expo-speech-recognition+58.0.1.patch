@@ -1,0 +1,24 @@
+diff --git a/node_modules/expo-speech-recognition/ios/ExpoSpeechRecognizer.swift b/node_modules/expo-speech-recognition/ios/ExpoSpeechRecognizer.swift
+index b278425..4d81da8 100644
+--- a/node_modules/expo-speech-recognition/ios/ExpoSpeechRecognizer.swift
++++ b/node_modules/expo-speech-recognition/ios/ExpoSpeechRecognizer.swift
+@@ -348,7 +348,18 @@ actor ExpoSpeechRecognizer: ObservableObject {
+     }
+ 
+     let inputNode = audioEngine.inputNode
+-    let audioFormat = Self.getAudioFormat(forEngine: audioEngine)
++    // Alice patch (crash report 2026-12-04): -[AVAudioEngine connect:to:format:] raised an Objective-C
++    // exception (which kills the app) when the node's cached format no longer matched the microphone
++    // hardware after a Bluetooth / sample-rate change. Use the hardware's current format, and if the two
++    // still disagree, report "busy" (Alice retries) instead of crashing.
++    let hwFormat = inputNode.inputFormat(forBus: 0)
++    let nodeFormat = Self.getAudioFormat(forEngine: audioEngine)
++    if hwFormat.sampleRate > 0, nodeFormat.sampleRate > 0, hwFormat.sampleRate != nodeFormat.sampleRate || hwFormat.channelCount != nodeFormat.channelCount {
++      print("expo-speech-recognition: microphone format changing (\(hwFormat.sampleRate) vs \(nodeFormat.sampleRate)), try again")
++      self.audioEngine = nil
++      throw RecognizerError.audioInputBusy
++    }
++    let audioFormat = nodeFormat
+ 
+     guard !Self.audioInputIsBusy(audioFormat) else {
+       print("expo-speech-recognition: ERROR - input is busy \(audioFormat)")

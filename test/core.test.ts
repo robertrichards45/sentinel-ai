@@ -6,12 +6,21 @@ import { recall, dateRange } from '../src/recallCore';
 import { appUrl, androidPackage } from '../src/appsCore';
 import { isWide, splitWidths, isCoverShape, isFoldModel } from '../src/layoutCore';
 import { openaiTools, openaiVoice } from '../src/liveCore';
+import { entryFromUrl } from '../src/entryCore';
+import { resolveSpan, allDaySpan, describeSpan, parseWhen, titleScore, rankMatches, editedTimes } from '../src/calendarCore';
+import { parseScan, timesFor, sameEvent, toICS, canSave, needsReview, isPink } from '../src/scanCalendarCore';
+import { parseNotes, buildLines, transcriptForAI, toMarkdown, searchNotes, modeFromWords, locate, fmtTime, recordedSec } from '../src/notesCore';
 import { planOrder, storeLink } from '../src/shopCore';
 import { parseForesight } from '../src/foresightCore';
 import { parseMusicRequest } from '../src/musicCore';
 import { gmailText, buildRaw, describeList } from '../src/gmailCore';
 import { NoiseGate, saysNoMemory, looksSpanish } from '../src/liveCore';
 import { writeFileSync, mkdirSync } from 'fs';
+import { routeState, describeDevices, routeChange, classify } from '../src/deviceRouteCore';
+import { choosePictureSize } from '../src/vision';
+import { clashes, describeOverlaps } from '../src/calendarCore';
+import { zipSync, strToU8, zlibSync } from 'fflate';
+import { xlsxText, docxText, pdfText, timeHint, searchIndex, describeHit, difference, concepts, datesIn } from '../src/fileSearchCore';
 import { parsePhotoFiling } from '../src/photoCore';
 import { addPersonNote, findPerson, describePerson } from '../src/peopleCore';
 import { chunksForReading } from '../src/speechCore';
@@ -84,7 +93,9 @@ check('reminder time normalised to ISO', (t1.actions[0] as any).due === '2026-11
 check('plain text reply kept, no actions', parseAssistantTurn('It is sunny.', modes).actions.length === 0);
 check('bad email address dropped but draft kept', (validateAction({ type: 'email', to: 'not an email', subject: 's', body: 'b' }, modes) as any)?.to === undefined);
 check('unknown mode rejected', validateAction({ type: 'set_mode', mode: 'hacker' }, modes) === null);
-check('event duration clamped to default', (validateAction({ type: 'event', title: 'x', start: '2026-12-01T10:00:00Z', durationMin: 99999 }, modes) as any).durationMin === 60);
+check('long duration is kept, not silently cut to 1 hour', (validateAction({ type: 'event', title: 'x', start: '2026-12-01T10:00:00Z', durationMin: 2880 }, modes) as any).durationMin === 2880);
+check('all-day range validated', JSON.stringify(validateAction({ type: 'event', title: 'Trip', allDay: true, startDate: '2026-12-11', endDate: '2026-12-13' }, modes)) === JSON.stringify({ type: 'event', title: 'Trip', allDay: true, startDate: '2026-12-11', endDate: '2026-12-13' }));
+check('edit_event needs a target', validateAction({ type: 'edit_event', newTime: '15:00' }, modes) === null && (validateAction({ type: 'edit_event', query: 'dentist', newDate: '2026-12-10', newTime: '3:00' }, modes) as any).newTime === '03:00');
 check('navigate defaults to walking', (validateAction({ type: 'navigate', destination: 'Union Station', mode: 'teleport' }, modes) as any).mode === 'walking');
 
 // ---- memory ----
@@ -388,6 +399,9 @@ check('mode pack: 1 added, 2 rejected', imp.added.length === 1 && imp.added[0].i
 {
   const p1 = parseMusicRequest('play my workout playlist'); check('music playlist', p1.kind === 'playlist' && p1.term === 'workout', p1);
   const p2 = parseMusicRequest('play some Drake'); check('music any', p2.kind === 'any' && p2.term === 'Drake', p2);
+  check('music my songs = library', parseMusicRequest('play my songs').kind === 'library' && parseMusicRequest('shuffle my music').kind === 'library');
+  check('music liked songs = favorites', parseMusicRequest('play my Liked Songs').kind === 'favorites' && parseMusicRequest('play my favorites').kind === 'favorites');
+  check('music workout playlist unchanged', parseMusicRequest('play my workout playlist').kind === 'playlist');
   const p3 = parseMusicRequest('play the album Thriller'); check('music album', p3.kind === 'album' && p3.term === 'Thriller', p3);
   const p4 = parseMusicRequest('shuffle my gym playlist'); check('music shuffle', p4.shuffle && p4.kind === 'playlist' && p4.term === 'shuffle gym'.replace('shuffle ', ''), p4);
   check('music control mapping', (validateAction({ type: 'music_control', command: 'skip' }, modes) as any)?.command === 'next');
@@ -440,6 +454,179 @@ check('English is not Spanish', !looksSpanish("Sure, what do you want me to do n
   check('openai voice passthrough', openaiVoice('cedar') === 'cedar');
   check('old Gemini voice maps', openaiVoice('Sulafat') === 'marin' && openaiVoice('Gacrux') === 'cedar');
   check('unknown voice defaults', openaiVoice(undefined) === 'marin' && openaiVoice('zzz') === 'marin');
+}
+
+// --- one-tap entries ---
+check('entry urls', entryFromUrl('alice://talk') === 'talk' && entryFromUrl('alice://scan') === 'scan' && entryFromUrl('alice://note') === 'note'
+  && entryFromUrl('alice://meeting') === 'meeting' && entryFromUrl('alice://meeting/stop') === 'meeting-stop' && entryFromUrl('alice://read?x') === null && entryFromUrl('https://x') === null);
+
+// --- Take Notes ---
+{
+  const segs = [{ file: 'a', offsetSec: 0, durSec: 30, text: 'Robert will send the updated roster by Tuesday. We still need somebody to cover Friday night.' },
+                { file: 'b', offsetSec: 30, durSec: 30, text: 'Next item is the budget.' }];
+  const lines = buildLines(segs);
+  check('notes: sentences split with times', lines.length === 3 && lines[0].t === 0 && lines[1].t > 10 && lines[1].t < 30 && lines[2].t === 30, JSON.stringify(lines));
+  check('notes: AI transcript has times', transcriptForAI(lines).startsWith('[0:00] Robert'));
+  check('notes: recorded length', recordedSec({ segments: segs } as any) === 60);
+  check('notes: locate piece', locate(segs as any, 45).index === 1 && locate(segs as any, 45).within === 15 && locate(segs as any, 5).index === 0);
+  check('notes: fmtTime', fmtTime(65) === '1:05' && fmtTime(3725) === '1:02:05');
+  const ai = '```json\n{"title":"Roster","summary":"Roster and coverage.","keyPoints":[],"decisions":["None"],"suggestions":[],"actionItems":[{"task":"Send the updated roster","owner":"Robert","dueText":"by Tuesday","dueISO":null,"at":"0:00"},{"task":"Find Friday cover","owner":"null","dueText":null,"dueISO":"2026-12-11","at":"0:12"}],"openQuestions":["Who will cover Friday night?"],"unclear":[]}\n```';
+  const n = parseNotes(ai, 'meeting')!;
+  check('notes: parse action items', n.actionItems!.length === 2 && n.actionItems![0].owner === 'Robert' && n.actionItems![0].dueText === 'by Tuesday' && n.actionItems![0].dueISO === undefined && n.actionItems![0].t === 0, JSON.stringify(n.actionItems));
+  check('notes: null owner stays blank', n.actionItems![1].owner === undefined && n.actionItems![1].dueISO === '2026-12-11' && n.actionItems![1].t === 12);
+  check('notes: "None" dropped', n.decisions!.length === 0 && n.openQuestions![0].startsWith('Who will cover'));
+  check('notes: quick parse', parseNotes('{"title":"Groceries","cleaned":"Buy milk."}', 'quick')?.cleaned === 'Buy milk.' && parseNotes('nope', 'quick') === null);
+  const sess: any = { id: 'x', mode: 'meeting', title: 'Roster', started: Date.now(), status: 'ready', input: 'iPhone microphone', segments: segs, lines, notes: n, events: [] };
+  const md = toMarkdown(sess);
+  check('notes: markdown', md.includes('# Roster') && md.includes('- [ ] Send the updated roster (owner: Robert) (due: by Tuesday) [0:00]') && md.includes('## Transcript'));
+  const found = searchNotes([sess], 'friday night');
+  check('notes: search finds line', found.length === 1 && found[0].t !== undefined && /Friday/.test(found[0].snippet ?? ''));
+  check('notes: search misses', searchNotes([sess], 'zebra').length === 0);
+  check('notes: mode words', modeFromWords('take a quick note') === 'quick' && modeFromWords('start taking notes') === 'meeting');
+}
+
+// --- Scan to Calendar ---
+{
+  const ai = 'Here you go: {"kind":"roster","rows":["Robert","Kylee"],"text":"...","events":[' +
+    '{"title":"Shift","date":"2026-12-08","dateText":"Mon 12/8","start":"7:00","end":"15:00","row":"Robert","source":"Robert 7-3","issues":[]},' +
+    '{"title":"Shift","date":"2026-12-09","start":"23:00","end":"07:00","row":"Kylee","issues":[]},' +
+    '{"title":"Dentist","date":null,"dateText":"3/4","start":"10:30","issues":["ambiguous date"]},' +
+    '{"title":"Game","date":"2026-12-12","start":null,"timeZone":"America/Chicago","issues":[]},' +
+    '{"title":"Call","date":"2026-12-10","start":"14:00","timeZone":"America/Chicago","issues":[]}]}';
+  const r = parseScan(ai)!;
+  check('scan: roster read', r.kind === 'roster' && r.rows.length === 2 && r.events.length === 5);
+  check('scan: times normalized', r.events[0].start === '07:00' && r.events[0].durationMin === 480 && r.events[1].durationMin === 480, JSON.stringify(r.events[1]));
+  check('scan: missing date flagged', !canSave(r.events[2]) && needsReview(r.events[2]) && r.events[2].issues.includes('ambiguous date'));
+  check('scan: missing time flagged', r.events[3].issues.some((x) => /time/.test(x)) && !canSave(r.events[3]));
+  const t = timesFor(r.events[0])!;
+  check('scan: local times', t.start.getHours() === 7 && (t.end.getTime() - t.start.getTime()) === 8 * 3600_000);
+  const cz = timesFor(r.events[4])!;
+  check('scan: printed time zone wins', cz.start.toISOString() === '2026-12-10T20:00:00.000Z', cz.start.toISOString());
+  check('scan: overnight shift', timesFor(r.events[1])!.end.getDate() === 10);
+  check('scan: all-day', timesFor({ ...r.events[3], allDay: true })!.allDay === true);
+  check('scan: duplicates', sameEvent({ title: 'Shift!', start: t.start }, { title: 'shift', start: new Date(t.start.getTime() + 60000) }) && !sameEvent({ title: 'Shift', start: t.start }, { title: 'Shift', start: new Date(t.start.getTime() + 600000) }));
+  const ics = toICS([r.events[0], r.events[2]]);
+  check('scan: ics', ics.startsWith('BEGIN:VCALENDAR') && ics.includes('SUMMARY:Shift') && !ics.includes('Dentist') && ics.trim().endsWith('END:VCALENDAR'));
+  check('scan: junk', parseScan('no json') === null);
+  check('scan: pink', isPink('#FF2D92') && !isPink('#1BADF8') && !isPink('#FF9500'));
+}
+
+// --- calendar: multi-day, all-day, search, edit (run with TZ=America/New_York for the DST cases) ---
+{
+  const conf = resolveSpan({ start: '2026-12-11T14:00', end: '2026-12-13T12:00' }, 'ios') as any;
+  check('cal: conference exact times', conf.start.getHours() === 14 && conf.end.getDate() === 13 && conf.end.getHours() === 12 && !conf.allDay, JSON.stringify(conf));
+  check('cal: describe multi-day', describeSpan(conf) === 'Friday, December 11 at 2:00 PM until Sunday, December 13 at 12:00 PM', describeSpan(conf));
+  const tripI = resolveSpan({ allDay: true, startDate: '2026-12-11', endDate: '2026-12-13' }, 'ios') as any;
+  check('cal: all-day iPhone spans Fri..Sun', tripI.allDay && tripI.start.getDate() === 11 && tripI.start.getHours() === 0 && tripI.end.getDate() === 13 && tripI.end.getHours() === 23);
+  check('cal: all-day readback', describeSpan(tripI) === 'Friday, December 11 through Sunday, December 13 (all day)', describeSpan(tripI));
+  const tripA = resolveSpan({ allDay: true, startDate: '2026-12-11', endDate: '2026-12-13' }, 'android') as any;
+  check('cal: all-day Android UTC exclusive end', tripA.timeZone === 'UTC' && tripA.start.toISOString() === '2026-12-11T00:00:00.000Z' && tripA.end.toISOString() === '2026-12-14T00:00:00.000Z');
+  check('cal: all-day Android readback', describeSpan(tripA) === 'Friday, December 11 through Sunday, December 13 (all day)', describeSpan(tripA));
+  check('cal: one all-day day', describeSpan(allDaySpan('2026-12-25', undefined, 'ios')!) === 'Friday, December 25 (all day)');
+  const short = resolveSpan({ start: '2026-12-11T09:00' }, 'ios') as any;
+  check('cal: short default 1h', short.end.getTime() - short.start.getTime() === 3600000);
+  const long = resolveSpan({ start: '2026-12-11T09:00', durationMin: 2880 }, 'ios') as any;
+  check('cal: 48h no longer becomes 1h', long.end.getDate() === 13 && long.end.getHours() === 9);
+  // DST (US): clocks go back Nov 1 2026 at 2 AM. A 3-day stay keeps its wall-clock end.
+  const dst = resolveSpan({ start: '2026-10-31T15:00', end: '2026-11-02T11:00' }, 'ios') as any;
+  check('cal: DST exact wall times', dst.start.getHours() === 15 && dst.end.getHours() === 11 && dst.end.getDate() === 2);
+  const dstDays = resolveSpan({ start: '2026-10-31T15:00', durationMin: 2 * 1440 }, 'ios') as any;
+  check('cal: DST whole-day durations keep the clock time', dstDays.end.getHours() === 15 && dstDays.end.getDate() === 2, dstDays.end.toString());
+  const dstAll = allDaySpan('2026-10-31', '2026-11-02', 'ios')!;
+  check('cal: DST all-day', dstAll.start.getHours() === 0 && dstAll.end.getDate() === 2 && dstAll.end.getHours() === 23);
+  check('cal: end before start rejected', 'error' in (resolveSpan({ start: '2026-12-11T14:00', end: '2026-12-11T13:00' }, 'ios') as any));
+  check('cal: offset honored', parseWhen('2026-12-11T14:00:00Z')!.toISOString() === '2026-12-11T14:00:00.000Z' && parseWhen('2026-02-30T10:00') === null);
+  // search
+  check('cal: partial title', titleScore('Dr. Patel Dentistry', 'my dentist appointment') > 0 && titleScore('Eye exam - Dr. Lee', 'eye exam') >= 80 && titleScore('Budget review', 'dentist') === 0);
+  const now = new Date(2026, 11, 4, 12);
+  const mk = (title: string, d: Date, h = 1) => ({ id: title + d.getTime(), calendarId: 'c', calendarTitle: 'Home', writable: true, title, start: d, end: new Date(d.getTime() + h * 3600000), allDay: false, recurring: false });
+  const evs = [mk('Eye exam', new Date(2025, 2, 3, 10)), mk('Eye exam', new Date(2026, 5, 9, 10)), mk('Eye exam follow-up', new Date(2027, 0, 9, 10)), mk('Dentist', new Date(2027, 0, 12, 9))];
+  check('cal: last eye exam is the latest past one', rankMatches(evs as any, 'eye exam', now, 'last')[0].start.getFullYear() === 2026);
+  check('cal: next eye exam', rankMatches(evs as any, 'eye exam', now, 'next')[0].start.getFullYear() === 2027);
+  // edit keeps duration
+  const den: any = mk('Dentist', new Date(2027, 0, 12, 9), 1.5);
+  const moved: any = editedTimes(den, { newDate: '2027-01-14', newTime: '15:00' });
+  check('cal: move keeps length', moved.start.getDate() === 14 && moved.start.getHours() === 15 && moved.end.getTime() - moved.start.getTime() === 1.5 * 3600000);
+  const onlyTime: any = editedTimes(den, { newTime: '08:30' });
+  check('cal: time only keeps the date', onlyTime.start.getDate() === 12 && onlyTime.start.getHours() === 8 && onlyTime.start.getMinutes() === 30);
+  check('cal: no time change = null', editedTimes(den, { newTitle: 'x' }) === null);
+}
+
+// ---- device route (truthful "what am I using") ----
+{
+  const iphoneBuiltIn = { currentInputs: [{ name: 'iPhone Microphone', category: 'MicrophoneBuiltIn' }], currentOutputs: [{ name: 'Speaker', category: 'BuiltInSpeaker' }] };
+  const glassesOut = { currentInputs: [{ name: 'iPhone Microphone', category: 'MicrophoneBuiltIn' }], currentOutputs: [{ name: 'G2 Glasses', category: 'BluetoothA2DPOutput' }] };
+  const glassesBoth = { currentInputs: [{ name: 'G2 Glasses', category: 'BluetoothHFP' }], currentOutputs: [{ name: 'G2 Glasses', category: 'BluetoothHFP' }] };
+  const a = routeState(iphoneBuiltIn, { now: 1 });
+  check('dev: phone only', describeDevices(a) === 'I’m listening through your phone’s microphone and playing audio through your phone’s speaker.');
+  const b = routeState(glassesOut, { now: 2 });
+  check('dev: phone mic + glasses audio', describeDevices(b) === 'I’m listening through your phone’s microphone and playing audio through your glasses (G2 Glasses).');
+  const c = routeState(glassesBoth, { now: 3, camera: 'phone' });
+  check('dev: glasses both + phone camera', /listening through your glasses \(G2 Glasses\).*playing audio through your glasses.*seeing through your phone’s camera/.test(describeDevices(c)));
+  check('dev: disconnect is reported', routeChange(c, a)! === 'Audio route update: microphone changed from your glasses (G2 Glasses) to your phone’s microphone; audio output changed from your glasses (G2 Glasses) to your phone’s speaker.');
+  check('dev: no change = null', routeChange(a, routeState(iphoneBuiltIn, { now: 9 })) === null);
+  check('dev: other BT headset is not called glasses', classify({ name: 'AirPods Pro', category: 'BluetoothHFP' }, 'out').kind === 'bluetooth');
+  const an = routeState({ currentInputs: [], currentOutputs: [] }, { android: true, now: 4 });
+  check('dev: Android says it cannot confirm', !an.mic.verified && !an.output.verified && /can’t confirm/.test(describeDevices(an)));
+  check('dev: no route info = unverified', !routeState(null, { now: 5 }).mic.verified);
+  check('dev: glasses data-link mic only while audio arrives', routeState(iphoneBuiltIn, { now: 10000, glassesStreamAt: 9000 }).mic.kind === 'glasses' && routeState(iphoneBuiltIn, { now: 20000, glassesStreamAt: 9000 }).mic.kind === 'phone');
+  check('dev: shared picture is not a live camera', /picture you shared with me, not a live camera/.test(describeDevices(routeState(iphoneBuiltIn, { camera: 'shared' }))));
+}
+
+// ---- Show Alice picture size ----
+{
+  const ios = ['Photo', 'High', 'Medium', 'Low', '3840x2160', '1920x1080', '1280x720', '640x480', '352x288'];
+  check('cam: iOS presets prefer 1920x1080 over 640x480', choosePictureSize(ios) === '1920x1080');
+  const andr = ['4000x3000', '2048x1536', '1920x1440', '1920x1080', '1600x1200', '1280x960', '640x480'];
+  check('cam: Android picks ~2MP 4:3, not full sensor', ['1920x1440', '1600x1200'].includes(choosePictureSize(andr)!));
+  check('cam: nothing usable = default', choosePictureSize(['640x480']) === undefined);
+  check('cam: only High preset', choosePictureSize(['High', 'Low']) === 'High');
+}
+
+// ---- file search ----
+{
+const docx = zipSync({'word/document.xml': strToU8('<w:document><w:body><w:p><w:r><w:t>Hello &amp; welcome</w:t></w:r></w:p><w:p><w:r><w:t>Line two</w:t></w:r></w:p></w:body></w:document>')});
+check('docx', docxText(docx)==='Hello & welcome\nLine two');
+const xlsx = zipSync({'xl/workbook.xml': strToU8('<workbook><sheets><sheet name="Workout" sheetId="1"/></sheets></workbook>'), 'xl/sharedStrings.xml': strToU8('<sst><si><t>Exercise</t></si><si><t>Bench press</t></si></sst>'), 'xl/worksheets/sheet1.xml': strToU8('<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="inlineStr"><is><t>Sets</t></is></c></row><row r="2"><c r="A2" t="s"><v>1</v></c><c r="B2"><v>4</v></c></row></sheetData></worksheet>')});
+check('xlsx', xlsxText(xlsx)==='Sheet: Workout\nExercise\tSets\nBench press\t4');
+const content = 'BT /F1 12 Tf 72 700 Td (Discount Tire Invoice) Tj T* [(4 ) -300 (tires) ] TJ (Date: 07/12/2026) Tj ET';
+const z = zlibSync(strToU8(content));
+const pdf = new Uint8Array([...strToU8('%PDF-1.4\n1 0 obj << /Length '+z.length+' /Filter /FlateDecode >>\nstream\n'), ...z, ...strToU8('\nendstream\nendobj\n%%EOF')]);
+const pt = pdfText(pdf); check('pdf text', /Discount Tire Invoice/.test(pt) && /4 tires/.test(pt) && /07\/12\/2026/.test(pt));
+const now = new Date(2026, 11, 5);
+const r = timeHint('the receipt for the tires I bought last summer', now)!;
+check('last summer in Dec = 2026', new Date(r.from).getFullYear()===2026 && new Date(r.from).getMonth()===5 && new Date(r.to).getMonth()===8);
+check('last summer in July = previous', new Date(timeHint('last summer', new Date(2027,6,1))!.from).getFullYear()===2026);
+check('this winter in Jan', new Date(timeHint('this winter', new Date(2027,0,10))!.from).getFullYear()===2026);
+check('in March', new Date(timeHint('my lease from March', now)!.from).getMonth()===2);
+check('concepts', JSON.stringify(concepts('Find the receipt for the tires I bought last summer').map(c=>c[0]))==='["receipt","tire"]');
+check('dates', datesIn('Date: 07/12/2026 and June 3, 2026').length===2);
+const E=(rel:string,text:string,mtime:number,size=1000)=>({folderId:'f',folderName:'Documents',rel,uri:'x',size,mtime,text,method:rel.endsWith('pdf')?'pdf-ocr':'text'});
+const idx=[E('Scans/scan_004.pdf','DISCOUNT TIRE  Invoice 88123\n4 x Michelin tires  Total $812.44\nDate 07/12/2026',new Date(2026,6,12).getTime()),
+ E('Scans/scan_005.pdf','Costco receipt groceries total $120.10 06/30/2026',new Date(2026,5,30).getTime()),
+ E('Work/tire_notes.txt','ideas for tire rotation schedule',new Date(2025,1,1).getTime()),
+ E('Car/tires_quote_2025.pdf','Quote for tires total $790.00 05/02/2025',new Date(2025,4,2).getTime())];
+const s=searchIndex(idx,'Find the receipt for the tires I bought last summer',now);
+check('vague-named scan found first', s.hits[0].e.rel==='Scans/scan_004.pdf');
+check('describe has name/where/match', /scan_004\.pdf, in Documents\/Scans/.test(describeHit(s.hits[0])) && /07\/12\/2026/.test(describeHit(s.hits[0])) && /scan/.test(describeHit(s.hits[0])));
+const two=[E('A/receipt_tires.pdf','Tire receipt total $812.44 07/12/2026',new Date(2026,6,12).getTime()), E('B/receipt_tires (1).pdf','Tire receipt total $640.00 08/20/2026',new Date(2026,7,20).getTime())];
+const s2=searchIndex(two,'tire receipt last summer',now); check('two similar = close', s2.close);
+check('difference mentions dates/amounts', /07\/12\/2026|08\/20\/2026/.test(difference(s2.hits[0],s2.hits[1])) && /\$/.test(difference(s2.hits[0],s2.hits[1])));
+check('no match = empty', searchIndex(idx,'passport photo',now).hits.length===0);
+}
+
+
+// ---- calendar clashes (2026-12-05 requests) ----
+{
+  const mk = (title: string, a: Date, b: Date, allDay = false) => ({ id: title, calendarId: 'c', calendarTitle: 'Home', writable: true, title, start: a, end: b, allDay, recurring: false });
+  const d = (h: number, m = 0) => new Date(2026, 11, 8, h, m);
+  const ex = [mk('Dentist', d(15), d(16)), mk('Gym', d(15, 30), d(16, 30)), mk('Trip', new Date(2026, 11, 8), new Date(2026, 11, 8, 23, 59), true)];
+  const c1 = clashes({ start: d(15), end: d(16), allDay: false }, 'dentist appointment', ex);
+  check('clash: same title + start = duplicate', c1.duplicate?.title === 'Dentist');
+  const c2 = clashes({ start: d(15, 45), end: d(16, 15), allDay: false }, 'Call with Sam', ex);
+  check('clash: overlaps listed, all-day ignored', c2.overlaps.length === 2 && !c2.duplicate);
+  check('clash: described', /overlaps Dentist .* and Gym/.test(describeOverlaps(c2.overlaps)));
+  check('clash: no overlap', clashes({ start: d(17), end: d(18), allDay: false }, 'Dinner', ex).overlaps.length === 0);
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');

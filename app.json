@@ -2,7 +2,7 @@
   "expo": {
     "name": "Alice",
     "slug": "alice",
-    "version": "0.24.1",
+    "version": "0.28.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -10,7 +10,7 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.robert.sentinelai",
-      "buildNumber": "54",
+      "buildNumber": "61",
       "infoPlist": {
         "CFBundleDisplayName": "Alice",
         "NSBluetoothAlwaysUsageDescription": "Alice connects to your G2 glasses over Bluetooth to read status, photo counts and button events.",
@@ -43,7 +43,8 @@
           "tel"
         ],
         "NSContactsUsageDescription": "Alice looks up the person you ask her to call or text.",
-        "NSAppleMusicUsageDescription": "Alice plays songs, artists, albums and playlists from your music library when you ask, and can pause, skip and tell you what is playing."
+        "NSAppleMusicUsageDescription": "Alice plays songs, artists, albums and playlists from your music library when you ask, and can pause, skip and tell you what is playing.",
+        "NSSupportsLiveActivities": true
       }
     },
     "plugins": [
@@ -151,7 +152,10 @@
           "backgroundColor": "#05060F",
           "resizeMode": "contain"
         }
-      ]
+      ],
+      "@bacons/apple-targets",
+      "./plugins/withAppShortcuts",
+      "expo-updates"
     ],
     "scheme": [
       "alice",
@@ -162,7 +166,7 @@
     },
     "android": {
       "package": "com.robert.alice",
-      "versionCode": 54,
+      "versionCode": 61,
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon.png",
         "backgroundColor": "#05060F"
@@ -186,6 +190,20 @@
         "android.permission.VIBRATE",
         "android.permission.WAKE_LOCK"
       ]
+    },
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://alice-server-production-4be3ccd5.up.railway.app/v1/updates/manifest",
+      "enabled": true,
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0,
+      "codeSigningCertificate": "./certs/certificate.pem",
+      "codeSigningMetadata": {
+        "keyid": "main",
+        "alg": "rsa-v1_5-sha256"
+      }
     }
   }
 }

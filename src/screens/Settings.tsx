@@ -18,6 +18,9 @@ import { allModes } from '../modeStore';
 import { connSecret, homeControl } from '../connections';
 import { connectGmail, disconnectGmail, gmailConnected, gmailConfigured } from '../gmail';
 import { showTour } from '../triggers';
+import { accessMap, fixAccess, openAppSettings, Access } from '../permissions';
+import { updateState, onUpdateState, checkForUpdate, restartToUpdate, runningUpdate } from '../appUpdates';
+import { listFolders, addFolder, removeFolder, refreshIndex, indexStatus, onFilesChanged, fileSearchSupported, Folder } from '../fileSearch';
 
 const STATUS_COLOR: Record<Status, string> = { tested: C.mint, built: C.violet, partial: C.amber, blocked: C.red, unsupported: C.sub, proposed: C.sub };
 
@@ -181,9 +184,27 @@ export default function Settings() {
         <Text style={S.dim}>Copy a link or some text, then say "Alice, read me this" (or "sum this up"). To read straight from the Share button: in the Shortcuts app, make a shortcut that shows in the Share Sheet, receives URLs and text, runs URL Encode on the Shortcut Input, then opens alice://read?url=[URL Encoded Text]. Name it Read with Alice. Ask me and I'll walk you through it.</Text>
       </Card>
 
+      <UpdatesCard />
+
+      <AccessCard />
+
+      <FoldersCard />
+
       <Card title="Words Alice should know">
         <Text style={S.dim}>Names or words she keeps mishearing (like Kylee). She also knows your contacts' names and the people and places you've told her about. You can say "Alice, learn the name Kylee, K-Y-L-E-E."</Text>
         <NameList items={s.customWords ?? []} onChange={(v) => updateSettings({ customWords: v })} placeholder="e.g. Kylee" />
+      </Card>
+
+      <Card title="Take Notes">
+        <Toggle label="Use the glasses microphone" hint="When your glasses' mic is available, record with it. Off: the iPhone mic, which hears a room better." value={!!s.notesGlassesMic} onChange={(v) => updateSettings({ notesGlassesMic: v })} />
+        <Toggle label="Local only" hint="Audio, transcript and notes never leave this iPhone. Transcribed on the iPhone; no AI summary." value={!!s.notesLocalOnly} onChange={(v) => updateSettings({ notesLocalOnly: v })} />
+        <Toggle label="Say when recording starts" hint={'Off: a tap you feel and the red bar on screen, so Alice doesn\'t interrupt the meeting.'} value={!!s.notesSpeak} onChange={(v) => updateSettings({ notesSpeak: v })} />
+      </Card>
+
+      <Card title="One-tap Alice">
+        <Text style={S.dim}>Action button: iPhone Settings, Action Button, swipe to Shortcut, choose Alice, then Talk to Alice (or Take Notes, Scan to Calendar, Quick Note).</Text>
+        <Text style={S.dim}>Widgets: touch and hold the Home Screen or Lock Screen, tap Edit, Add Widget, Alice.</Text>
+        <Text style={S.dim}>Control Center: swipe down, touch and hold, Add a Control, search Alice.</Text>
       </Card>
 
       <Card title="Siri Shortcuts">
@@ -216,6 +237,7 @@ export default function Settings() {
         <Text style={S.dim}>Commands to glasses: {WRITES_ENABLED ? 'on' : 'off (read-only)'}. Firmware-update service: always blocked. Packets logged: {glasses.log.length}.</Text>
         <Btn kind="ghost" title="Share Bluetooth log" disabled={!glasses.log.length} onPress={exportLog} />
         <Btn kind="ghost" title="Share diagnostic diary" onPress={exportDiary} />
+        <DiaryGroups />
         <Text style={S.dim}>The diary records events only (connections, commands, reply times, errors), never what you say, except problems you report ("Alice, log a problem: ..."). It is also sent to Alice's server unless Privacy mode is on.</Text>
       </Card>
 
@@ -311,6 +333,7 @@ function BackgroundStatus({ on }: { on: boolean }) {
   React.useEffect(() => { const t = setInterval(() => setH(wakeWordHealth()), 1500); return () => clearInterval(t); }, []);
   const [text, color] = !on ? ['Off: Alice only hears you while she is on screen.', C.sub]
     : h.running || h.busy ? ['Listening now. Alice will hear "Hey Alice" in other apps and with the phone locked (not after you swipe her closed).', C.mint]
+    : h.blocked ? ['iPhone stopped the microphone while Alice was in the background. Open Alice to turn Hey Alice back on.', C.amber]
     : h.paused ? ['Paused for a minute after repeated errors. It restarts by itself.', C.amber]
     : ['Starting…', C.amber];
   return (
@@ -318,5 +341,104 @@ function BackgroundStatus({ on }: { on: boolean }) {
       <View style={{ width: 8, height: 8, borderRadius: 4, marginTop: 6, backgroundColor: color }} />
       <Text style={[S.dim, { flex: 1 }]}>{text}</Text>
     </View>
+  );
+}
+
+/** Settings > Choose folders: read-only folders Alice may search ("find the receipt for the tires…"). */
+function FoldersCard() {
+  const [folders, setFolders] = React.useState<Folder[]>([]);
+  const [st, setSt] = React.useState(indexStatus());
+  const reload = React.useCallback(async () => { setFolders(await listFolders()); setSt(indexStatus()); }, []);
+  React.useEffect(() => { reload(); return onFilesChanged(reload); }, [reload]);
+  if (!fileSearchSupported()) return null;
+  return (
+    <Card title="Choose folders">
+      <Text style={S.dim}>Pick folders Alice may search by voice or text. Access is read-only: she never changes, moves or deletes anything. She searches file names and what's inside PDFs, Word and text files (and scans and photos on iPhone). The search index stays on this phone; only the matching file name and line are used in the conversation.</Text>
+      {folders.map((f) => (
+        <View key={f.id} style={[S.row, { justifyContent: 'space-between', gap: 8 }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: C.text, fontFamily: F.medium }}>{f.name}</Text>
+            {!f.ok ? <Text style={[S.dim, { color: C.amber }]}>{f.error ?? 'Not reachable. Choose it again.'}</Text> : null}
+          </View>
+          <Btn kind="ghost" title="Remove access" onPress={async () => { await removeFolder(f.id); reload(); }} />
+        </View>
+      ))}
+      <View style={[S.row, { gap: 8 }]}>
+        <Btn style={{ flex: 1 }} icon="folder-open-outline" title="Choose a folder" onPress={async () => { await addFolder(); reload(); }} />
+        {folders.length ? <Btn kind="ghost" icon="refresh" title={st.busy ? 'Reading…' : 'Re-read'} disabled={st.busy} onPress={() => { refreshIndex('manual'); }} /> : null}
+      </View>
+      {folders.length ? <Text style={S.dim}>{st.busy ? 'Reading your files…' : st.indexedAt ? `${st.files} files ready to search (updated ${new Date(st.indexedAt).toLocaleTimeString()}).` : 'Files are read the first time you search.'}</Text> : null}
+      {st.problems.map((p, i) => <Text key={i} style={[S.dim, { color: C.amber }]}>{p}</Text>)}
+    </Card>
+  );
+}
+
+/** The diary grouped: problems Alice hit, and the problems and ideas you asked her to log (last 7 days). */
+function DiaryGroups() {
+  const [open, setOpen] = React.useState<'' | 'errors' | 'reports'>('');
+  const since = Date.now() - 7 * 86400000;
+  const ev = diaryEvents().filter((e: any) => e.t >= since);
+  const errors = ev.filter((e: any) => /error|fail|blocked|paused|exhausted|loop|slow|stuck/i.test(e.k) && e.k !== 'wake-paused-by-user');
+  const reports = ev.filter((e: any) => e.k === 'user-report');
+  const byKind: Record<string, number> = {};
+  for (const e of errors as any[]) byKind[e.k] = (byKind[e.k] ?? 0) + 1;
+  return (
+    <View style={{ gap: 6 }}>
+      <View style={[S.row, { gap: 8 }]}>
+        <Btn style={{ flex: 1 }} kind="ghost" title={`Problems (${errors.length})`} onPress={() => setOpen(open === 'errors' ? '' : 'errors')} />
+        <Btn style={{ flex: 1 }} kind="ghost" title={`Your reports (${reports.length})`} onPress={() => setOpen(open === 'reports' ? '' : 'reports')} />
+      </View>
+      {open === 'errors' ? Object.entries(byKind).sort((a, b) => b[1] - a[1]).map(([k, n]) => <Text key={k} style={S.dim}>{k}: {n}</Text>) : null}
+      {open === 'reports' ? (reports as any[]).slice(-15).reverse().map((e, i) => <Text key={i} style={S.dim}>{new Date(e.t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}: {String(e.d?.text ?? '')}</Text>) : null}
+    </View>
+  );
+}
+
+/** What Alice can use right now, and a one-tap fix for anything that's off. */
+function AccessCard() {
+  const [rows, setRows] = React.useState<Access[]>([]);
+  const load = React.useCallback(() => { accessMap().then(setRows).catch(() => {}); }, []);
+  React.useEffect(() => { load(); }, [load]);
+  const off = rows.filter((r) => r.ok !== true);
+  return (
+    <Card title="What Alice can use" right={<Btn kind="ghost" icon="refresh" title="Check" onPress={load} />}>
+      <Text style={S.dim}>{!rows.length ? 'Checking…' : off.length ? `${off.length} thing${off.length > 1 ? 's are' : ' is'} turned off. Tap Fix to turn it on.` : 'Everything Alice needs is turned on.'}</Text>
+      {rows.map((r) => (
+        <View key={r.key} style={[S.row, { justifyContent: 'space-between', gap: 8, minHeight: 44 }]}>
+          <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: r.ok ? C.mint : r.ok === null ? C.amber : C.red }} />
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: C.ink, fontFamily: F.medium, fontSize: 16 }}>{r.label}</Text>
+            <Text style={S.dim}>{r.ok ? `On: ${r.why}` : `Off: needed for ${r.why}`}</Text>
+          </View>
+          {r.ok ? null : <Btn kind="ghost" title="Fix" onPress={async () => { await fixAccess(r); setTimeout(load, 800); }} />}
+        </View>
+      ))}
+      <Btn kind="ghost" icon="settings-outline" title="Open Alice in the Settings app" onPress={() => { openAppSettings(); }} />
+    </Card>
+  );
+}
+
+/** App updates: Alice updates herself over the internet (signed updates only); native changes still need a reinstall. */
+function UpdatesCard() {
+  const [st, setSt] = React.useState(updateState());
+  React.useEffect(() => onUpdateState(() => setSt({ ...updateState() })), []);
+  const run = runningUpdate();
+  const text = st.status === 'off' ? 'Updates are off in this build.'
+    : st.status === 'checking' ? 'Checking for an update…'
+    : st.status === 'downloading' ? 'Downloading the new version…'
+    : st.status === 'ready' ? 'A new version is ready. Restart Alice to use it (or it starts next time you open her).'
+    : st.status === 'current' ? 'Alice is up to date.'
+    : st.status === 'error' ? `Couldn't check: ${st.detail ?? 'unknown error'}`
+    : 'Alice checks for updates when you open her.';
+  return (
+    <Card title="App updates">
+      <Text style={S.dim}>{text}</Text>
+      <View style={[S.row, { gap: 8 }]}>
+        {st.status === 'ready'
+          ? <Btn style={{ flex: 1 }} icon="refresh" title="Restart to update" onPress={() => { restartToUpdate(); }} />
+          : <Btn style={{ flex: 1 }} kind="ghost" icon="cloud-download-outline" title="Check now" disabled={st.status === 'checking' || st.status === 'downloading' || st.status === 'off'} onPress={() => { checkForUpdate('manual'); }} />}
+      </View>
+      <Text style={S.dim}>{run.embedded ? 'Running the installed version.' : `Running an update from ${run.created ? new Date(run.created).toLocaleString() : 'the server'}.`} Updates are signed; Alice won't install anything else. Bigger changes still need Sideloadly.</Text>
+    </Card>
   );
 }

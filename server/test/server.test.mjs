@@ -175,3 +175,43 @@ test('failover only for account problems', async () => {
   assert.equal(isAccountProblem({ status: 400, message: 'Invalid image' }), false);
   assert.equal(isAccountProblem({ status: 500, message: 'Internal error' }), false);
 });
+
+// ---- diagnostics gateway (read-only, own keys) ----
+import { createHash as _ch } from 'node:crypto';
+test('diagnostics gateway: refuses without the key, reads with it, read-only', async () => {
+  const key = 'test-gateway-key-0123456789abcdef';
+  process.env.DIAG_READ_KEYS = JSON.stringify({ claude: _ch('sha256').update(key).digest('hex') });
+  const gw = await import('../src/gateway.mjs');
+  gw.recordDiag('abcd1234', { t: 1, k: 'wake-error', d: { error: 'audio-capture' } });
+  gw.recordDiag('abcd1234', { t: 2, k: 'app-foreground', d: {} });
+  const call = (path, auth, method = 'GET') => new Promise((resolve) => {
+    const req = { method, headers: { authorization: auth, host: 'x.test' } };
+    gw.handleGateway(req, new URL(path, 'http://x'), (status, body) => resolve({ status, body }));
+  });
+  assert.equal((await call('/v1/diagnostics', undefined)).status, 401);
+  assert.equal((await call('/v1/diagnostics', 'Bearer wrong-key-wrong-key-wrong-key')).status, 401);
+  assert.equal((await call('/v1/diagnostics', `Bearer ${key}`, 'POST')).status, 405);
+  const r = await call('/v1/diagnostics?problems=1', `Bearer ${key}`);
+  assert.equal(r.status, 200); assert.equal(r.body.count, 1); assert.equal(r.body.entries[0].kind, 'wake-error');
+  const s = await call('/v1/diagnostics/summary', `Bearer ${key}`);
+  assert.equal(s.body.problems['wake-error'], 1);
+  assert.equal((await call('/v1/diagnostics/openapi.json', undefined)).status, 200);
+});
+
+test('updates: 204 when nothing published, 400 without runtime', async () => {
+  const { handleUpdates } = await import('../src/updates.mjs');
+  const mk = (headers) => new Promise((resolve) => {
+    const res = { status: 0, headers: {}, writeHead(s, h) { this.status = s; this.headers = h; }, end(b) { resolve({ status: this.status, headers: this.headers, body: b }); } };
+    handleUpdates({ headers }, new URL('/v1/updates/manifest', 'http://x'), res);
+  });
+  const bad = await mk({ 'expo-platform': 'ios' });
+  assert.equal(bad.status, 400);
+  const orig = globalThis.fetch; globalThis.fetch = async () => ({ ok: false });
+  const none = await mk({ 'expo-platform': 'ios', 'expo-runtime-version': 'abc123' });
+  assert.equal(none.status, 204); assert.equal(none.headers['expo-protocol-version'], '1');
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ id: 'u1', manifest: '{"id":"u1"}', signature: 'c2ln' }) });
+  const ok = await mk({ 'expo-platform': 'ios', 'expo-runtime-version': 'def456' });
+  globalThis.fetch = orig;
+  assert.equal(ok.status, 200); assert.match(ok.headers['content-type'], /multipart\/mixed; boundary=/);
+  assert.match(ok.body, /expo-signature: sig="c2ln", keyid="main"/); assert.match(ok.body, /\{"id":"u1"\}/);
+});

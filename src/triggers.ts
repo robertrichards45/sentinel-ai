@@ -63,3 +63,14 @@ export const onAsk = (fn: AskFn) => {
   return () => { if (askHandler === fn) askHandler = null; };
 };
 export const requestAsk = (text: string) => { if (askHandler) askHandler(text); else pendingAsk = text; };
+
+/** Opens the Scan to Calendar sheet (Action button, widget, Home, or "add this schedule to my calendar"). */
+let scanFn: (() => void) | null = null;
+let pendingScan = false;
+export const onScanRequest = (fn: () => void) => { scanFn = fn; if (pendingScan) { pendingScan = false; setTimeout(fn, 300); } return () => { if (scanFn === fn) scanFn = null; }; };
+export const requestScan = () => { if (scanFn) scanFn(); else pendingScan = true; };
+
+// "Look at this photo" (voice): Assist opens the photo library picker and shows the picture to Alice.
+let photoFn: (() => void) | null = null;
+export const onPhotoRequest = (fn: () => void) => { photoFn = fn; return () => { if (photoFn === fn) photoFn = null; }; };
+export const requestPhoto = () => { if (photoFn) { photoFn(); return true; } return false; };

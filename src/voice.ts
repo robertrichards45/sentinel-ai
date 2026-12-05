@@ -105,6 +105,9 @@ export const VOICE_STYLES: { id: string; label: string; style: string }[] = [
   { id: 'velvet', label: 'Late night', style: 'deep, husky and relaxed, quiet late-night radio host, close to the microphone' },
   { id: 'playful', label: 'Playful', style: 'playful, teasing and confident, with a smile in her voice' },
   { id: 'energetic', label: 'Energetic', style: 'upbeat, bright and enthusiastic' },
+  { id: 'gravelly', label: 'Gravelly', style: 'low and gravelly, a little rough around the edges, unhurried' },
+  { id: 'dramatic', label: 'Dramatic', style: 'theatrical and dramatic, with big pauses and rich emphasis' },
+  { id: 'whisper', label: 'Whisper', style: 'soft and breathy, close to a whisper' },
 ];
 
 function styleFor(styleId: string, rate: number, pitch: number): string {

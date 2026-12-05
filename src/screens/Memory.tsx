@@ -7,7 +7,7 @@ import { validateAction, Action } from '../intents';
 import { speak } from '../voice';
 import { listPeople, onPeople, forgetPerson } from '../people';
 import type { Person } from '../peopleCore';
-import { listMeetings, onMeetings, deleteMeeting, resummarize, Meeting, takingNotes, startNotes } from '../meetingNotes';
+import { NotesPanel } from './Notes';
 import { memory } from '../memory';
 import { useMemory, useSettings } from '../hooks';
 import { updateSettings } from '../settings';
@@ -17,7 +17,6 @@ export default function Memory() {
   const m = useMemory();
   const s = useSettings();
   const [fact, setFact] = useState('');
-  const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [open, setOpen] = useState<string | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
   const [photoBusy, setPhotoBusy] = useState(false);
@@ -31,7 +30,6 @@ export default function Memory() {
     finally { setPhotoBusy(false); }
   };
   useEffect(() => { const load = () => listPeople().then((l) => setPeople(l.slice().sort((a, b) => a.name.localeCompare(b.name)))); load(); return onPeople(load); }, []);
-  useEffect(() => { const load = () => listMeetings().then((l) => setMeetings(l.slice().reverse())); load(); return onMeetings(load); }, []);
 
   return (
     <ScrollView style={S.screen} contentContainerStyle={S.pad} keyboardShouldPersistTaps="handled">
@@ -60,24 +58,7 @@ export default function Memory() {
         )) : <Text style={S.dim}>Say "This is Mike from work, he's into fishing." Later ask "What do I know about Mike?"</Text>}
       </Card>
 
-      <Card title={`Meeting notes (${meetings.length})`}>
-        {meetings.length ? meetings.slice(0, 30).map((mt) => (
-          <View key={mt.id} style={{ gap: 6 }}>
-            <Btn kind="ghost" title={`${open === mt.id ? '▾' : '▸'} ${mt.title} · ${new Date(mt.started).toLocaleDateString()}${mt.ended ? '' : ' (recording)'}`} onPress={() => setOpen(open === mt.id ? null : mt.id)} />
-            {open === mt.id ? (
-              <View style={{ gap: 6 }}>
-                <Text style={S.body}>{mt.summary || (mt.ended ? 'No summary yet.' : 'Still recording…')}</Text>
-                <View style={[S.row, { gap: 8, flexWrap: 'wrap' }]}>
-                  <Btn kind="ghost" title="Share" onPress={() => Share.share({ message: `${mt.title}\n${new Date(mt.started).toLocaleString()}\n\n${mt.summary ?? ''}\n\nTranscript:\n${mt.transcript}` })} />
-                  {mt.ended && mt.transcript && !mt.summary ? <Btn kind="ghost" title="Write summary" onPress={() => resummarize(mt.id).catch(() => Alert.alert('Could not write the summary', 'Check your internet and try again.'))} /> : null}
-                  {mt.ended ? <Btn kind="ghost" title="Delete" onPress={() => Alert.alert('Delete these notes?', mt.title, [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => deleteMeeting(mt.id) }])} /> : null}
-                </View>
-              </View>
-            ) : null}
-          </View>
-        )) : <Text style={S.dim}>Say "Alice, take notes" at the start of a meeting. Press the glasses button or tap Stop notes when it's over.</Text>}
-        {!takingNotes() ? <Btn title="Start taking notes" onPress={() => startNotes().catch((e) => Alert.alert('Could not start', String(e?.message ?? e)))} /> : null}
-      </Card>
+      <NotesPanel />
 
       <Card title={`Notes & photos (${m.notes.length})`}>
         <View style={[S.row, { gap: 8, flexWrap: 'wrap' }]}>

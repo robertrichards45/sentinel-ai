@@ -1,3 +1,4 @@
+import Constants from 'expo-constants';
 /**
  * Alice knows what she can do and what changed. After an update she mentions the new things once (at the start
  * of the next conversation, and on the Home screen), and "what's new?" / "what can you do now?" always works.
@@ -8,6 +9,44 @@ import { readJson, writeJson } from './storage';
 import { getSettings } from './settings';
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
+  { version: '0.28.0', date: '2026-12-05', items: [
+    'Change Alice\'s voice by asking: "switch to Cedar with a British accent", "talk faster". New styles: gravelly, dramatic, whisper',
+    'Smoother conversations: she picks up where she was cut off, tries another way when something fails, keeps gym, work and personal topics apart, and asks "was that you?" when the TV talks',
+    'Alice updates herself: new versions download over the internet and start the next time you open her (Settings > App updates). Only updates signed by you are accepted. Bigger changes still need Sideloadly',
+  ] },
+  { version: '0.27.3', date: '2026-12-05', items: [
+    'Fixed: Alice closing as soon as she opened (since 0.25). The Take Notes banner called a function that was not loaded yet',
+    'Fixed: a crash in "Hey Alice" when the microphone changed (Bluetooth or glasses connecting). If Alice hits a problem while starting, she now shows it on screen and sends it to her diagnostics log instead of closing',
+    'Fixed: Alice closing as soon as she opened after sideloading (the iPhone download no longer carries the widget add-on or permissions a free Apple ID can\'t use)',
+    '"Stop listening" ends the conversation and "Hey Alice" keeps working; say "turn the microphone off" to switch the mic off completely',
+    'No more long silent pauses: Alice shows what she is doing on screen ("Checking your calendar… still here, 8 s"), and a slow action no longer freezes the conversation',
+    'Calendar: she won\'t add the same event twice, and tells you when a new event overlaps another',
+    'Workout mode: few words, timers and logging first, music left alone',
+    'What Alice can use (Settings): every permission at a glance with a one-tap Fix; say "open my settings" to jump to Alice in the Settings app',
+    'Files Alice makes are saved and she asks before opening them',
+    'Health stays unavailable in the sideloaded build (a free Apple ID can\'t carry that permission); everything else works',
+    'Clearer text, and the diagnostic log no longer sends the same entry twice',
+  ] },
+  { version: '0.26.1', date: '2026-12-05', items: [
+    'If one AI account runs out of credit mid-conversation, Alice switches to the other one and keeps talking',
+    'Music keeps its volume while you talk to Alice; "skip" keeps playing; "play my songs" and "play my Liked Songs" play your library and Favorite Songs',
+    'Timers: Alice says "your timer is done" herself, no phone notification',
+    'Self-check no longer cuts the conversation off; Alice can reach her server with the phone locked',
+    'Show Alice a photo from your library ("look at this photo"); Excel files can be opened and searched',
+    'Calendar events can span days: "an all-day trip Friday through Sunday" or "a conference Friday at 2 through Sunday at noon", and Alice reads back exactly what she saved',
+    'Find and change calendar events: "find my dentist appointment next month", "when was my last eye exam?", "move my dentist appointment to Thursday at 3"',
+    'Alice tells you truthfully which microphone, speaker and camera she is using, and notices when your glasses disconnect',
+    'Show Alice sees much more clearly, uses the newest picture, and takes a sharp close-up when you say "read this"',
+    '"Hey Alice" keeps working in the background after a conversation ends (the microphone is handed straight back instead of switching off)',
+    'Find files by voice or text: choose folders in Settings, then say "find the receipt for the tires I bought last summer". Alice searches names and contents (PDF, Word, text, and scans on iPhone) on the phone and gives you an Open button',
+    'Android: a "Alice is listening" notification keeps "Hey Alice" working in the background',
+  ] },
+  { version: '0.25.0', date: '2026-12-05', items: [
+    'One-tap Alice: put Talk to Alice or Take Notes on your Action button, add Alice widgets to your Home and Lock Screen, and add Alice to Control Center',
+    'Take Notes is rebuilt: it keeps recording with the phone locked, has Pause and Resume, saves the audio as it goes, and makes searchable notes with action items you can turn into reminders',
+    'A recording timer on your Lock Screen with a Stop button',
+    'Scan to Calendar: one photo, screenshot or PDF becomes all its events. Check and edit them, pick your shifts on a roster and the calendar to use, then save',
+  ] },
   { version: '0.24.0', date: '2026-12-04', items: [
     'A new app icon and opening screen',
     'Home now shows what\'s next on your calendar, plus one-tap shortcuts: My day, Look, Remind me and Music',
@@ -73,7 +112,8 @@ export const RELEASES: { version: string; date: string; items: string[] }[] = [
   ] },
 ];
 
-export const appVersion = () => Application.nativeApplicationVersion ?? RELEASES[0].version;
+// The JavaScript's own version (from app.json, carried by over-the-air updates), not the installed app's.
+export const appVersion = () => (Constants.expoConfig?.version as string | undefined) ?? Application.nativeApplicationVersion ?? RELEASES[0].version;
 
 let freshUpdate: string[] | null = null;
 /** Call once at app start: remembers which version you last used. */

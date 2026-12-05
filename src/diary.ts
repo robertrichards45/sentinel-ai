@@ -41,10 +41,12 @@ async function save() {
 type Sender = (events: DiaryEvent[]) => Promise<void>;
 let sender: Sender | null = null;
 export const setDiarySender = (fn: Sender) => { sender = fn; };
+let uploading = false; // one upload at a time: overlapping ones sent the same events 2-3 times (2026-12-05)
 async function upload() {
-  if (!sender || !unsent.length || getSettings().privacyMode) return;
+  if (uploading || !sender || !unsent.length || getSettings().privacyMode) return;
+  uploading = true;
   const batch = unsent.slice(0, 200);
-  try { await sender(batch); unsent.splice(0, batch.length); } catch {}
+  try { await sender(batch); unsent.splice(0, batch.length); } catch {} finally { uploading = false; }
 }
 
 // Catch JavaScript errors anywhere in the app.
