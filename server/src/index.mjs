@@ -17,6 +17,7 @@ import * as gemini from './providers/gemini.mjs';
 import * as openai from './providers/openai.mjs';
 import * as mock from './providers/mock.mjs';
 import { readPage, findPlaces } from './reader.mjs';
+import { handleGateway, recordDiag } from './gateway.mjs';
 
 const PROVIDERS = { gemini, openai };
 const providerFor = (name) => (config.mock ? mock : PROVIDERS[name]);
@@ -88,6 +89,9 @@ export const server = createServer(async (req, res) => {
       return send(res, 200, issueToken(clean(b.installId, 64)));
     }
 
+    // Read-only diagnostics gateway for Claude / ChatGPT (its own keys; see gateway.mjs).
+    if (handleGateway(req, url, (status, obj) => send(res, status, obj))) return;
+
     // Everything below needs a valid install token.
     const installId = verifyToken(req.headers.authorization);
     if (!installId) return send(res, 401, { error: 'Not signed in. Reopen the app.' });
@@ -105,6 +109,7 @@ export const server = createServer(async (req, res) => {
       for (const e of events) {
         const line = JSON.stringify({ t: Number(e?.t) || 0, k: clean(String(e?.k ?? ''), 40), d: e?.d ?? undefined }).slice(0, 1200);
         console.log(`DIAG ${who} ${line}`);
+        recordDiag(who, { t: Number(e?.t) || 0, k: clean(String(e?.k ?? ''), 40), d: JSON.parse(line).d });
       }
       return send(res, 200, { ok: true, n: events.length });
     }
@@ -175,13 +180,20 @@ export const server = createServer(async (req, res) => {
     }
 
     const mode = clean(b.mode, 32) || 'general';
-    const rt = route(mode, b.provider);
+    let rt = route(mode, b.provider);
     let audio = b.audio && typeof b.audio.base64 === 'string' && AUDIO_TYPES.includes(b.audio.mime) ? { mime: b.audio.mime, base64: b.audio.base64 } : undefined;
     let heard;
     if (audio && rt.name !== 'gemini') { // only Gemini takes audio directly; others transcribe first
       let tname = config.transcribeProvider; if (!hasKey(tname)) tname = rt.name;
-      heard = (await providerFor(tname).transcribe({ audioBase64: audio.base64, mime: audio.mime })).text;
-      b.text = heard; audio = undefined;
+      try {
+        heard = (await providerFor(tname).transcribe({ audioBase64: audio.base64, mime: audio.mime })).text;
+        b.text = heard; audio = undefined;
+      } catch (e) {
+        // Out of credit on the transcribing account: let Gemini take the audio directly instead.
+        if (!(isAccountProblem(e) && hasKey('gemini'))) throw e;
+        console.error(new Date().toISOString(), 'failover', tname, '-> gemini (audio)', String(e.message).slice(0, 120));
+        rt = { ...rt, name: 'gemini' };
+      }
     }
     const history = Array.isArray(b.history) ? b.history.slice(-24).map((h) => ({ role: h.role === 'assistant' ? 'assistant' : 'user', text: clean(h.text, 4000) })) : [];
     const args = {
