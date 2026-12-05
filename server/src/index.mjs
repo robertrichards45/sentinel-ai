@@ -17,6 +17,7 @@ import * as gemini from './providers/gemini.mjs';
 import * as openai from './providers/openai.mjs';
 import * as mock from './providers/mock.mjs';
 import { readPage, findPlaces } from './reader.mjs';
+import { handleGateway, recordDiag } from './gateway.mjs';
 
 const PROVIDERS = { gemini, openai };
 const providerFor = (name) => (config.mock ? mock : PROVIDERS[name]);
@@ -88,6 +89,9 @@ export const server = createServer(async (req, res) => {
       return send(res, 200, issueToken(clean(b.installId, 64)));
     }
 
+    // Read-only diagnostics gateway for Claude / ChatGPT (its own keys; see gateway.mjs).
+    if (handleGateway(req, url, (status, obj) => send(res, status, obj))) return;
+
     // Everything below needs a valid install token.
     const installId = verifyToken(req.headers.authorization);
     if (!installId) return send(res, 401, { error: 'Not signed in. Reopen the app.' });
@@ -105,6 +109,7 @@ export const server = createServer(async (req, res) => {
       for (const e of events) {
         const line = JSON.stringify({ t: Number(e?.t) || 0, k: clean(String(e?.k ?? ''), 40), d: e?.d ?? undefined }).slice(0, 1200);
         console.log(`DIAG ${who} ${line}`);
+        recordDiag(who, { t: Number(e?.t) || 0, k: clean(String(e?.k ?? ''), 40), d: JSON.parse(line).d });
       }
       return send(res, 200, { ok: true, n: events.length });
     }
