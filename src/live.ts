@@ -190,7 +190,11 @@ class LiveSession {
       // Other glasses (and Meta): their only mic is the hands-free one, so allow it when they are worn.
       const model = getSettings().glassesModel || 'g2';
       const headsetMic = this.useMic && (model === 'headphones' || model === 'meta');
-      AudioManager.setSystemOptions({ ios: { category: 'playAndRecord', mode: 'default', options: headsetMic ? ['allowBluetoothHFP', 'allowBluetoothA2DP', 'defaultToSpeaker', 'duckOthers'] : ['allowBluetoothA2DP', 'defaultToSpeaker', 'duckOthers'] } });
+      // Keep the session explicitly mixable. iOS rejects activation from the background with
+      // OSStatus 560557684 ("cannotInterruptOthers") when the previous category can interrupt
+      // another app. `duckOthers` is intended to mix, but declaring `mixWithOthers` as well keeps
+      // the category stable when we hand the microphone back to the background wake-word listener.
+      AudioManager.setSystemOptions({ ios: { category: 'playAndRecord', mode: 'default', options: headsetMic ? ['allowBluetoothHFP', 'allowBluetoothA2DP', 'defaultToSpeaker', 'duckOthers', 'mixWithOthers'] : ['allowBluetoothA2DP', 'defaultToSpeaker', 'duckOthers', 'mixWithOthers'] } });
       await AudioManager.setAudioSessionActivity(true);
       const t = await liveSession();
       this.endpoints = t.endpoints; this.model = t.model; this.provider = t.provider; this.token = t.token; this.transcribeModel = t.transcribeModel ?? '';
