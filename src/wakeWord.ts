@@ -9,6 +9,7 @@ import { AppState } from 'react-native';
 import { ExpoSpeechRecognitionModule } from 'expo-speech-recognition';
 import { getSettings, onSettings } from './settings';
 import { appMicBusy, phoneMicOn, setMicHandoff } from './micState';
+import { cannotInterruptOthers } from './wakeWordCore';
 import { onSpeaking } from './voice';
 import { live } from './live';
 import { wakeInterrupted, updateKeepAlive, setLiveCheck, off as keepAliveOff } from './keepAlive';
@@ -88,7 +89,8 @@ function ended() {
 let endWaiters: (() => void)[] = [];
 ExpoSpeechRecognitionModule.addListener('end', () => { const w = endWaiters; endWaiters = []; w.forEach((f) => f()); ended(); });
 ExpoSpeechRecognitionModule.addListener('error', (e: any) => {
-  if (e?.error === 'audio-capture' && inBg()) { blockedInBg = true; running = false; note('wake-bg-blocked', { msg: String(e?.message ?? '').slice(0, 80) }); return; }
+  // iOS refused the mic in the background ('!int' and similar): wait for Alice to be opened, don't retry.
+  if (inBg() && (cannotInterruptOthers(e) || e?.error === 'audio-capture')) { blockedInBg = true; running = false; note('wake-bg-blocked', { msg: String(e?.message ?? '').slice(0, 80) }); return; }
   if (e?.error === 'interrupted') wakeInterrupted(); ended(); if (e?.error && e.error !== 'no-speech' && e.error !== 'aborted') note('wake-error', { error: e.error, msg: e.message }); });
 
 async function setEnabled(on: boolean) {
