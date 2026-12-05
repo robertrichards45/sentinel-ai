@@ -75,27 +75,26 @@ jobs:
             -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             | tail -n 80
-      # The unsigned build carries no entitlements, so Sideloadly signed Alice without HealthKit ("Missing
-      # com.apple.developer.healthkit entitlement", diary 2026-12-05). Embed them with an ad-hoc signature;
-      # Sideloadly re-signs and keeps the ones your Apple ID is allowed to use.
-      - name: Embed entitlements (ad-hoc signature)
-        run: |
-          APP=$(ls -d build/Build/Products/Release-iphoneos/*.app | head -n1); NAME=$(basename "$APP" .app)
-          for F in "$APP"/Frameworks/* "$APP"/PlugIns/*.appex/Frameworks/*; do [ -e "$F" ] && codesign --force --sign - --timestamp=none "$F"; done
-          for X in "$APP"/PlugIns/*.appex; do
-            [ -d "$X" ] || continue
-            E=$(ls targets/*/generated.entitlements 2>/dev/null | head -n1)
-            if [ -n "$E" ]; then codesign --force --sign - --entitlements "$E" --timestamp=none "$X"; else codesign --force --sign - --timestamp=none "$X"; fi
-          done
-          E=$(ls ios/*/*.entitlements | grep -v Pods | head -n1); echo "app entitlements: $E"; cat "$E"
-          codesign --force --sign - --entitlements "$E" --timestamp=none "$APP"
-          codesign -d --entitlements :- "$APP" | head -n 40
+      # Two packages:
+      #  - Alice.ipa (the one to sideload): no extensions and no embedded entitlements. Free Apple IDs can't
+      #    use push or the widget extension's capabilities, and builds that carried them crashed on launch with
+      #    Sideloadly (0.25 widget, 0.27 entitlements, 2026-12-05). This is the shape that last worked (0.24).
+      #  - Alice-full.ipa: widgets, Live Activity, Health and push entitlements embedded (ad-hoc), for signing
+      #    with a paid developer account.
       - name: Package .ipa
         run: |
-          mkdir -p Payload
-          cp -R build/Build/Products/Release-iphoneos/*.app Payload/
+          APP=$(ls -d build/Build/Products/Release-iphoneos/*.app | head -n1)
+          rm -rf Payload Full && mkdir -p Payload Full/Payload
+          cp -R "$APP" Payload/ && cp -R "$APP" Full/Payload/
+          rm -rf Payload/*.app/PlugIns
           zip -qry SENTINEL-AI-unsigned.ipa Payload
-          ls -lh SENTINEL-AI-unsigned.ipa
+          FA=$(ls -d Full/Payload/*.app)
+          for F in "$FA"/Frameworks/* "$FA"/PlugIns/*.appex/Frameworks/*; do [ -e "$F" ] && codesign --force --sign - --timestamp=none "$F" || true; done
+          for X in "$FA"/PlugIns/*.appex; do [ -d "$X" ] || continue; E=$(ls targets/*/generated.entitlements 2>/dev/null | head -n1); if [ -n "$E" ]; then codesign --force --sign - --entitlements "$E" --timestamp=none "$X"; else codesign --force --sign - --timestamp=none "$X"; fi; done
+          E=$(ls ios/*/*.entitlements | grep -v Pods | head -n1); codesign --force --sign - --entitlements "$E" --timestamp=none "$FA"
+          (cd Full && zip -qry ../Alice-full-unsigned.ipa Payload)
+          unzip -l SENTINEL-AI-unsigned.ipa | grep -c "PlugIns/" || echo "sideload ipa: no extensions"
+          ls -lh SENTINEL-AI-unsigned.ipa Alice-full-unsigned.ipa
       - uses: actions/upload-artifact@v4
         with:
           name: Alice-unsigned-ipa
@@ -111,9 +110,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           VER=$(node -p "require('./app.json').expo.version")
-          cp SENTINEL-AI-unsigned.ipa "Alice-$VER-preview.ipa"
+          cp SENTINEL-AI-unsigned.ipa "Alice-$VER-preview.ipa"; cp Alice-full-unsigned.ipa "Alice-$VER-preview-full.ipa"
           gh release delete preview --yes --cleanup-tag 2>/dev/null || true
-          gh release create preview "Alice-$VER-preview.ipa" --title "Alice $VER preview (${GITHUB_REF_NAME})" --notes "Preview from branch ${GITHUB_REF_NAME}, ${GITHUB_SHA::7}. Not the everyday build." --prerelease --latest=false
+          gh release create preview "Alice-$VER-preview.ipa" "Alice-$VER-preview-full.ipa" --title "Alice $VER preview (${GITHUB_REF_NAME})" --notes "Preview from branch ${GITHUB_REF_NAME}, ${GITHUB_SHA::7}. Not the everyday build." --prerelease --latest=false
       - name: Publish as latest release
         if: github.ref == 'refs/heads/main'
         env:
