@@ -45,3 +45,6 @@ dist-check/
 *.ipa
 .env*
 
+
+# The update-signing certificate is public (the private key is never in the repo).
+!certs/certificate.pem

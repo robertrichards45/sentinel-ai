@@ -771,6 +771,24 @@
   }
  },
  {
+  "name": "set_voice",
+  "description": "Change your own voice (marin, cedar, coral, sage, shimmer, alloy, ash, ballad, echo, verse), style/accent (natural, american, british, futuristic, refined, calm, energetic…) or speaking speed (0.5-1.6), when the user asks. Never imitate a real person's voice.",
+  "parameters": {
+   "type": "OBJECT",
+   "properties": {
+    "voice": {
+     "type": "STRING"
+    },
+    "style": {
+     "type": "STRING"
+    },
+    "speed": {
+     "type": "NUMBER"
+    }
+   }
+  }
+ },
+ {
   "name": "open_settings",
   "description": "Open Alice's page in the iPhone Settings app so the user can turn on a permission that is off (location, microphone, contacts, photos…). Use after self_check reports something not working.",
   "parameters": {

@@ -43,6 +43,7 @@ import { findFiles, openNth } from './fileSearch';
 import { requestPhoto } from './triggers';
 import { openAppSettings } from './permissions';
 import { openMadeFile } from './makeFile';
+import { VOICES, VOICE_STYLES } from './voice';
 import { describeDevices } from './deviceRouteCore';
 import { addEvent, findEvents, editEvent, readList as readEvents, rememberList, fromLastList, describeFound, CalendarError } from './calendarKit';
 import { titleScore } from './calendarCore';
@@ -367,6 +368,24 @@ async function runActionInner(a: Action): Promise<string> {
     // Live voice handles look_closer itself (it needs the open camera); in typed chat, point to a photo.
     case 'look_closer': return 'To read something small, tap Take photo and hold the phone steady, or open Show Alice in a live conversation and say "read this".';
     case 'open_made_file': return openMadeFile();
+    case 'set_voice': {
+      // Voices and styles are Alice's built-in ones (no imitation of real people).
+      const patch: any = {}; const said: string[] = [];
+      if (a.voice) {
+        const v = VOICES.find((x) => x.id === a.voice || x.label.toLowerCase() === a.voice || x.feel.toLowerCase().includes(a.voice!));
+        if (!v) return `I don't have a voice called ${a.voice}. I can be ${VOICES.map((x) => `${x.label} (${x.feel.toLowerCase()})`).join(', ')}.`;
+        patch.voice = v.id; said.push(`voice ${v.label}`);
+      }
+      if (a.style) {
+        const st = VOICE_STYLES.find((x) => x.id === a.style || x.label.toLowerCase() === a.style || x.label.toLowerCase().includes(a.style!) || x.style.includes(a.style!));
+        if (!st) return `I don't have a ${a.style} style. Styles: ${VOICE_STYLES.map((x) => x.label).join(', ')}.`;
+        patch.voiceStyle = st.id; said.push(`${st.label} style`);
+      }
+      if (a.speed) { patch.speechRate = +a.speed.toFixed(1); said.push(`speed ${patch.speechRate}`); }
+      await updateSettings(patch);
+      restartLiveSoon();
+      return `Switched to ${said.join(', ')}. You'll hear it in a second.`;
+    }
     case 'open_settings': await openAppSettings().catch(() => {}); return 'Opening my page in Settings. Turn on what I need, then come back.';
     case 'show_photo': return requestPhoto() ? 'Opening your photos. Pick the picture and I\'ll look at it.' : 'Open Alice on the main screen and tap the photo button, then pick the picture.';
     case 'find_files': return (await findFiles(a.query)).said;

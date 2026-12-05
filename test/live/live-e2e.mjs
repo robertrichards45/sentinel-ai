@@ -63,6 +63,7 @@ const CASES = [
   ['read small print', 'Read this label to me, the small print.', any('look_closer')],
   ['find a file', 'Find the receipt for the tires I bought last summer.', any('find_files')],
   ['open file', 'Open the second one.', any('open_file')],
+  ['change voice', 'Switch your voice to Cedar with a British accent.', any('set_voice')],
   ['capabilities', 'What can you do?', any('capabilities', 'whats_new') ],
 ];
 

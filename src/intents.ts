@@ -77,6 +77,7 @@ export type Action =
   | { type: 'look_closer' }
   | { type: 'show_photo' }
   | { type: 'open_settings' }
+  | { type: 'set_voice'; voice?: string; style?: string; speed?: number }
   | { type: 'open_made_file' }
   | { type: 'find_files'; query: string }
   | { type: 'open_file'; n?: number }
@@ -220,6 +221,12 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
     case 'look_closer': return { type: 'look_closer' };
     case 'show_photo': return { type: 'show_photo' };
     case 'open_settings': return { type: 'open_settings' };
+    case 'set_voice': {
+      const voice = typeof a.voice === 'string' ? a.voice.trim().toLowerCase().slice(0, 30) : undefined;
+      const style = typeof a.style === 'string' ? a.style.trim().toLowerCase().slice(0, 40) : undefined;
+      const speed = Number.isFinite(+a.speed) ? Math.min(1.6, Math.max(0.5, +a.speed)) : undefined;
+      return voice || style || speed ? { type: 'set_voice', voice, style, speed } : null;
+    }
     case 'open_made_file': return { type: 'open_made_file' };
     case 'find_files': return typeof a.query === 'string' && a.query.trim() ? { type: 'find_files', query: a.query.trim().slice(0, 200) } : null;
     case 'open_file': return { type: 'open_file', n: Number.isFinite(+a.n) && +a.n >= 1 ? Math.floor(+a.n) : undefined };
@@ -314,6 +321,7 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"find_files","query":"receipt for the tires I bought last summer"}   search files in the folders the user approved, by name AND contents (PDF, Word, scans); use the user's own words
 {"type":"open_file","n":1}   open file n from the last file search (default 1)
 {"type":"open_made_file"}   open the file Alice just made, only after the user says yes
+{"type":"set_voice","voice":"cedar","style":"british","speed":1.1}   change Alice's own voice, accent/style or speaking speed (any of the three)
 {"type":"open_settings"}   open Alice's page in the iPhone Settings app to turn on a permission (location, microphone…)
 {"type":"show_photo"}   let the user pick a picture from their photo library to show Alice ("look at this photo", "I want to show you my workout plan picture")
 {"type":"device_status"}   which mic, speaker and camera Alice is really using ("are you using my glasses?")

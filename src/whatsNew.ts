@@ -10,6 +10,8 @@ import { getSettings } from './settings';
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
   { version: '0.28.0', date: '2026-12-05', items: [
+    'Change Alice\'s voice by asking: "switch to Cedar with a British accent", "talk faster". New styles: gravelly, dramatic, whisper',
+    'Smoother conversations: she picks up where she was cut off, tries another way when something fails, keeps gym, work and personal topics apart, and asks "was that you?" when the TV talks',
     'Alice updates herself: new versions download over the internet and start the next time you open her (Settings > App updates). Only updates signed by you are accepted. Bigger changes still need Sideloadly',
   ] },
   { version: '0.27.3', date: '2026-12-05', items: [
