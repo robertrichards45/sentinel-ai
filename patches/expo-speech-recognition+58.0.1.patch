@@ -1,0 +1,106 @@
+diff --git a/node_modules/expo-speech-recognition/ios/ExpoSRCatch.h b/node_modules/expo-speech-recognition/ios/ExpoSRCatch.h
+new file mode 100644
+index 0000000..86b2e14
+--- /dev/null
++++ b/node_modules/expo-speech-recognition/ios/ExpoSRCatch.h
+@@ -0,0 +1,9 @@
++#import <Foundation/Foundation.h>
++NS_ASSUME_NONNULL_BEGIN
++/// Runs a block and turns an Objective-C exception (which Swift can't catch) into an NSError.
++/// AVAudioEngine throws one when the microphone's format changes under it (Bluetooth / sample-rate change);
++/// uncaught, it killed the whole app (Alice crash report 2026-12-04, -[AVAudioEngine connect:to:format:]).
++@interface ExpoSRCatch : NSObject
+++ (BOOL)tryBlock:(void (NS_NOESCAPE ^)(void))block error:(NSError * _Nullable * _Nullable)error;
++@end
++NS_ASSUME_NONNULL_END
+diff --git a/node_modules/expo-speech-recognition/ios/ExpoSRCatch.m b/node_modules/expo-speech-recognition/ios/ExpoSRCatch.m
+new file mode 100644
+index 0000000..19a0b9b
+--- /dev/null
++++ b/node_modules/expo-speech-recognition/ios/ExpoSRCatch.m
+@@ -0,0 +1,10 @@
++#import "ExpoSRCatch.h"
++@implementation ExpoSRCatch
+++ (BOOL)tryBlock:(void (NS_NOESCAPE ^)(void))block error:(NSError **)error {
++  @try { block(); return YES; }
++  @catch (NSException *e) {
++    if (error) *error = [NSError errorWithDomain:@"expo.speech.audio" code:1 userInfo:@{ NSLocalizedDescriptionKey: [NSString stringWithFormat:@"Microphone format changed (%@): %@", e.name, e.reason ?: @""] }];
++    return NO;
++  }
++}
++@end
+diff --git a/node_modules/expo-speech-recognition/ios/ExpoSpeechRecognizer.swift b/node_modules/expo-speech-recognition/ios/ExpoSpeechRecognizer.swift
+index b278425..99afeeb 100644
+--- a/node_modules/expo-speech-recognition/ios/ExpoSpeechRecognizer.swift
++++ b/node_modules/expo-speech-recognition/ios/ExpoSpeechRecognizer.swift
+@@ -348,7 +348,10 @@ actor ExpoSpeechRecognizer: ObservableObject {
+     }
+ 
+     let inputNode = audioEngine.inputNode
+-    let audioFormat = Self.getAudioFormat(forEngine: audioEngine)
++    // Alice patch: use the microphone hardware's current format (the node's cached output format can be
++    // stale after a Bluetooth or sample-rate change), and turn AVAudioEngine's exception into an error.
++    let hwFormat = inputNode.inputFormat(forBus: 0)
++    let audioFormat = hwFormat.sampleRate > 0 && hwFormat.channelCount > 0 ? hwFormat : Self.getAudioFormat(forEngine: audioEngine)
+ 
+     guard !Self.audioInputIsBusy(audioFormat) else {
+       print("expo-speech-recognition: ERROR - input is busy \(audioFormat)")
+@@ -357,7 +360,13 @@ actor ExpoSpeechRecognizer: ObservableObject {
+ 
+     let mixerNode = AVAudioMixerNode()
+     audioEngine.attach(mixerNode)
+-    audioEngine.connect(inputNode, to: mixerNode, format: audioFormat)
++    var connectError: NSError?
++    let connected = ExpoSRCatch.tryBlock({ audioEngine.connect(inputNode, to: mixerNode, format: audioFormat) }, error: &connectError)
++    if !connected {
++      print("expo-speech-recognition: ERROR - \(connectError?.localizedDescription ?? "connect failed")")
++      self.audioEngine = nil
++      throw RecognizerError.audioInputBusy
++    }
+ 
+     // Configure voice processing if enabled
+     if options.iosVoiceProcessingEnabled == true {
+@@ -386,18 +395,31 @@ actor ExpoSpeechRecognizer: ObservableObject {
+       )
+     }
+ 
+-    try Self.prepareEngine(
+-      audioEngine: audioEngine,
+-      mixerNode: mixerNode,
+-      options: options,
+-      request: request,
+-      audioFileRef: self.audioFileRef,
+-      volumeChangeHandler: { volume in
+-        Task { @MainActor in
+-          self.volumeChangeHandler?(volume)
+-        }
+-      }
+-    )
++    // Alice patch: installTap / connect / start can also raise an Objective-C exception on a format change.
++    var prepareError: Error?
++    let fileRef = self.audioFileRef
++    let prepared = ExpoSRCatch.tryBlock({
++      do {
++        try Self.prepareEngine(
++          audioEngine: audioEngine,
++          mixerNode: mixerNode,
++          options: options,
++          request: request,
++          audioFileRef: fileRef,
++          volumeChangeHandler: { volume in
++            Task { @MainActor in
++              self.volumeChangeHandler?(volume)
++            }
++          }
++        )
++      } catch { prepareError = error }
++    }, error: &connectError)
++    if !prepared {
++      print("expo-speech-recognition: ERROR - \(connectError?.localizedDescription ?? "prepare failed")")
++      self.audioEngine = nil
++      throw RecognizerError.audioInputBusy
++    }
++    if let prepareError { throw prepareError }
+ 
+     if !options.continuous {
+       invalidateAndScheduleTimer()

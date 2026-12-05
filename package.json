@@ -50,6 +50,7 @@
   "devDependencies": {
     "@bacons/apple-targets": "^5.0.0",
     "@types/react": "~19.3.0",
+    "patch-package": "^8.0.1",
     "tsx": "^4.23.15",
     "typescript": "~6.0.3"
   },
@@ -58,7 +59,8 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "logs:triage": "node scripts/triage-logs.mjs"
+    "logs:triage": "node scripts/triage-logs.mjs",
+    "postinstall": "patch-package"
   },
   "private": true
 }
