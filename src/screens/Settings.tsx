@@ -18,6 +18,7 @@ import { allModes } from '../modeStore';
 import { connSecret, homeControl } from '../connections';
 import { connectGmail, disconnectGmail, gmailConnected, gmailConfigured } from '../gmail';
 import { showTour } from '../triggers';
+import { Repwright } from './Repwright';
 
 const STATUS_COLOR: Record<Status, string> = { tested: C.mint, built: C.violet, partial: C.amber, blocked: C.red, unsupported: C.sub, proposed: C.sub };
 
@@ -55,6 +56,7 @@ export default function Settings() {
   return (
     <ScrollView style={S.screen} contentContainerStyle={S.pad} keyboardShouldPersistTaps="handled">
       <Title>Settings</Title>
+      <Repwright />
 
       <Card title="Alice's AI" right={<Pill dot text={srv ? (srv.ok ? 'Online' : 'Offline') : 'Checking'} color={srv ? (srv.ok ? C.mint : C.red) : C.amber} />}>
         <Text style={S.dim}>{srv?.detail ?? 'Checking the connection…'}</Text>

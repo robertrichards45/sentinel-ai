@@ -23,6 +23,7 @@ import { useGlasses } from './src/hooks';
 import { onGlassesButton } from './src/glassesState';
 import { requestListen, isTalkLink, onWake, parseAliceLink } from './src/triggers';
 import { readThis } from './src/readAloud';
+import { ALICE_TRAINING_LINK } from './src/repwrightCore';
 import * as Calendar from 'expo-calendar';
 import { speakRecap, recapReady } from './src/recap';
 import { speak } from './src/voice';
@@ -162,6 +163,11 @@ function Shell() {
     const offSetup = onSettings((st) => { if (!st.glassesModel) setNeedsSetup(true); });
     wakeWordReady();
     const link = (u?: string | null) => {
+      if (u === ALICE_TRAINING_LINK || u === ALICE_TRAINING_LINK + '/') {
+        setCoverFull(true);
+        setTab('settings');
+        return;
+      }
       if (isTalkLink(u)) return talk();
       const l = parseAliceLink(u);
       if (l?.kind === 'recap') speakRecap();

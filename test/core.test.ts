@@ -4,6 +4,7 @@ import { markdownToDocx, sheetsToXlsx, slidesToPptx } from '../src/officeCore';
 import { parseDocReply, parseSheetsReply, parseSlidesReply } from '../src/makeFileCore';
 import { recall, dateRange } from '../src/recallCore';
 import { appUrl, androidPackage } from '../src/appsCore';
+import { parseRepwright } from '../src/repwrightCore';
 import { isWide, splitWidths, isCoverShape, isFoldModel } from '../src/layoutCore';
 import { openaiTools, openaiVoice } from '../src/liveCore';
 import { planOrder, storeLink } from '../src/shopCore';
@@ -41,6 +42,26 @@ const check = (name: string, ok: boolean, got?: unknown) => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok ? '' : '  got: ' + JSON.stringify(got)}`);
   if (!ok) fails++;
 };
+
+// ---- RepWright backup and training export ----
+const repwrightBackup = {
+  app: 'Repwright', version: 1, exported: '2026-12-05T17:00:00Z',
+  state: { activeProgramId: 'lifting', startDate: '2026-11-30', profile: { name: 'Private' } },
+  programs: [{ id: 'lifting', name: 'Strength', weeksTotal: 12, blocks: [
+    { name: 'Base', weeks: [1, 2], days: [{ dow: 1, name: 'Legs', items: [] }] },
+  ] }],
+  sessions: [{ start: 10_000, name: 'Legs', setCount: 8 }, { start: 5_000, name: 'Chest', setCount: 4 }],
+  meals: { '2026-12-05': [] },
+};
+const { training, summary } = parseRepwright(JSON.stringify(repwrightBackup));
+check('RepWright link opens today', appUrl('the Rep Wright app')?.url === 'repwright://today');
+check('RepWright import picks active program and newest session', summary.program?.weeksTotal === 12 &&
+  summary.program.blocks[0].days[0].dow === 1 && summary.sessionCount === 2 && summary.latest?.name === 'Legs');
+check('RepWright stored export preserves summary and drops private fields', !JSON.stringify(training).includes('Private') &&
+  !('meals' in training) && JSON.stringify(parseRepwright(JSON.stringify(training)).summary) === JSON.stringify(summary));
+let unrelatedRejected = false;
+try { parseRepwright(JSON.stringify({ ...repwrightBackup, app: 'Other' })); } catch { unrelatedRejected = true; }
+check('RepWright rejects unrelated exports', unrelatedRejected);
 
 // ---- EXIF month repair (pure) ----
 check('EXIF month fix 10->11', fixedExifDate('2026:10:25 18:10:09', '20261125181008.jpeg') === '2026:11:25 18:10:09');
