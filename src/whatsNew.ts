@@ -8,6 +8,9 @@ import { readJson, writeJson } from './storage';
 import { getSettings } from './settings';
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
+  { version: '0.24.2', date: '2026-12-06', items: [
+    'Open RepWright by voice or import a training file in Settings',
+  ] },
   { version: '0.24.0', date: '2026-12-04', items: [
     'A new app icon and opening screen',
     'Home now shows what\'s next on your calendar, plus one-tap shortcuts: My day, Look, Remind me and Music',
