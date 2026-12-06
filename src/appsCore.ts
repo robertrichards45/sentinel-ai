@@ -1,5 +1,8 @@
 /** "Open Spotify": the iPhone URL each app answers to (pure, unit-tested). */
+import { REPWRIGHT_LINK } from './repwrightCore';
+
 const APPS: [RegExp, string, string][] = [
+  [/^rep ?wrigh?t$/, REPWRIGHT_LINK, 'RepWright'],
   [/^(apple )?maps?$/, 'maps://', 'Maps'], [/^google maps$/, 'comgooglemaps://', 'Google Maps'], [/^waze$/, 'waze://', 'Waze'],
   [/^(apple )?music$/, 'music://', 'Music'], [/^spotify$/, 'spotify://', 'Spotify'], [/^(youtube|you tube)$/, 'youtube://', 'YouTube'], [/^youtube music$/, 'youtubemusic://', 'YouTube Music'], [/^pandora$/, 'pandora://', 'Pandora'], [/^podcasts?$/, 'podcasts://', 'Podcasts'], [/^audible$/, 'audible://', 'Audible'],
   [/^netflix$/, 'nflx://', 'Netflix'], [/^hulu$/, 'hulu://', 'Hulu'], [/^(disney ?plus|disney\+)$/, 'disneyplus://', 'Disney+'], [/^(prime video|amazon prime video)$/, 'aiv://', 'Prime Video'], [/^(hbo ?max|max)$/, 'hbomax://', 'Max'],
