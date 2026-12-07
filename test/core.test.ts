@@ -304,6 +304,26 @@ check('mode pack: 1 added, 2 rejected', imp.added.length === 1 && imp.added[0].i
   const now = new Date(2026, 10, 26, 20, 0);
   const c1 = parseClock('7 am', now)!; check('clock 7am tomorrow', c1.getDate() === 27 && c1.getHours() === 7);
   const c2 = parseClock('9:30', now)!; check('clock 9:30 tonight', c2.getDate() === 26 && c2.getHours() === 21 && c2.getMinutes() === 30, c2.toString());
+  // AL-43-02 / AL-36-07: next-clock semantics, especially midnight/noon.
+  const clockCases: [string, number, number, number, number, number, number][] = [
+    ['12', 26, 10, 0, 26, 12, 0], ['12', 26, 14, 0, 27, 0, 0],
+    ['12:30', 26, 13, 0, 27, 0, 30], ['12:30', 26, 0, 15, 26, 0, 30],
+    ['7 am', 26, 20, 0, 27, 7, 0], ['9:30', 26, 20, 0, 26, 21, 30],
+    ['7', 26, 21, 0, 27, 7, 0], ['12 am', 26, 10, 0, 27, 0, 0],
+    ['12 pm', 26, 10, 0, 26, 12, 0], ['23:10', 26, 20, 0, 26, 23, 10],
+    ['7', 26, 7, 0, 26, 19, 0], ['0:30', 26, 1, 0, 27, 0, 30],
+    ['7 in the morning', 26, 20, 0, 27, 7, 0], ['7 tonight', 26, 12, 0, 26, 19, 0],
+  ];
+  for (const [label, day, hour, minute, expectedDay, expectedHour, expectedMinute] of clockCases) {
+    const at = new Date(2026, 10, day, hour, minute);
+    const before = at.getTime();
+    const actual = parseClock(label, at);
+    check('clock next occurrence ' + label + ' at ' + at.toISOString(), !!actual && actual > at && at.getTime() === before &&
+      actual.getDate() === expectedDay && actual.getHours() === expectedHour && actual.getMinutes() === expectedMinute, actual?.toString());
+  }
+  for (const label of ['13 pm', '0 am', '25:00', '7:99', 'not a time']) {
+    check('clock rejects ' + label, parseClock(label, now) === null);
+  }
   const o = (t: string) => parseOffline(t, ['Lights Off'], now) as any;
   check('offline timer', o('Hey Alice set a timer for 10 minutes')?.action?.seconds === 600);
   check('offline alarm', o('wake me up at 6:15 am')?.action?.type === 'alarm');
