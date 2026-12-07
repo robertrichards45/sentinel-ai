@@ -20,6 +20,16 @@ export function gmailText(payload: any): string {
 
 const enc = (s: string) => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s, 'utf8').toString('base64')}?=`);
 export function buildRaw(m: { to: string; subject: string; body: string; inReplyTo?: string }): string {
+  // Prevent CR/LF/control injection into MIME headers. Never reinterpret a second recipient.
+  const safeHeader = (value: string) => !/[\x00-\x1f\x7f]/.test(value);
+  if (!safeHeader(m.to) || !safeHeader(m.subject) || (m.inReplyTo && !safeHeader(m.inReplyTo))) {
+    throw new Error('Invalid email header.');
+  }
+  if (!/^[^\s<>@,;:"]+@[^\s<>@,;:"]+\.[^\s<>@,;:"]+$/.test(m.to.trim()) &&
+      !/^[^<>]*<[^\s<>@,;:"]+@[^\s<>@,;:"]+\.[^\s<>@,;:"]+>$/.test(m.to.trim())) {
+    throw new Error('A single valid email address is required.');
+  }
+  if (m.inReplyTo && !/^<[^<>\s]+>$/.test(m.inReplyTo)) throw new Error('Invalid message reference.');
   return [
     `To: ${m.to}`,
     `Subject: ${enc(m.subject)}`,

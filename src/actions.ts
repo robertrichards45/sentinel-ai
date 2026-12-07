@@ -33,6 +33,7 @@ import { restartLiveSoon } from './liveRestart';
 import { respond } from './ai';
 import { readJson, writeJson } from './storage';
 import { agendaText } from './agenda';
+import { calendarConflicts } from './calendarConflictCore';
 import { goToSleep } from './quiet';
 import { note, flushDiary } from './diary';
 import { Alert, Linking } from 'react-native';
@@ -156,9 +157,18 @@ async function runActionInner(a: Action): Promise<string> {
     }
     case 'event': {
       const start = new Date(a.start), end = new Date(start.getTime() + a.durationMin * 60000);
-      if (!(await confirm('Add calendar event?', `${a.title}\n${start.toLocaleString()} (${a.durationMin} min)`))) return 'Event cancelled.';
+      if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start) return "I didn't catch a valid date and duration for that.";
       const p = await Calendar.requestCalendarPermissions();
       if (p.status !== 'granted') return 'I need Calendar permission to do that.';
+      // Read all accessible calendars before attempting a write. Do not silently double-book.
+      try {
+        const cals = await Calendar.getCalendars('event' as any);
+        if (!cals.length) return 'No calendar is accessible. I did not add the event.';
+        const conflicts = calendarConflicts(await Calendar.listEvents(cals, start, end) as any, start, end, a.title);
+        if (conflicts.some((c) => c.duplicate)) return 'An event with that title and time is already on your calendar. I did not add a duplicate.';
+        if (conflicts.length) return `That overlaps with ${conflicts.slice(0, 3).map((c) => c.title + ' (' + new Date(c.start).toLocaleString() + ')').join('; ')}${conflicts.length > 3 ? ' and other events' : ''}. I did not add it. Choose another time or add it manually if intentional.`;
+      } catch { return 'I could not check your calendar for conflicts, so I did not add the event. Try again.'; }
+      if (!(await confirm('Add calendar event?', `${a.title}\n${start.toLocaleString()} (${a.durationMin} min)`))) return 'Event cancelled.';
       const cal = await writableCalendar();
       // With a place: estimate the drive and add a "time to leave" alert (10 minutes of slack, no live traffic).
       let leaveNote = '';

@@ -12,7 +12,7 @@ const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
 const id = (now: number) => now.toString(36) + Math.random().toString(36).slice(2, 6);
 
 export function addFact(m: MemoryState, text: string, now = Date.now()): MemoryState {
-  if (m.facts.some((f) => norm(f.text) === norm(text))) return m;
+  if (!norm(text) || m.facts.some((f) => norm(f.text) === norm(text))) return m;
   return { ...m, facts: [...m.facts, { id: id(now), text, created: now }].slice(-MAX_FACTS) };
 }
 
@@ -28,11 +28,13 @@ export function overlap(text: string, match: string): number {
 
 export function forget(m: MemoryState, match: string): { state: MemoryState; removed: number } {
   const k = norm(match);
+  if (!k) return { state: m, removed: 0 };
   let facts = m.facts.filter((f) => !norm(f.text).includes(k));
   // Nothing matched word-for-word: drop the single closest fact if it's clearly the one meant.
   if (facts.length === m.facts.length && m.facts.length) {
-    const best = m.facts.map((f) => ({ f, s: overlap(f.text, match) })).sort((x, y) => y.s - x.s)[0];
-    if (best.s >= 0.6) facts = m.facts.filter((f) => f !== best.f);
+    const ranked = m.facts.map((f) => ({ f, s: overlap(f.text, match) })).sort((x, y) => y.s - x.s);
+    const best = ranked[0];
+    if (best.s >= 0.6 && best.s > (ranked[1]?.s ?? 0)) facts = m.facts.filter((f) => f !== best.f);
   }
   const notes = m.notes.filter((n) => !norm(n.text).includes(k));
   return { state: { ...m, facts, notes }, removed: m.facts.length - facts.length + m.notes.length - notes.length };

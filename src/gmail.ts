@@ -7,12 +7,13 @@
  */
 import * as WebBrowser from 'expo-web-browser';
 import * as Crypto from 'expo-crypto';
-import { Platform } from 'react-native';
+import { Alert, AppState, Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import Constants from 'expo-constants';
 import { Contact, ContactField, requestPermissionsAsync as contactsPermission } from 'expo-contacts';
 import { Buffer } from 'buffer';
 import { note } from './diary';
+import { getSettings } from './settings';
 import { gmailText, buildRaw, Msg, describeList } from './gmailCore';
 
 const CLIENT_ID: string = (Constants.expoConfig?.extra as any)?.googleIosClientId ?? '';
@@ -25,6 +26,8 @@ const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
 let access: { token: string; exp: number } | null = null;
 let lastList: Msg[] = [];
 let lastOpened: Msg | null = null;
+let accountEpoch = 0;
+let writeBusy = false;
 
 const b64url = (b: Uint8Array | Buffer) => Buffer.from(b).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
@@ -49,12 +52,13 @@ export async function connectGmail(): Promise<string> {
   }).then((x) => x.json());
   if (!tok.refresh_token) { note('gmail-error', { step: 'token', err: tok.error ?? 'no refresh' }); return 'Google didn\'t give access. Try Connect Gmail again.'; }
   await SecureStore.setItemAsync('gmail-refresh', tok.refresh_token, KC);
+  accountEpoch++; lastList = []; lastOpened = null;
   access = { token: tok.access_token, exp: Date.now() + (tok.expires_in - 60) * 1000 };
   note('gmail-connected', {});
   return 'Gmail connected. Ask me "any new emails?"';
 }
 
-export async function disconnectGmail() { await SecureStore.deleteItemAsync('gmail-refresh', KC).catch(() => {}); access = null; lastList = []; }
+export async function disconnectGmail() { accountEpoch++; access = null; lastList = []; lastOpened = null; await SecureStore.deleteItemAsync('gmail-refresh', KC).catch(() => {}); }
 
 async function token(): Promise<string> {
   if (access && Date.now() < access.exp) return access.token;
@@ -70,6 +74,7 @@ async function token(): Promise<string> {
 }
 
 async function api(path: string, init: RequestInit = {}): Promise<any> {
+  if (getSettings().privacyMode) throw new Error('Privacy mode is on. Gmail is unavailable.');
   const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 15000);
   try {
     const r = await fetch(`${API}${path}`, { ...init, signal: ctl.signal, headers: { Authorization: `Bearer ${await token()}`, 'Content-Type': 'application/json', ...(init.headers ?? {}) } });
@@ -105,7 +110,7 @@ export async function readEmail(which?: string | number): Promise<string> {
   if (!m) return 'Which email? Say "any new emails?" first, then "read the first one".';
   const full = await api(`/messages/${m.id}?format=full`);
   lastOpened = { ...m, ...toMsg(full) };
-  if ((full.labelIds ?? []).includes('UNREAD')) api(`/messages/${m.id}/modify`, { method: 'POST', body: JSON.stringify({ removeLabelIds: ['UNREAD'] }) }).catch(() => {});
+  // Reading or summarizing should not silently change the unread state.
   return `From ${lastOpened.from.replace(/<.*>/, '').trim()}, "${lastOpened.subject}": ${gmailText(full.payload).slice(0, 2500) || lastOpened.snippet}`;
 }
 
@@ -115,34 +120,64 @@ async function emailFor(who: string): Promise<string | null> {
   if (!p?.granted) return null;
   const fields = [ContactField.FULL_NAME, ContactField.NICKNAME, ContactField.EMAILS] as const;
   const list: any[] = await Contact.getAllDetails(fields as any, { name: who }).catch(() => []);
-  const c = list.find((x) => (x.emails ?? []).length);
-  return c ? String(c.emails[0].address ?? c.emails[0].email ?? '') || null : null;
+  const addresses = [...new Set<string>(list.flatMap((c) => (c.emails ?? []).map((e: any) => String(e.address ?? e.email ?? '').trim().toLowerCase())).filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)))];
+  return addresses.length === 1 ? addresses[0] : null;
 }
 
-/** Only call after the user confirmed the exact message. */
+/** Native approval is mandatory for external mail writes; a model saying "yes" is not authorization.
+ * No background sends. One pending write at a time, with expiration and account-change protection. */
+async function approvedMailWrite(title: string, preview: string, epoch: number, write: () => Promise<string>): Promise<string> {
+  if (writeBusy) return 'Another email action is awaiting approval. Finish it first.';
+  if (AppState.currentState !== 'active' || getSettings().privacyMode || epoch !== accountEpoch) return 'Open Alice and review this email action on screen. Nothing was changed.';
+  writeBusy = true;
+  try {
+    const approved = await new Promise<boolean>((resolve) => {
+      let done = false;
+      const finish = (ok: boolean) => { if (done) return; done = true; clearTimeout(timer); resolve(ok); };
+      const timer = setTimeout(() => finish(false), 60_000);
+      Alert.alert(title, preview, [
+        { text: 'Cancel', style: 'cancel', onPress: () => finish(false) },
+        { text: 'Confirm', onPress: () => finish(true) },
+      ], { cancelable: true, onDismiss: () => finish(false) });
+    });
+    if (!approved || AppState.currentState !== 'active' || getSettings().privacyMode || epoch !== accountEpoch) return 'Email action cancelled or expired. Nothing was changed.';
+    return await write();
+  } finally { writeBusy = false; }
+}
+
+/** Resolve the actual address before asking for approval. */
 export async function sendEmail(to: string, subject: string, body: string): Promise<string> {
+  const epoch = accountEpoch;
   const addr = await emailFor(to);
-  if (!addr) return `I couldn't find an email address for ${to}. Say the address, or add it to their contact.`;
+  if (!addr) return `I couldn't resolve one unique email address for ${to}. Please say the exact address.`;
   const raw = buildRaw({ to: addr, subject, body });
-  await api('/messages/send', { method: 'POST', body: JSON.stringify({ raw: b64url(Buffer.from(raw, 'utf8')) }) });
-  note('gmail-send', {});
-  return `Sent to ${to}.`;
+  return approvedMailWrite('Send email?', `To: ${addr}\nSubject: ${subject}\n\n${body}`, epoch, async () => {
+    await api('/messages/send', { method: 'POST', body: JSON.stringify({ raw: b64url(Buffer.from(raw, 'utf8')) }) });
+    note('gmail-send', {});
+    return `Sent to ${addr}.`;
+  });
 }
 
 export async function replyEmail(body: string, which?: string | number): Promise<string> {
   const m = which !== undefined ? pick(which) : lastOpened ?? lastList[0] ?? null;
   if (!m) return 'Which email should I reply to?';
   const to = m.from;
-  const raw = buildRaw({ to, subject: /^re:/i.test(m.subject) ? m.subject : `Re: ${m.subject}`, body, inReplyTo: m.messageId });
-  await api('/messages/send', { method: 'POST', body: JSON.stringify({ raw: b64url(Buffer.from(raw, 'utf8')), threadId: m.threadId }) });
-  note('gmail-reply', {});
-  return `Replied to ${to.replace(/<.*>/, '').trim()}.`;
+  const subject = /^re:/i.test(m.subject) ? m.subject : `Re: ${m.subject}`;
+  const raw = buildRaw({ to, subject, body, inReplyTo: m.messageId });
+  return approvedMailWrite('Send reply?', `To: ${to}\nSubject: ${subject}\n\n${body}`, accountEpoch, async () => {
+    await api('/messages/send', { method: 'POST', body: JSON.stringify({ raw: b64url(Buffer.from(raw, 'utf8')), threadId: m.threadId }) });
+    note('gmail-reply', {});
+    return `Replied to ${to.replace(/<.*>/, '').trim()}.`;
+  });
 }
 
 export async function archiveEmail(which?: string | number): Promise<string> {
   const m = pick(which);
   if (!m) return 'Which email should I archive?';
-  await api(`/messages/${m.id}/modify`, { method: 'POST', body: JSON.stringify({ removeLabelIds: ['INBOX', 'UNREAD'] }) });
-  lastList = lastList.filter((x) => x.id !== m.id);
-  return `Archived "${m.subject}".`;
+  return approvedMailWrite('Archive email?', `From: ${m.from}\nSubject: ${m.subject}`, accountEpoch, async () => {
+    await api(`/messages/${m.id}/modify`, { method: 'POST', body: JSON.stringify({ removeLabelIds: ['INBOX'] }) });
+    lastList = lastList.filter((x) => x.id !== m.id);
+    if (lastOpened?.id === m.id) lastOpened = null;
+    return `Archived "${m.subject}".`;
+  });
 }

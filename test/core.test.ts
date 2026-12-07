@@ -9,6 +9,7 @@ import { isWide, splitWidths, isCoverShape, isFoldModel } from '../src/layoutCor
 import { openaiTools, openaiVoice } from '../src/liveCore';
 import { planOrder, storeLink } from '../src/shopCore';
 import { parseForesight } from '../src/foresightCore';
+import { calendarConflicts } from '../src/calendarConflictCore';
 import { parseMusicRequest } from '../src/musicCore';
 import { gmailText, buildRaw, describeList } from '../src/gmailCore';
 import { NoiseGate, saysNoMemory, looksSpanish } from '../src/liveCore';
@@ -112,6 +113,10 @@ check('navigate defaults to walking', (validateAction({ type: 'navigate', destin
 let m = addFact(EMPTY, 'My truck is a 2019 F-150');
 m = addFact(m, 'my truck is a 2019  f-150'); // duplicate (case/space)
 check('duplicate facts ignored', m.facts.length === 1);
+check('blank fact ignored', addFact(m, '   ') === m);
+check('blank forget is non-destructive', forget(m, '   ').state === m && forget(m, '').removed === 0);
+const ambiguousMemory = addFact(addFact(EMPTY, 'Blue truck Ford'), 'Blue truck Dodge');
+check('ambiguous fuzzy forget preserves facts', forget(ambiguousMemory, 'blue truck vehicle').removed === 0);
 const fg = forget(addFact(m, 'Gate code is on the fridge'), 'truck');
 check('forget removes only matching facts', fg.removed === 1 && fg.state.facts.length === 1, fg);
 let h = EMPTY;
@@ -417,6 +422,26 @@ check('mode pack: 1 added, 2 rejected', imp.added.length === 1 && imp.added[0].i
   check('walmart link', storeLink('walmart', 'dog food')?.url === 'https://www.walmart.com/search?q=dog%20food');
   const fs = parseForesight('{"items":[{"title":"Car registration","date":"2026-12-15","why":"You said it expires mid December"},{"title":"Old","date":"2020-01-01","why":"x"},{"title":"Car registration","date":"2026-12-15","why":"dup"},{"title":"Bad","date":"soon"}]}', new Date(2026, 10, 26));
   check('foresight keeps future, drops past/dupes/bad', fs.length === 1 && fs[0].title === 'Car registration', fs);
+  const strictDates = parseForesight(JSON.stringify({ items: [
+    {title:'Invalid February',date:'2027-02-30',why:'not real'},
+    {title:'Past',date:'2027-01-30',why:'old'},
+    {title:'Valid',date:'2027-02-28',why:'source note'},
+    {title:' valid ',date:'2027-02-28',why:'duplicate'},
+    {title:'No source',date:'2027-02-05'},
+    {title:'After horizon',date:'2027-05-04',why:'later'},
+    {title:'Today',date:'2027-02-01',why:'source note'},
+  ] }), new Date(2027,1,1,12));
+  check('foresight validates real dates, horizon and provenance', strictDates.length === 2 && strictDates[0].title === 'Today' && strictDates[1].title === 'Valid', strictDates);
+  check('foresight null JSON is safe', parseForesight('{"items":null}', new Date()).length === 0);
+  const start = new Date('2027-01-01T10:00:00Z'), end = new Date('2027-01-01T11:00:00Z');
+  const event = (id: string, title: string, s: string, e: string) => ({ id, title, startDate: '2027-01-01T' + s + ':00Z', endDate: '2027-01-01T' + e + ':00Z' });
+  const same = event('same','Meeting','10:00','11:00');
+  const conflicts = calendarConflicts([same, same, event('before','Before','09:00','10:00'), event('after','After','11:00','12:00'), event('over','Overlap','10:30','11:30'), event('all','All day','00:00','23:59'), event('bad','Invalid','25:00','26:00')], start, end, ' meeting ');
+  check('calendar overlap excludes adjacent, invalid and duplicate rows', conflicts.length === 3, conflicts);
+  check('calendar exact duplicate detected', conflicts.filter(c => c.duplicate).length === 1);
+  check('calendar all-day overlap detected', conflicts.some(c => c.title === 'All day'));
+  let invalidInterval = false; try { calendarConflicts([], end, start, 'bad'); } catch { invalidInterval = true; }
+  check('calendar rejects reversed interval', invalidInterval);
   check('coach action', (validateAction({ type: 'coach', on: true, exercise: 'bench press' }, modes) as any)?.exercise === 'bench press');
   check('log set action', (validateAction({ type: 'log_set', exercise: 'bench', reps: '8', weight: '185' }, modes) as any)?.weight === 185);
   check('make_file action', (validateAction({ type: 'make_file', kind: 'Excel spreadsheet', request: 'budget' }, modes) as any)?.kind === 'excel');
@@ -450,6 +475,13 @@ check('English is not Spanish', !looksSpanish("Sure, what do you want me to do n
   check('gmail html fallback', gmailText({ mimeType: 'text/html', body: { data: b('<p>Hello&nbsp;there</p>') } }) === 'Hello there');
   const raw = buildRaw({ to: 'a@b.com', subject: 'Café plans', body: 'Hi', inReplyTo: '<x@y>' });
   check('gmail raw headers', raw.includes('Subject: =?UTF-8?B?') && raw.includes('In-Reply-To: <x@y>') && raw.endsWith('\r\n\r\nHi'));
+  for (const bad of [
+    { to: 'a@b.com\r\nBcc: bad@example.com', subject: 'Hi', body: 'Body' },
+    { to: 'a@b.com', subject: 'Hi\nBcc: x@y.com', body: 'Body' },
+    { to: 'a@b.com', subject: 'Hi', body: 'Body', inReplyTo: '<x@y>\r\nBcc: x@y.com' },
+    { to: 'a@b.com, b@c.com', subject: 'Hi', body: 'Body' },
+  ]) { let rejected = false; try { buildRaw(bad); } catch { rejected = true; } check('gmail rejects invalid header', rejected); }
+  check('gmail multiline body preserved', buildRaw({ to: 'A Person <a@b.com>', subject: 'Hello', body: 'line 1\nline 2' }).endsWith('line 1\nline 2'));
   check('gmail list spoken', describeList([{ id: '1', threadId: 't', from: '"Kylee" <k@x.com>', subject: 'Saturday', date: '', snippet: '', messageId: '', unread: true }], true).startsWith('You have 1 new email: 1, from Kylee: Saturday'));
   check('email_send needs body', validateAction({ type: 'email_send', to: 'Kylee' }, modes) === null);
 }

@@ -57,7 +57,11 @@ async function body(req) {
     if (size > config.limits.maxBodyBytes) throw Object.assign(new Error('Request too large'), { status: 413 });
     chunks.push(c);
   }
-  try { return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); }
+  try {
+    const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Expected a JSON object');
+    return parsed;
+  }
   catch { throw Object.assign(new Error('Invalid JSON'), { status: 400 }); }
 }
 
@@ -129,7 +133,7 @@ export const server = createServer(async (req, res) => {
       if (!config.mock && !config.keys.gemini && !config.keys.openai) return send(res, 503, { error: 'Real-time voice needs an AI key on the server.' });
       if (!take('global-live', config.limits.globalPerDay)) return send(res, 429, { error: 'Alice is at today\'s capacity. Try again tomorrow.' });
       if (!take('l:' + installId, config.live.perInstallPerDay)) return send(res, 429, { error: 'Conversation limit reached for today.' });
-      const lb = await body(req).catch(() => ({}));
+      const lb = await body(req);
       const geminiLive = async () => {
         const t = await (config.mock ? mock : gemini).liveToken({ unlocked: lb?.locked !== true });
         const base = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage';
