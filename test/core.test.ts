@@ -4,7 +4,7 @@ import { markdownToDocx, sheetsToXlsx, slidesToPptx } from '../src/officeCore';
 import { parseDocReply, parseSheetsReply, parseSlidesReply } from '../src/makeFileCore';
 import { recall, dateRange } from '../src/recallCore';
 import { appUrl, androidPackage } from '../src/appsCore';
-import { parseRepwright } from '../src/repwrightCore';
+import { parseRepwright, repwrightSchedule, isOlderExport, repwrightStatus } from '../src/repwrightCore';
 import { isWide, splitWidths, isCoverShape, isFoldModel } from '../src/layoutCore';
 import { openaiTools, openaiVoice } from '../src/liveCore';
 import { planOrder, storeLink } from '../src/shopCore';
@@ -64,6 +64,14 @@ check('RepWright stored export preserves summary and drops private fields', !JSO
 let unrelatedRejected = false;
 try { parseRepwright(JSON.stringify({ ...repwrightBackup, app: 'Other' })); } catch { unrelatedRejected = true; }
 check('RepWright rejects unrelated exports', unrelatedRejected);
+const repeated=parseRepwright(JSON.stringify({...repwrightBackup,sessions:[...repwrightBackup.sessions,...repwrightBackup.sessions]})).summary;
+check('RepWright repeated session rows deduplicated',repeated.sessionCount===2);
+check('RepWright invalid program date not invented',parseRepwright(JSON.stringify({...repwrightBackup,state:{...repwrightBackup.state,startDate:'2026-11-31'}})).summary.startDate===null);
+const workoutDay=repwrightSchedule(summary,new Date(2026,10,30,12));
+check('RepWright scheduled workout uses local civil date',workoutDay?.today[0]==='Legs'&&workoutDay?.week===1&&workoutDay?.next?.date==='2026-12-07',workoutDay);
+check('RepWright stale export detection',isOlderExport({...summary,exported:'2026-12-04T17:00:00Z'},summary));
+check('RepWright status explicitly not live',repwrightStatus(summary,new Date(2026,11,8)).includes('Not a live connection'));
+check('RepWright voice status validation',validateAction({type:'repwright_status'},[])?.type==='repwright_status');
 
 // ---- EXIF month repair (pure) ----
 check('EXIF month fix 10->11', fixedExifDate('2026:10:25 18:10:09', '20261125181008.jpeg') === '2026:11:25 18:10:09');

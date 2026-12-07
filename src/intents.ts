@@ -8,6 +8,7 @@ import { validDue, AssignmentStatus } from './assignmentCore';
 export type Action =
   | { type: 'assignment_create'; title:string; due?:string; nextStep?:string }
   | { type: 'assignment_list' }
+  | { type: 'repwright_status' }
   | { type: 'assignment_update'; ref:string; status?:AssignmentStatus; due?:string; nextStep?:string }
   | { type: 'remember'; fact: string }
   | { type: 'forget'; match: string }
@@ -96,6 +97,7 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
       return {type:'assignment_create',title,...(a.due?{due:a.due}:{}),...(nextStep?{nextStep}:{})};
     }
     case 'assignment_list': return {type:'assignment_list'};
+    case 'repwright_status': return {type:'repwright_status'};
     case 'assignment_update': {
       const ref=str(a.ref,160),nextStep=typeof a.nextStep==='string'?a.nextStep.trim().slice(0,240):undefined;
       const status=['open','waiting','done'].includes(a.status)?a.status as AssignmentStatus:undefined;
@@ -235,6 +237,7 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 "actions" may be empty. Allowed actions (use ISO 8601 with the user's UTC offset for times):
 {"type":"assignment_create","title":"Follow up on application","due":"2026-12-15","nextStep":"Check reply"} only when explicitly asked to track an ongoing assignment; due and nextStep optional, due local YYYY-MM-DD. Tracking does not perform external actions.
 {"type":"assignment_list"} "show my assignments"
+{"type":"repwright_status"} "what is my imported RepWright workout plan/status?" (read-only local export; no live sync)
 {"type":"assignment_update","ref":"exact title","status":"waiting","nextStep":"Await reply"} only when the user explicitly requests update; status open/waiting/done; never infer completion; optional due local YYYY-MM-DD.
 {"type":"remember","fact":"..."}            only when the user asks you to remember something
 {"type":"forget","match":"exact text of the fact to forget, copied from what you know"}

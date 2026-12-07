@@ -22,6 +22,7 @@ export async function runForesight(force = false): Promise<Foresee[]> {
   const st = await readJson<Store>('foresight.json', { day: '', items: [] });
   if (!s.memoryEnabled || s.privacyMode || !getSettings().memoryEnabled || getSettings().privacyMode) return [];
   if (!force && st.day === today) return parseForesight(JSON.stringify({ items: st.items }), new Date());
+  const revision = memory.revision();
   const m = memory.get();
   const since = Date.now() - 45 * 86400000;
   const meetings = (await listMeetings()).filter((x) => x.started > since && x.summary).map((x) => `Meeting "${x.title}" (${new Date(x.started).toDateString()}): ${x.summary}`);
@@ -31,12 +32,13 @@ export async function runForesight(force = false): Promise<Foresee[]> {
   const cal = (await agendaItems(90).catch(() => [])).map((i) => i.text).join('; ');
   try {
     const r = await respond('general', `Today is ${new Date().toDateString()}. From the user's notes and conversations, find specific FUTURE dates in the next 90 days that matter to them: deadlines, renewals and expirations (registration, license, lease, insurance, bills), birthdays and anniversaries, appointments, application closing dates, follow-ups they promised. Skip anything already on their calendar: ${cal || '(empty)'}. Only use what is actually written; never guess dates. Reply with ONLY JSON: {"items":[{"title":"short title","date":"YYYY-MM-DD","why":"one short sentence, where you saw it"}]} (empty list if none).`, [], material);
-    if (!getSettings().memoryEnabled || getSettings().privacyMode) return [];
+    if (!getSettings().memoryEnabled || getSettings().privacyMode || revision !== memory.revision()) return [];
     const items = parseForesight(r.text, new Date());
     await writeJson('foresight.json', { day: today, items });
+    if (revision !== memory.revision() || !getSettings().memoryEnabled || getSettings().privacyMode) return [];
     note('foresight', { n: items.length });
     return items;
-  } catch { return getSettings().memoryEnabled && !getSettings().privacyMode ? parseForesight(JSON.stringify({ items: st.items }), new Date()) : []; }
+  } catch { return revision === memory.revision() && getSettings().memoryEnabled && !getSettings().privacyMode ? parseForesight(JSON.stringify({ items: st.items }), new Date()) : []; }
 }
 
 export async function foresightText(): Promise<string> {

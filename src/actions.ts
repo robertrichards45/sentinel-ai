@@ -35,6 +35,7 @@ import { readJson, writeJson } from './storage';
 import { agendaText } from './agenda';
 import { calendarConflicts } from './calendarConflictCore';
 import { assignments } from './assignments';
+import { importedRepwrightStatus } from './repwrightBridge';
 import { goToSleep } from './quiet';
 import { note, flushDiary } from './diary';
 import { Alert, Linking } from 'react-native';
@@ -104,10 +105,11 @@ export async function runAction(a: Action): Promise<string> {
   let out: string;
   try { out = await runActionInner(a); }
   catch (e: any) { out = `Failed: ${e?.message ?? e}`; logAction(a, out); throw e; }
-  if (!['recall', 'explain', 'agenda', 'catch_up'].includes(a.type)) logAction(a, out);
+  if (!['recall', 'explain', 'agenda', 'catch_up', 'assignment_list', 'repwright_status'].includes(a.type)) logAction(a, out);
   return out;
 }
 function logAction(a: Action, result: string) {
+  if (!getSettings().memoryEnabled) return;
   const { type, ...rest } = a as any;
   const args = Object.entries(rest).filter(([k]) => k !== 'content').map(([k, v]) => `${k}: ${String(v).slice(0, 60)}`).join(', ');
   logTurn('assistant', `[action] ${type}${args ? ` (${args})` : ''} -> ${result.slice(0, 200)}`).catch(() => {});
@@ -120,6 +122,7 @@ async function runActionInner(a: Action): Promise<string> {
       return r.created ? `Tracking ${r.assignment.title}${r.assignment.due?', due '+r.assignment.due:''}. I have not performed the assignment.` : `Already tracking ${r.assignment.title}.`;
     }
     case 'assignment_list': return assignments.describe();
+    case 'repwright_status': return importedRepwrightStatus();
     case 'assignment_update': {
       const r=await assignments.update(a.ref,a);
       return `Updated ${r.title}: ${r.status}${r.nextStep?', next: '+r.nextStep:''}.`;
@@ -261,7 +264,7 @@ async function runActionInner(a: Action): Promise<string> {
         runAction({ type: 'weather' } as Action).catch(() => ''),
         runForesight().then((l) => l.filter((i) => new Date(i.date + 'T12:00:00').getTime() - Date.now() < 7 * 86400000)).then((l) => (l.length ? `Coming up this week: ${l.slice(0, 3).map((i) => `${i.title} on ${new Date(i.date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long' })}`).join(', ')}.` : '')).catch(() => ''),
         morning && work ? driveMinutes(work).then((m) => (m ? `It's about ${m} minutes to work, without live traffic.` : '')).catch(() => '') : Promise.resolve(''),
-        Promise.all([...briefingHooks.map((h) => h().catch(() => '')), assignments.describe().catch(() => 'Assignments could not be loaded.')]).then((l) => l.filter(Boolean).join(' ')),
+        Promise.all([...briefingHooks.map((h) => h().catch(() => '')), assignments.describe().catch(() => 'Assignments could not be loaded.'), importedRepwrightStatus(true)]).then((l) => l.filter(Boolean).join(' ')),
         runAction({ type: 'look_up', query: 'top 3 news headlines today, one line each' } as Action).catch(() => ''),
       ]);
       return [morning ? 'Good morning.' : '', extras, agenda, weather, drive, coming, news].filter(Boolean).join(' ');
