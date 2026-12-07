@@ -63,16 +63,17 @@ export type RepwrightSummary = ReturnType<typeof parseRepwright>['summary'];
 export const isOlderExport = (incoming: RepwrightSummary,current: RepwrightSummary) => Date.parse(incoming.exported)<Date.parse(current.exported);
 export function repwrightSchedule(summary:RepwrightSummary,now=new Date()){
   const today=localDate(now),program=summary.program,start=summary.startDate;
-  if(!program||!start||!program.weeksTotal)return null;
+  const weeksTotal=program?.weeksTotal;
+  if(!program||!start||!weeksTotal)return null;
   const dayNo=(s:string)=>Date.parse(s+'T00:00:00Z')/86400000;
   const index=dayNo(today)-dayNo(start);
   if(index<0)return {today:[],next:null,week:null};
   const week=Math.floor(index/7)+1;
-  if(week>program.weeksTotal)return {today:[],next:null,week:null};
+  if(week>weeksTotal)return {today:[],next:null,week:null};
   const daysFor=(offset:number)=>{
     const d=new Date(now);d.setDate(d.getDate()+offset);
     const w=Math.floor((index+offset)/7)+1;
-    if(w>program.weeksTotal)return [];
+    if(w>weeksTotal)return [];
     return [...new Set(program.blocks.filter(b=>b.weeks.includes(w)).flatMap(b=>b.days.filter(day=>day.dow===d.getDay()).map(day=>day.name)))];
   };
   const names=daysFor(0);
