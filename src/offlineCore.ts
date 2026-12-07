@@ -42,6 +42,11 @@ export function parseOffline(raw: string, shortcuts: string[] = [], now = new Da
   const t = raw.trim().replace(/^(hey|hi|okay|ok)?[\s,]*(alice|alyce|alis|elise)[\s,]*/i, '').replace(/[.?!]+$/, '');
   const low = t.toLowerCase();
   if (!low) return null;
+  if (/^(?:show|list|read|what are) (?:my )?(?:open |active )?assignments$/.test(low)) return {action:{type:'assignment_list'}};
+  const track=t.match(/^track (?:an? |my )?assignment[: ]+(.+)$/i);
+  if(track)return {action:{type:'assignment_create',title:track[1]}};
+  const complete=t.match(/^complete (?:the |my )?assignment[: ]+(.+)$/i);
+  if(complete)return {action:{type:'assignment_update',ref:complete[1],status:'done'}};
   if (/\b(i need help|help me|emergency|i'?m hurt|call for help|sos)\b/.test(low)) return { action: { type: 'emergency' } };
   if (/^(yes,? )?call 911$|^call 9 1 1$/.test(low)) return { action: { type: 'call_911' } };
   if (/\b(fix yourself|self.?check|repair yourself)\b/.test(low)) return { action: { type: 'self_check' } };
@@ -83,4 +88,4 @@ export function parseOffline(raw: string, shortcuts: string[] = [], now = new Da
   return null;
 }
 
-export const OFFLINE_HELP = "I'm offline right now, so I can only do timers, alarms, the time and date, notes, lists, your parking spot, calls and texts, shortcuts and emergency help.";
+export const OFFLINE_HELP = "I'm offline right now, so I can only do timers, alarms, the time and date, notes, lists, assignments, your parking spot, calls and texts, shortcuts and emergency help.";

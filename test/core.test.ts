@@ -10,6 +10,7 @@ import { openaiTools, openaiVoice } from '../src/liveCore';
 import { planOrder, storeLink } from '../src/shopCore';
 import { parseForesight } from '../src/foresightCore';
 import { calendarConflicts } from '../src/calendarConflictCore';
+import { newAssignment, changeAssignment, assignmentSummary, validDue } from '../src/assignmentCore';
 import { parseMusicRequest } from '../src/musicCore';
 import { gmailText, buildRaw, mailboxAddress, describeList } from '../src/gmailCore';
 import { NoiseGate, saysNoMemory, looksSpanish } from '../src/liveCore';
@@ -515,6 +516,26 @@ check('English is not Spanish', !looksSpanish("Sure, what do you want me to do n
   check('openai voice passthrough', openaiVoice('cedar') === 'cedar');
   check('old Gemini voice maps', openaiVoice('Sulafat') === 'marin' && openaiVoice('Gacrux') === 'cedar');
   check('unknown voice defaults', openaiVoice(undefined) === 'marin' && openaiVoice('zzz') === 'marin');
+}
+
+
+{
+  const c=newAssignment([],{title:'Follow up',due:'2027-01-05',nextStep:'Check reply'},'a1',1);
+  check('assignment created with deadline and next step',c.created&&c.assignment.status==='open'&&c.assignment.nextStep==='Check reply');
+  const duplicate=newAssignment(c.items,{title:' follow  up '},'a2',2);
+  check('assignment duplicate is idempotent',!duplicate.created&&duplicate.items.length===1);
+  const waiting=changeAssignment(c.items,'Follow up',{status:'waiting'},3);
+  check('assignment status and overdue summary',assignmentSummary(waiting.items,'2027-01-06').waiting===1&&assignmentSummary(waiting.items,'2027-01-06').overdue===1);
+  const done=changeAssignment(waiting.items,'a1',{status:'done'},4);
+  check('assignment completed only by explicit update',assignmentSummary(done.items).done===1&&assignmentSummary(done.items).open.length===0);
+  check('assignment reopened',changeAssignment(done.items,'a1',{status:'open'},5).assignment.status==='open');
+  check('assignment real civil dates',validDue('2028-02-29')&&!validDue('2027-02-29')&&!validDue('2027-04-31'));
+  let bad=false;try{newAssignment([],{title:'test',due:'2027-02-30'},'a',0);}catch{bad=true;}
+  check('assignment rejects invalid deadlines',bad);
+  bad=false;try{changeAssignment(c.items,'fuzzy',{status:'done'},3);}catch{bad=true;}
+  check('assignment rejects missing match',bad);
+  check('assignment typed validation',validateAction({type:'assignment_create',title:'Call office',due:'2027-01-05'},[])?.type==='assignment_create'&&validateAction({type:'assignment_update',ref:'Call office',status:'bad'},[])===null);
+  check('assignment offline create/list/complete',(parseOffline('track assignment Call office') as any)?.action?.type==='assignment_create'&&(parseOffline('show my assignments') as any)?.action?.type==='assignment_list'&&(parseOffline('complete assignment Call office') as any)?.action?.status==='done');
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');

@@ -19,6 +19,11 @@ export async function readJson<T>(name: string, fallback: T): Promise<T> {
   }
 }
 
+/** Corrupt local data must not masquerade as an empty collection before a write. */
+export async function readJsonStrict<T>(name: string, fallback:T):Promise<T> {
+  const f=new File(Paths.document,name);if(!f.exists)return fallback;return JSON.parse(await f.text()) as T;
+}
+
 export async function readJsonArray<T>(name: string): Promise<T[]> {
   try {
     const f = new File(Paths.document, name);
