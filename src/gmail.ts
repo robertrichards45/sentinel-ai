@@ -14,7 +14,7 @@ import { Contact, ContactField, requestPermissionsAsync as contactsPermission } 
 import { Buffer } from 'buffer';
 import { note } from './diary';
 import { getSettings } from './settings';
-import { gmailText, buildRaw, Msg, describeList } from './gmailCore';
+import { gmailText, buildRaw, mailboxAddress, Msg, describeList } from './gmailCore';
 
 const CLIENT_ID: string = (Constants.expoConfig?.extra as any)?.googleIosClientId ?? '';
 const SCHEME = CLIENT_ID ? `com.googleusercontent.apps.${CLIENT_ID.replace('.apps.googleusercontent.com', '')}` : '';
@@ -62,12 +62,14 @@ export async function disconnectGmail() { accountEpoch++; access = null; lastLis
 
 async function token(): Promise<string> {
   if (access && Date.now() < access.exp) return access.token;
+  const epoch = accountEpoch;
   const refresh = await SecureStore.getItemAsync('gmail-refresh', KC).catch(() => null);
   if (!refresh) throw new Error('Gmail isn\'t connected. Tap Connect Gmail in Settings, under Connections.');
   const tok = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: `client_id=${encodeURIComponent(CLIENT_ID)}&refresh_token=${encodeURIComponent(refresh)}&grant_type=refresh_token`,
   }).then((x) => x.json());
+  if (epoch !== accountEpoch) throw new Error('Gmail account changed. Try again.');
   if (!tok.access_token) { if (tok.error === 'invalid_grant') await disconnectGmail(); throw new Error('Gmail sign-in expired. Tap Connect Gmail in Settings again.'); }
   access = { token: tok.access_token, exp: Date.now() + (tok.expires_in - 60) * 1000 };
   return access.token;
@@ -75,9 +77,13 @@ async function token(): Promise<string> {
 
 async function api(path: string, init: RequestInit = {}): Promise<any> {
   if (getSettings().privacyMode) throw new Error('Privacy mode is on. Gmail is unavailable.');
+  const epoch = accountEpoch;
   const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 15000);
   try {
-    const r = await fetch(`${API}${path}`, { ...init, signal: ctl.signal, headers: { Authorization: `Bearer ${await token()}`, 'Content-Type': 'application/json', ...(init.headers ?? {}) } });
+    const credential = await token();
+    if (epoch !== accountEpoch || getSettings().privacyMode) throw new Error('Gmail account or privacy settings changed. Try again.');
+    const r = await fetch(`${API}${path}`, { ...init, signal: ctl.signal, headers: { Authorization: `Bearer ${credential}`, 'Content-Type': 'application/json', ...(init.headers ?? {}) } });
+    if (epoch !== accountEpoch) throw new Error('Gmail account changed during the request. Check the original account before retrying.');
     if (!r.ok) { note('gmail-error', { path: path.split('?')[0], status: r.status }); throw new Error(`Gmail answered ${r.status}.`); }
     return r.status === 204 ? {} : r.json();
   } finally { clearTimeout(t); }
@@ -88,10 +94,13 @@ const toMsg = (m: any): Msg => ({ id: m.id, threadId: m.threadId, from: header(m
 
 /** "Any new emails?" / "emails from Kylee" / "emails about the lease". */
 export async function checkEmail(query?: string, count = 5): Promise<string> {
+  const epoch = accountEpoch;
   const q = query?.trim() ? query.trim() : 'is:unread in:inbox newer_than:3d';
   const list = await api(`/messages?maxResults=${Math.min(10, Math.max(1, count))}&q=${encodeURIComponent(q)}`);
   const ids: string[] = (list.messages ?? []).map((x: any) => x.id);
-  lastList = await Promise.all(ids.map((id) => api(`/messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date&metadataHeaders=Message-ID`).then(toMsg)));
+  const messages = await Promise.all(ids.map((id) => api(`/messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date&metadataHeaders=Message-ID`).then(toMsg)));
+  if (epoch !== accountEpoch) return 'Gmail account changed. Search again.';
+  lastList = messages; lastOpened = null;
   note('gmail-check', { n: lastList.length, query: !!query });
   return describeList(lastList, !query);
 }
@@ -108,19 +117,22 @@ export async function readEmail(which?: string | number): Promise<string> {
   if (!lastList.length && !lastOpened) await checkEmail();
   const m = pick(which);
   if (!m) return 'Which email? Say "any new emails?" first, then "read the first one".';
+  const epoch = accountEpoch;
   const full = await api(`/messages/${m.id}?format=full`);
+  if (epoch !== accountEpoch) return 'Gmail account changed. Search again.';
   lastOpened = { ...m, ...toMsg(full) };
   // Reading or summarizing should not silently change the unread state.
   return `From ${lastOpened.from.replace(/<.*>/, '').trim()}, "${lastOpened.subject}": ${gmailText(full.payload).slice(0, 2500) || lastOpened.snippet}`;
 }
 
 async function emailFor(who: string): Promise<string | null> {
-  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(who.trim())) return who.trim();
+  const direct = mailboxAddress(who);
+  if (direct) return direct;
   const p = await contactsPermission().catch(() => null);
   if (!p?.granted) return null;
   const fields = [ContactField.FULL_NAME, ContactField.NICKNAME, ContactField.EMAILS] as const;
   const list: any[] = await Contact.getAllDetails(fields as any, { name: who }).catch(() => []);
-  const addresses = [...new Set<string>(list.flatMap((c) => (c.emails ?? []).map((e: any) => String(e.address ?? e.email ?? '').trim().toLowerCase())).filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)))];
+  const addresses = [...new Set<string>(list.flatMap((c) => (c.emails ?? []).map((e: any) => mailboxAddress(String(e.address ?? e.email ?? '')))).filter((e): e is string => !!e))];
   return addresses.length === 1 ? addresses[0] : null;
 }
 
@@ -150,6 +162,7 @@ export async function sendEmail(to: string, subject: string, body: string): Prom
   const epoch = accountEpoch;
   const addr = await emailFor(to);
   if (!addr) return `I couldn't resolve one unique email address for ${to}. Please say the exact address.`;
+  if (body.length > 1800 || subject.length > 200) return 'This email is too long for the approval preview. Use a mail draft to review it. Nothing was sent.';
   const raw = buildRaw({ to: addr, subject, body });
   return approvedMailWrite('Send email?', `To: ${addr}\nSubject: ${subject}\n\n${body}`, epoch, async () => {
     await api('/messages/send', { method: 'POST', body: JSON.stringify({ raw: b64url(Buffer.from(raw, 'utf8')) }) });
@@ -161,8 +174,10 @@ export async function sendEmail(to: string, subject: string, body: string): Prom
 export async function replyEmail(body: string, which?: string | number): Promise<string> {
   const m = which !== undefined ? pick(which) : lastOpened ?? lastList[0] ?? null;
   if (!m) return 'Which email should I reply to?';
-  const to = m.from;
+  const to = mailboxAddress(m.from);
+  if (!to) return 'The original sender address could not be resolved safely. Nothing was sent.';
   const subject = /^re:/i.test(m.subject) ? m.subject : `Re: ${m.subject}`;
+  if (body.length > 1800 || subject.length > 200) return 'This reply is too long for the approval preview. Use a mail draft to review it. Nothing was sent.';
   const raw = buildRaw({ to, subject, body, inReplyTo: m.messageId });
   return approvedMailWrite('Send reply?', `To: ${to}\nSubject: ${subject}\n\n${body}`, accountEpoch, async () => {
     await api('/messages/send', { method: 'POST', body: JSON.stringify({ raw: b64url(Buffer.from(raw, 'utf8')), threadId: m.threadId }) });

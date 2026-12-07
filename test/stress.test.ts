@@ -11,7 +11,7 @@ import { recall } from '../src/recallCore';
 import { NoiseGate, saysNoMemory, looksSpanish, floatToPcm16, resampleLinear } from '../src/liveCore';
 import { stepsFromOsrm, newNav, navUpdate, sayDistance } from '../src/navCore';
 import { parseMusicRequest } from '../src/musicCore';
-import { gmailText, buildRaw, describeList } from '../src/gmailCore';
+import { gmailText, buildRaw, mailboxAddress, describeList } from '../src/gmailCore';
 import { parseForesight } from '../src/foresightCore';
 import { planOrder, storeLink } from '../src/shopCore';
 import { appUrl } from '../src/appsCore';
@@ -107,7 +107,11 @@ for (let i = 0; i < 300; i++) {
   const j = String(junk());
   noThrow('music', () => parseMusicRequest(j)); noThrow('apps', () => appUrl(j)); noThrow('shortcut', () => pickShortcut(j, ['Lights Off', j])); noThrow('lists', () => listMatches(j, j));
   noThrow('people', () => findPerson(addPersonNote([], j, j).people, j)); noThrow('reading chunks', () => chunksForReading(j)); noThrow('shop', () => { planOrder({ items: {} }, j, j, 'pickup', j); storeLink(j, j); });
-  noThrow('gmail', () => { gmailText({ mimeType: 'text/plain', body: { data: j } }); buildRaw({ to: j, subject: j, body: j }); describeList([], true); });
+  noThrow('gmail read / body', () => { gmailText({ mimeType: 'text/plain', body: { data: j } }); buildRaw({ to: 'safe@example.com', subject: 'Safe', body: j }); describeList([], true); });
+  const valid = !!mailboxAddress(j) && !/[\x00-\x1f\x7f]/.test(j);
+  let succeeded = false;
+  try { const raw = buildRaw({ to: j, subject: j, body: j }); succeeded = raw.startsWith('To: ' + mailboxAddress(j) + '\r\n'); } catch {}
+  check('gmail validates hostile headers', succeeded === valid);
 }
 const longText = 'Sentence. '.repeat(30000);
 time('split a 300,000-character article for reading', 800, () => chunksForReading(longText));

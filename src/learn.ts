@@ -29,13 +29,12 @@ export async function learnNow() {
     const r = await respond('general', SYSTEM, [], `KNOWN FACTS:\n${known}\n\nCONVERSATION:\n${convo}`);
     if (!getSettings().memoryEnabled || getSettings().privacyMode) return;
     const { add: facts, outdated } = parseLearnedUpdate(r.text);
-    const knownSet = new Set(m.facts.map((f) => f.text.trim()));
     const dropped = 0;
     // Never allow an outdated model snapshot to delete a different fact via fuzzy matching.
     // Automatic learning remains limited to additions here; corrections require an explicit user action.
     for (const f of facts) {
       if (!getSettings().memoryEnabled || getSettings().privacyMode) return;
-      if (!outdated.length || !knownSet.has(f)) await memory.remember(f);
+      if (!outdated.length) await memory.remember(f);
     }
     lastLearn = until;
     if (facts.length || dropped) note('learned', { count: facts.length, dropped });

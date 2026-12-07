@@ -11,7 +11,7 @@ import { planOrder, storeLink } from '../src/shopCore';
 import { parseForesight } from '../src/foresightCore';
 import { calendarConflicts } from '../src/calendarConflictCore';
 import { parseMusicRequest } from '../src/musicCore';
-import { gmailText, buildRaw, describeList } from '../src/gmailCore';
+import { gmailText, buildRaw, mailboxAddress, describeList } from '../src/gmailCore';
 import { NoiseGate, saysNoMemory, looksSpanish } from '../src/liveCore';
 import { writeFileSync, mkdirSync } from 'fs';
 import { parsePhotoFiling } from '../src/photoCore';
@@ -482,6 +482,8 @@ check('English is not Spanish', !looksSpanish("Sure, what do you want me to do n
     { to: 'a@b.com, b@c.com', subject: 'Hi', body: 'Body' },
   ]) { let rejected = false; try { buildRaw(bad); } catch { rejected = true; } check('gmail rejects invalid header', rejected); }
   check('gmail multiline body preserved', buildRaw({ to: 'A Person <a@b.com>', subject: 'Hello', body: 'line 1\nline 2' }).endsWith('line 1\nline 2'));
+  check('gmail refuses disguised additional address', mailboxAddress('a@b.com, Other <c@d.com>') === null);
+  check('gmail strips quoted display name', mailboxAddress('"Last, First" <a@b.com>') === 'a@b.com');
   check('gmail list spoken', describeList([{ id: '1', threadId: 't', from: '"Kylee" <k@x.com>', subject: 'Saturday', date: '', snippet: '', messageId: '', unread: true }], true).startsWith('You have 1 new email: 1, from Kylee: Saturday'));
   check('email_send needs body', validateAction({ type: 'email_send', to: 'Kylee' }, modes) === null);
 }
