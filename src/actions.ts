@@ -101,9 +101,14 @@ const fmt = (iso?: string) => (iso ? new Date(iso).toLocaleString() : 'no time s
 
 /** Runs one action. Returns a short sentence to speak about the outcome (truthful). */
 /** Every action Alice takes is logged (with what came of it), so "why did you do that?" has an answer. */
+let eventTail: Promise<unknown> = Promise.resolve();
+function executeAction(a: Action): Promise<string> {
+  if(a.type!=='event')return runActionInner(a);
+  const next=eventTail.then(()=>runActionInner(a),()=>runActionInner(a));eventTail=next.catch(()=>undefined);return next;
+}
 export async function runAction(a: Action): Promise<string> {
   let out: string;
-  try { out = await runActionInner(a); }
+  try { out = await executeAction(a); }
   catch (e: any) { out = `Failed: ${e?.message ?? e}`; logAction(a, out); throw e; }
   if (!['recall', 'explain', 'agenda', 'catch_up', 'assignment_list', 'repwright_status'].includes(a.type)) logAction(a, out);
   return out;
@@ -173,14 +178,18 @@ async function runActionInner(a: Action): Promise<string> {
       if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start) return "I didn't catch a valid date and duration for that.";
       const p = await Calendar.requestCalendarPermissions();
       if (p.status !== 'granted') return 'I need Calendar permission to do that.';
-      // Read all accessible calendars before attempting a write. Do not silently double-book.
+      // Check before approval and again immediately before the write.
+      const conflictNotice=async():Promise<string|null>=>{
       try {
         const cals = await Calendar.getCalendars('event' as any);
         if (!cals.length) return 'No calendar is accessible. I did not add the event.';
         const conflicts = calendarConflicts(await Calendar.listEvents(cals, start, end) as any, start, end, a.title);
         if (conflicts.some((c) => c.duplicate)) return 'An event with that title and time is already on your calendar. I did not add a duplicate.';
         if (conflicts.length) return `That overlaps with ${conflicts.slice(0, 3).map((c) => c.title + ' (' + new Date(c.start).toLocaleString() + ')').join('; ')}${conflicts.length > 3 ? ' and other events' : ''}. I did not add it. Choose another time or add it manually if intentional.`;
+        return null;
       } catch { return 'I could not check your calendar for conflicts, so I did not add the event. Try again.'; }
+      };
+      const initialConflict=await conflictNotice();if(initialConflict)return initialConflict;
       if (!(await confirm('Add calendar event?', `${a.title}\n${start.toLocaleString()} (${a.durationMin} min)`))) return 'Event cancelled.';
       const cal = await writableCalendar();
       // With a place: estimate the drive and add a "time to leave" alert (10 minutes of slack, no live traffic).
@@ -195,6 +204,7 @@ async function runActionInner(a: Action): Promise<string> {
         }
       }
       if (isNaN(start.getTime())) return "I didn't catch the date and time for that.";
+      const lateConflict=await conflictNotice();if(lateConflict)return lateConflict;
       const ev: any = await cal.createEvent({ title: a.title, startDate: start, endDate: end, alarms, ...(a.place ? { location: a.place } : {}) } as any);
       lastMade = { what: `${a.title} on your calendar`, remove: () => ev.delete() };
       note('event-added', { cal: String(cal.title ?? '').slice(0, 30) });

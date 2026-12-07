@@ -18,6 +18,7 @@ let running = false;
 export async function learnNow() {
   const s = getSettings();
   if (running || !s.memoryEnabled || s.privacyMode) return;
+  const revision=memory.revision();
   const m = memory.get();
   const turns = m.history.filter((t) => t.t > lastLearn);
   if (turns.filter((t) => t.role === 'user').length < 1) return;
@@ -27,14 +28,14 @@ export async function learnNow() {
     const known = m.facts.map((f) => '- ' + f.text).join('\n') || '(none)';
     const convo = turns.map((t) => `${t.role === 'user' ? 'User' : 'Alice'}: ${t.text}`).join('\n');
     const r = await respond('general', SYSTEM, [], `KNOWN FACTS:\n${known}\n\nCONVERSATION:\n${convo}`);
-    if (!getSettings().memoryEnabled || getSettings().privacyMode) return;
+    if (!getSettings().memoryEnabled || getSettings().privacyMode || revision!==memory.revision()) return;
     const { add: facts, outdated } = parseLearnedUpdate(r.text);
     const dropped = 0;
     // Never allow an outdated model snapshot to delete a different fact via fuzzy matching.
     // Automatic learning remains limited to additions here; corrections require an explicit user action.
     for (const f of facts) {
-      if (!getSettings().memoryEnabled || getSettings().privacyMode) return;
-      if (!outdated.length) await memory.remember(f);
+      if (!getSettings().memoryEnabled || getSettings().privacyMode || revision!==memory.revision()) return;
+      if (!outdated.length) await memory.remember(f,revision);
     }
     lastLearn = until;
     if (facts.length || dropped) note('learned', { count: facts.length, dropped });

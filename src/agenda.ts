@@ -11,11 +11,12 @@ const time = (d: Date) => d.toLocaleTimeString('en-US', { hour: 'numeric', minut
 
 export type AgendaItem = { when: Date; text: string };
 
-export async function agendaItems(days = 7, access?: { calendar: boolean; reminders: boolean }): Promise<AgendaItem[]> {
-  const from = new Date(), to = new Date(Date.now() + days * 86400000);
+export async function agendaItems(days = 7, access?: { calendar: boolean; reminders: boolean }, askPermission = true): Promise<AgendaItem[]> {
+  const from = new Date(), to = new Date(from);
+  to.setDate(to.getDate()+Math.max(0,Math.ceil(days)-1));to.setHours(23,59,59,999);
   const items: AgendaItem[] = [];
   try {
-    if ((await Calendar.getCalendarPermissions()).status === 'granted' || (await Calendar.requestCalendarPermissions()).status === 'granted') {
+    if ((await Calendar.getCalendarPermissions()).status === 'granted' || (askPermission && (await Calendar.requestCalendarPermissions()).status === 'granted')) {
       const cals = await Calendar.getCalendars('event' as any);
       const events = await Calendar.listEvents(cals, from, to);
       if (access) access.calendar = true;
@@ -26,7 +27,7 @@ export async function agendaItems(days = 7, access?: { calendar: boolean; remind
     }
   } catch {}
   try {
-    if ((await Calendar.getRemindersPermissions()).status === 'granted' || (await Calendar.requestRemindersPermissions()).status === 'granted') {
+    if ((await Calendar.getRemindersPermissions()).status === 'granted' || (askPermission && (await Calendar.requestRemindersPermissions()).status === 'granted')) {
       const lists = await Calendar.getCalendars('reminder' as any);
       let complete = true;
       for (const l of lists) {
