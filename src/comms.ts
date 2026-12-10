@@ -6,42 +6,48 @@ import * as Notifications from 'expo-notifications';
 import { Contact, ContactField, requestPermissionsAsync as contactsPermission } from 'expo-contacts';
 import { speak } from './voice';
 import { note } from './diary';
-import {getSettings} from './settings';
+import {getSettings,contextRevision} from './settings';
 import {quietNow,optionalReviewNotice} from './quietHoursCore';
+import {isolated} from './contextScopeCore';
+import {resolveContact,PhoneTarget,Selection,timerSeconds,futureAlarm,selectCancellation,sameCancellation,CancelKind} from './commsCore';
 
 // ---------- Contacts ----------
-const RELATION: Record<string, string[]> = { mom: ['mom', 'mother', 'mama', 'mommy'], dad: ['dad', 'father', 'papa', 'daddy'], wife: ['wife', 'wifey'], husband: ['husband', 'hubby'] };
-export async function findContact(who: string): Promise<{ name: string; number: string } | null> {
-  const p = await contactsPermission();
-  if (!p.granted) throw new Error('I need Contacts permission for that.');
-  const q = who.trim().toLowerCase();
-  const fields = [ContactField.FULL_NAME, ContactField.NICKNAME, ContactField.PHONES] as const;
-  let list: any[] = await Contact.getAllDetails(fields, { name: who }).catch(() => []);
-  if (!list.length) {
-    // "Mom", "my wife": match nicknames / relation words across all contacts
-    const all: any[] = await Contact.getAllDetails(fields).catch(() => []);
-    const words = RELATION[q.replace(/^my\s+/, '')] ?? [q.replace(/^my\s+/, '')];
-    list = all.filter((c) => words.some((w) => String(c.nickname ?? '').toLowerCase() === w || String(c.fullName ?? '').toLowerCase().split(/\s+/).includes(w)));
-  }
-  const c = list.find((x) => (x.phones ?? []).length);
-  if (!c) return null;
-  const phone = c.phones.find((ph: any) => /mobile|iphone|cell/i.test(ph.label ?? '')) ?? c.phones[0];
-  return { name: c.fullName || c.nickname || who, number: String(phone.number ?? '').replace(/[^\d+]/g, '') };
+type Review=(title:string,body:string)=>Promise<(()=>boolean)|null>;
+const direct:Review=async()=>()=>true;
+function scoped(){const revision=contextRevision();return ()=>revision===contextRevision()&&!isolated(getSettings());}
+async function contactSelection(who:string):Promise<Selection<PhoneTarget>>{
+ const p=await contactsPermission();if(!p.granted)throw Error('I need Contacts permission for that.');
+ const fields=[ContactField.FULL_NAME,ContactField.NICKNAME,ContactField.PHONES] as const;
+ return resolveContact(who,await Contact.getAllDetails(fields) as any[]);
 }
-
-export async function callContact(who: string): Promise<string> {
-  const c = await findContact(who);
-  if (!c) return `I couldn't find a phone number for ${who} in your contacts.`;
-  await Linking.openURL(`tel:${c.number}`);
-  return `Calling ${c.name}.`;
+export async function findContact(who:string):Promise<PhoneTarget|null>{
+ const r=await contactSelection(who);return r.kind==='found'?r.value:null;
 }
-
-export async function textContact(who: string, body: string): Promise<string> {
-  if (!(await SMS.isAvailableAsync())) return 'Messages is not available on this phone.';
-  const c = await findContact(who);
-  if (!c) return `I couldn't find a phone number for ${who} in your contacts.`;
-  const r = await SMS.sendSMSAsync([c.number], body);
-  return r.result === 'sent' ? `Sent to ${c.name}.` : r.result === 'cancelled' ? 'Message cancelled.' : `Message to ${c.name} is ready, tap Send.`;
+const missing=(who:string,kind:string)=>kind==='ambiguous'?'More than one contact or number matches. Specify an exact contact with one usable number.':"I couldn't find a usable phone number for "+who+".";
+async function reviewedContact(who:string,review:Review,title:string,body?:string){
+ const scope=scoped();if(!scope())return {message:'Contact action cancelled.'};
+ const r=await contactSelection(who);if(!scope())return {message:'Contact action cancelled.'};
+ if(r.kind!=='found')return {message:missing(who,r.kind)};
+ const target=r.value,guard=await review(title,target.name+' · '+target.number+(body?'\n'+body:''));
+ if(!guard||!guard()||!scope())return {message:'Contact action cancelled.'};
+ const again=await contactSelection(who);
+ if(again.kind!=='found'||again.value.name!==target.name||again.value.number!==target.number||!guard()||!scope())return {message:'Contact changed or approval expired. Nothing was opened.'};
+ return {target,guard:()=>guard()&&scope()};
+}
+export async function callContact(who:string,review:Review=direct):Promise<string>{
+ const r=await reviewedContact(who,review,'Open phone call?');
+ if(!r.target||!r.guard)return r.message??'Call cancelled.';
+ if(!r.guard())return 'Call cancelled.';
+ await Linking.openURL('tel:'+r.target.number);
+ return 'Opened the phone dialer for '+r.target.name+'. Call completion is not verified.';
+}
+export async function textContact(who:string,body:string,review:Review=direct):Promise<string>{
+ if(!await SMS.isAvailableAsync())return 'Messages is not available on this phone.';
+ const r=await reviewedContact(who,review,'Prepare text message?',body);
+ if(!r.target||!r.guard)return r.message??'Message cancelled.';
+ if(!r.guard())return 'Message cancelled.';
+ const result=await SMS.sendSMSAsync([r.target.number],body);
+ return result.result==='sent'?'Sent to '+r.target.name+'.':result.result==='cancelled'?'Message cancelled.':'Message composer opened for '+r.target.name+'. Sending is not verified.';
 }
 
 // ---------- Timers & alarms (local notifications; they sound through the glasses when connected) ----------
@@ -51,7 +57,7 @@ Notifications.setNotificationHandler({
 // If Alice is open when it goes off, she says it too.
 Notifications.addNotificationReceivedListener((n) => {
   const d: any = n.request.content.data ?? {};
-  if (d.alice) speak(d.say || n.request.content.title || 'Time is up.');
+  if (d.alice&&!getSettings().privacyMode&&!isolated(getSettings())) void speak(d.say || n.request.content.title || 'Time is up.',undefined,undefined,true).catch(()=>{});
 });
 async function notifyPermission() {
   const p = await Notifications.requestPermissionsAsync();
@@ -59,35 +65,48 @@ async function notifyPermission() {
 }
 const human = (s: number) => (s >= 3600 ? `${Math.round(s / 360) / 10} hours` : s >= 60 ? `${Math.round(s / 6) / 10} minutes` : `${s} seconds`);
 
-export async function setTimer(seconds: number, label?: string): Promise<string> {
-  await notifyPermission();
+export async function setTimer(seconds: number, label?: string,review:Review=direct): Promise<string> {
+  if(timerSeconds(seconds)===null)return 'Choose a timer duration from 1 second to 24 hours.';
+  const scope=scoped();await notifyPermission();if(!scope())return 'Timer cancelled.';
+  const guard=await review('Set timer?',human(seconds)+(label?' · '+label:''));if(!guard||!guard()||!scope())return 'Timer cancelled.';
   const title = label ? `${label} timer is done` : 'Timer is done';
   await Notifications.scheduleNotificationAsync({
-    content: { title, body: label ? `Your ${human(seconds)} ${label} timer.` : `Your ${human(seconds)} timer.`, sound: 'default', data: { alice: true, say: `Hey, your ${label ? label + ' ' : ''}timer is done.` } },
+    content: { title, body: label ? `Your ${human(seconds)} ${label} timer.` : `Your ${human(seconds)} timer.`, sound: 'default', data: { alice: true, aliceKind:'timer', say: `Hey, your ${label ? label + ' ' : ''}timer is done.` } },
     trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: Math.max(1, Math.round(seconds)) },
   });
   note('timer', { seconds });
   return `Timer set for ${human(seconds)}.`;
 }
 
-export async function setAlarm(atIso: string, label?: string): Promise<string> {
-  await notifyPermission();
-  let when = new Date(atIso);
-  if (isNaN(when.getTime())) return "I didn't catch the time.";
-  if (when.getTime() <= Date.now()) when = new Date(when.getTime() + 86400000); // "6 am" said in the evening = tomorrow
+export async function setAlarm(atIso: string, label?: string,review:Review=direct): Promise<string> {
+  const at=futureAlarm(atIso,Date.now());if(at===null)return 'Choose a future alarm time. I did not move it to another day.';
+  const scope=scoped();await notifyPermission();if(!scope())return 'Alarm cancelled.';
+  const when=new Date(at);
+  const guard=await review('Set alarm?',when.toLocaleString()+(label?' · '+label:''));
+  if(!guard||!guard()||!scope()||futureAlarm(atIso,Date.now())===null)return 'Alarm cancelled or time passed. Nothing scheduled.';
   await Notifications.scheduleNotificationAsync({
-    content: { title: label || 'Alarm', body: when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }), sound: 'default', interruptionLevel: 'timeSensitive', data: { alice: true, say: label ? `It's time: ${label}.` : 'Good morning, this is your alarm.' } } as any,
+    content: { title: label || 'Alarm', body: when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }), sound: 'default', interruptionLevel: 'timeSensitive', data: { alice: true, aliceKind:'alarm', say: label ? `It's time: ${label}.` : 'Good morning, this is your alarm.' } } as any,
     trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: when },
   });
   note('alarm', { at: when.toISOString() });
   return `Alarm set for ${when.toLocaleString('en-US', { weekday: 'long', hour: 'numeric', minute: '2-digit' })}. Keep your ringer on so you hear it.`;
 }
 
-export async function cancelTimers(): Promise<string> {
-  const all = await Notifications.getAllScheduledNotificationsAsync();
-  const mine = all.filter((n) => (n.content.data as any)?.alice);
-  for (const n of mine) await Notifications.cancelScheduledNotificationAsync(n.identifier);
-  return mine.length ? `Cancelled ${mine.length} timer${mine.length > 1 ? 's and alarms' : ' or alarm'}.` : 'You have no timers or alarms from me.';
+export async function cancelTimers(kind:CancelKind='all',all=false,review:Review=direct):Promise<string>{
+ const scope=scoped();if(!scope())return 'Cancellation unavailable.';
+ const rows=async()=>(await Notifications.getAllScheduledNotificationsAsync()).map(n=>({identifier:n.identifier,data:n.content.data,title:n.content.title}));
+ const selected=selectCancellation(await rows(),kind,all);
+ if(!scope())return 'Cancellation stopped.';
+ if(selected.kind==='missing')return 'No matching Alice timer or alarm was found.';
+ if(selected.kind==='ambiguous')return 'Multiple timers or alarms match. Say which type, or explicitly ask to cancel all matching items.';
+ const target=selected.value;
+ const guard=await review('Cancel scheduled notifications?',target.map(x=>x.title??'Alice timer or alarm').join('\n'));
+ if(!guard||!guard()||!scope())return 'Cancellation stopped.';
+ const fresh=await rows();if(!guard()||!scope())return 'Cancellation stopped.';
+ if(target.some(t=>!fresh.some(n=>sameCancellation(t,n))))return 'The scheduled items changed. Nothing cancelled.';
+ let confirmed=0;
+ for(const t of target){if(!guard()||!scope())break;try{await Notifications.cancelScheduledNotificationAsync(t.identifier);confirmed++;}catch{break;}}
+ return confirmed===target.length?'Cancelled '+confirmed+' scheduled timer or alarm notification(s).':'Confirmed '+confirmed+' of '+target.length+' cancellations. Check the remaining notifications before retrying.';
 }
 
 // ---------- Music ----------

@@ -73,7 +73,7 @@ export type Action =
   | { type: 'text'; who: string; body: string }
   | { type: 'timer'; seconds: number; label?: string }
   | { type: 'alarm'; at: string; label?: string }
-  | { type: 'cancel_timers' }
+  | { type: 'cancel_timers'; kind?:'timer'|'alarm'|'all'; all?:boolean }
   | { type: 'show_camera'; on: boolean }
   | { type: 'play_music'; query: string; app?: string }
   | { type: 'translator'; language?: string; on: boolean }
@@ -204,7 +204,7 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
     case 'text': { const who = str(a.who, 80), body = str(a.body, 1000); return who && body ? { type: 'text', who, body } : null; }
     case 'timer': { const n = Number(a.seconds); const label = str(a.label, 40); return Number.isFinite(n) && n >= 1 && n <= 86400 ? { type: 'timer', seconds: Math.round(n), ...(label ? { label } : {}) } : null; }
     case 'alarm': { const at = str(a.at, 40); const label = str(a.label, 60); return at && !isNaN(Date.parse(at)) ? { type: 'alarm', at, ...(label ? { label } : {}) } : null; }
-    case 'cancel_timers': return { type: 'cancel_timers' };
+    case 'cancel_timers': { if(a.kind!==undefined&&!['timer','alarm','all'].includes(a.kind))return null;if(a.all!==undefined&&typeof a.all!=='boolean')return null;return {type:'cancel_timers',...(a.kind?{kind:a.kind}:{}),...(a.all===true?{all:true}:{})}; }
     case 'show_camera': return { type: 'show_camera', on: a.on !== false };
     case 'play_music': { const query = str(a.query, 120); const app = str(a.app, 20); return query ? { type: 'play_music', query, ...(app ? { app } : {}) } : null; }
     case 'translator': { const language = str(a.language, 40); return { type: 'translator', on: a.on !== false, ...(language ? { language } : {}) }; }
@@ -281,7 +281,7 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"text","who":"Sarah","body":"Running 10 minutes late"}   "text Sarah I'm running late"
 {"type":"timer","seconds":600,"label":"pasta"}   "set a timer for 10 minutes"
 {"type":"alarm","at":"2026-11-27T06:00:00-05:00","label":"wake up"}   "wake me up at 6", "set an alarm for 7:30"
-{"type":"cancel_timers"}   "cancel my timer/alarm"
+{"type":"cancel_timers","kind":"timer","all":false}   cancel one timer; kind alarm for alarms, all for both; all:true only if the user explicitly asks to cancel every matching item. Alarm times must be future, with the intended date.
 {"type":"play_music","query":"my workout playlist","app":"apple"}   "play Drake", "play my gym playlist", "play the album Thriller", "shuffle Drake" (app: apple (default) or spotify)
 {"type":"translator","language":"Spanish","on":true}   "translate for me in Spanish", "be my interpreter"; on:false to stop
 {"type":"briefing"}   "brief me", "good morning", "what's my day look like": schedule + weather + headlines
