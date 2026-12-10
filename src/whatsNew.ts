@@ -5,9 +5,20 @@
  */
 import * as Application from 'expo-application';
 import { readJson, writeJson } from './storage';
-import { getSettings } from './settings';
+import { getSettings,contextRevision } from './settings';
+import {Platform} from 'react-native';
+import {BUILD_IDENTITY} from './buildIdentity';
+import {parseRelease,updateReport,shaValid} from './updateStatusCore';
+import {isolated} from './contextScopeCore';
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
+  { version:'0.25.0',date:'2026-12-10',items:[
+    'Fresh release checks distinguish the installed build from published downloads and current development',
+    'Improved personal memory, privacy, calendar and reminder approvals',
+    'BeyondRep workout import and reviewed calendar scheduling',
+    'Meeting recording, ordered transcripts and partial-summary reporting',
+    'Life Command Center, assignments, Watchtower and local recaps',
+  ] },
   { version: '0.24.2', date: '2026-12-06', items: [
     'Open RepWright by voice or import a training file in Settings',
   ] },
@@ -76,7 +87,7 @@ export const RELEASES: { version: string; date: string; items: string[] }[] = [
   ] },
 ];
 
-export const appVersion = () => Application.nativeApplicationVersion ?? RELEASES[0].version;
+export const appVersion = () => Application.nativeApplicationVersion ?? 'unknown';
 
 let freshUpdate: string[] | null = null;
 /** Call once at app start: remembers which version you last used. */
@@ -101,15 +112,38 @@ export const pendingNews = () => freshUpdate;
 export async function markNewsTold() { if (!freshUpdate) return; freshUpdate = null; await writeJson('version.json', { v: appVersion(), told: true }); }
 
 export function whatsNewText(): string {
-  const r = RELEASES.find((x) => x.version === appVersion()) ?? RELEASES[0];
-  return `I'm version ${appVersion()}. New in this update: ${r.items.join('; ')}.`;
+  const r = RELEASES.find((x) => x.version === appVersion());
+  return r ? `Installed version ${appVersion()}. Bundled changes: ${r.items.join('; ')}.` : `Installed version ${appVersion()}. No matching bundled changelog is available.`;
 }
 
 /** For Alice's own instructions: who she is right now. */
 export function selfKnowledge(): string {
   const news = pendingNews();
   return [
-    `You are Alice, version ${appVersion()}. Be self-aware: if asked what you can do, what changed, or how you work, answer from your tools and this list; call the capabilities or whats_new tools for details.`,
+    `You are Alice, version ${appVersion()}. Be self-aware: if asked what you can do, what changed, or how you work, answer from your tools and this list; for ANY question about updates, latest build, version or whether you are up to date, ALWAYS call whats_new for a fresh release check, never answer from memory or the bundled version alone. Do not equate main development with a released build.`,
     news?.length ? `You were just updated. At the start of this conversation, briefly mention one or two of these new abilities in a sentence (only once), then help as usual: ${news.join('; ')}.` : '',
   ].filter(Boolean).join(' ');
+}
+
+/** Fresh public metadata only; no credentials, personal data, or paid AI calls. */
+export async function checkReleaseStatus():Promise<string>{
+ const scope=contextRevision();
+ const identity=BUILD_IDENTITY;
+ const installed=()=>updateReport(appVersion(),Application.nativeBuildVersion??null,identity,null,null);
+ if(getSettings().privacyMode||isolated(getSettings()))return installed()+' Online update checking is disabled in this mode.';
+ const ctl=new AbortController();
+ const timer=setTimeout(()=>ctl.abort(),8000);
+ const valid=()=>scope===contextRevision()&&!getSettings().privacyMode&&!isolated(getSettings());
+ const fetchJson=async(path:string)=>{
+  try{if(!valid())return null;
+   const response=await fetch('https://api.github.com/repos/robertrichards45/sentinel-ai/'+path,{signal:ctl.signal,headers:{Accept:'application/vnd.github+json','Cache-Control':'no-cache'},cache:'no-store'});
+   return response.ok?await response.json():null;
+  }catch{return null;}
+ };
+ try{
+  const [release,main]=await Promise.all([fetchJson('releases/tags/latest'),fetchJson('commits/main')]);
+  if(!valid())return installed()+' Update check cancelled.';
+  if(Platform.OS!=='ios'&&Platform.OS!=='android')return installed()+' Native release comparison is unavailable on this platform.';
+  return updateReport(appVersion(),Application.nativeBuildVersion??null,identity,parseRelease(release,Platform.OS),shaValid(main?.sha)?main.sha:null);
+ }finally{clearTimeout(timer);}
 }
