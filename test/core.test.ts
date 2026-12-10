@@ -942,3 +942,9 @@ import {isUpdateRequest,parseRelease,updateReport} from '../src/updateStatusCore
  check('legacy version metadata remains readable',parseRelease({...release,body:'Install with Sideloadly. Version 0.24.2, built from abcdef0.'},'ios')?.version==='0.24.2');
  check('draft and malformed releases rejected',parseRelease({...release,draft:true},'ios')===null&&parseRelease({...release,published_at:'bad'},'ios')===null);
 }
+
+{
+ const sha='c'.repeat(40),raw={tag_name:'alice-build-105',draft:false,prerelease:false,published_at:'2026-12-10T00:00:00Z',body:'Version 0.25.0.\nSource commit: '+sha+'\nBuild run: 105',assets:[{name:'Alice.ipa',state:'uploaded'}]};
+ check('versioned release identity matches metadata',parseRelease(raw,'ios')?.run===105&&parseRelease({...raw,tag_name:'alice-build-106'},'ios')===null);
+ check('unrelated latest release is not Alice native build',parseRelease({...raw,tag_name:'unrelated'},'ios')===null);
+}
