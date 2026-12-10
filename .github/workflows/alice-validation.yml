@@ -35,7 +35,7 @@ jobs:
         env: { G2_FIXTURES: test/fixtures }
       - run: npx tsx test/wiring.test.ts
       - run: npx tsx test/wakeWordCore.test.ts
-      - run: npx tsx --test test/council.test.ts test/trainingImport.test.ts
+      - run: npx tsx --test test/council.test.ts test/trainingImport.test.ts test/trainingCalendar.test.ts
       - run: npx tsx test/stress.test.ts
       - run: npx tsx test/core.test.ts
         env: { G2_FIXTURES: test/fixtures, TZ: America/New_York }
