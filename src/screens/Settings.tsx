@@ -21,6 +21,7 @@ import { connectGmail, disconnectGmail, gmailConnected, gmailConfigured } from '
 import { showTour } from '../triggers';
 import { Repwright } from './Repwright';
 import {CompanionPortals} from './CompanionPortals';
+import {UsageCard} from './UsageCard';
 
 const STATUS_COLOR: Record<Status, string> = { tested: C.mint, built: C.violet, partial: C.amber, blocked: C.red, unsupported: C.sub, proposed: C.sub };
 
@@ -76,6 +77,8 @@ export default function Settings() {
           </>
         ) : null}
       </Card>
+
+      <UsageCard />
 
       <Card title="Alice's voice">
         <Text style={S.dim}>Natural voices need internet. Without it, Alice uses the iPhone voice automatically.</Text>

@@ -37,6 +37,7 @@ import { addFact, forget, addTurn, memoryPrompt, EMPTY, MAX_HISTORY,MAX_FACTS,ed
 import { BUILT_IN_MODES, importModes } from '../src/modes';
 import {advisoryRequest,isAdvisoryMode,advisoryLabel} from '../src/agentCore';
 import {watchUrl,addPageWatch,readableSnapshot,observePage,validatePageWatches} from '../src/pageWatchCore';
+import {parseInstallUsage} from '../src/usageCore';
 import { markdownToHtmlBody, documentHtml, fileNameFor } from '../src/docCore';
 import { splitForSpeech } from '../src/speechCore';
 import { floatToPcm16, resampleLinear, frameText } from '../src/liveCore';
@@ -734,6 +735,13 @@ check('English is not Spanish', !looksSpanish("Sure, what do you want me to do n
  let refused=false;try{readableSnapshot(url,'https://different.example/','This is a public notice.');}catch{refused=true;}
  check('page watch cross-origin change refused',refused);
  check('page watch persistence validates',validatePageWatches([changed])[0].digest==='b'.repeat(64));
+}
+
+{
+ const sample={day:'2026-12-09',scope:'this-install-this-process',aiRequests:5,aiLimit:300,voiceRequests:1,voiceLimit:600,liveTokens:0,liveLimit:150,pageReads:1,answers:4,fastAnswers:3,researchAnswers:1,estimatedAnswers:3,unknownAnswers:1,estimatedResponseUsd:0.002};
+ check('usage snapshot preserves distinct counts',parseInstallUsage(sample).unknownAnswers===1);
+ let rejected=false;try{parseInstallUsage({...sample,unknownAnswers:0});}catch{rejected=true;}
+ check('usage rejects inconsistent estimate coverage',rejected);
 }
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);

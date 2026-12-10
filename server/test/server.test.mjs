@@ -223,3 +223,17 @@ test('specialist routing uses bounded configured tiers and safe provider names',
  assert.equal(costUsd('gpt-6-luna',{in:-100,out:20}),null);
  assert.equal(costUsd('gpt-6-luna',{in:100}),null);
 });
+
+test('usage view isolates installs and separates unknown estimates from known answers',async()=>{
+ const {issueToken,recordAnswerUsage}=await import('../src/auth.mjs');
+ const a='usage-tester-a',b='usage-tester-b',tokenA=issueToken(a).token,tokenB=issueToken(b).token;
+ assert.equal((await post('/v1/usage',{})).status,401);
+ assert.equal((await post('/v1/respond',{mode:'planner',text:'plan'},tokenA)).status,200);
+ recordAnswerUsage(a,'research',null);
+ const first=await(await post('/v1/usage',{},tokenA)).json(),second=await(await post('/v1/usage',{},tokenB)).json();
+ assert.equal(first.answers,2);assert.equal(first.fastAnswers,1);assert.equal(first.researchAnswers,1);
+ assert.equal(first.estimatedAnswers,1);assert.equal(first.unknownAnswers,1);assert.ok(first.estimatedResponseUsd>0);
+ assert.equal(first.aiRequests,1);assert.equal(first.aiLimit,5);assert.equal(second.answers,0);assert.equal(second.aiRequests,0);
+ assert.equal(first.scope,'this-install-this-process');
+ assert.doesNotMatch(JSON.stringify(first),/usage-tester|test-secret/);
+});
