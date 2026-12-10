@@ -32,9 +32,8 @@ async function register(revision:number): Promise<string> {
   if (!id) { id = Crypto.randomUUID().replace(/-/g, ''); await secret.set(INSTALL, id); }
   assertOnline(revision);
   const ctl=new AbortController();activeRequests.add(ctl);const timeout=setTimeout(()=>ctl.abort(),15000);
-  let r:Response;try{r=await fetch(server() + '/v1/register', { method: 'POST',signal:ctl.signal,headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ installId: id }) });}finally{clearTimeout(timeout);activeRequests.delete(ctl);}
+  let r:Response,j:any;try{r=await fetch(server() + '/v1/register', { method: 'POST',signal:ctl.signal,headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ installId: id }) });j=await r.json().catch(()=>({}));}finally{clearTimeout(timeout);activeRequests.delete(ctl);}
   assertOnline(revision);
-  const j = await r.json().catch(() => ({}));
   if (!r.ok || !j.token) throw new AIError(j.error ?? `Couldn't reach Alice's server (${r.status}).`);
   assertOnline(revision);
   await secret.set(TOKEN, j.token);
@@ -57,7 +56,7 @@ async function call(path: string, body: unknown, timeoutMs = 60000, retried = fa
     });
     const j = await r.json().catch(() => ({}));
     assertOnline(revision);
-    if (r.status === 401 && !retried) { await secret.del(TOKEN); return call(path, body, timeoutMs, true); }
+    if (r.status === 401 && !retried) { await secret.del(TOKEN); assertOnline(revision);return call(path, body, timeoutMs, true); }
     if (!r.ok) throw new AIError(j.error ?? `Alice's server returned ${r.status}.`);
     return j;
   } catch (e: any) {

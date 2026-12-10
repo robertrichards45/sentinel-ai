@@ -106,7 +106,10 @@ console.log('7. Everything else with junk');
 for (let i = 0; i < 300; i++) {
   const j = String(junk());
   noThrow('music', () => parseMusicRequest(j)); noThrow('apps', () => appUrl(j)); noThrow('shortcut', () => pickShortcut(j, ['Lights Off', j])); noThrow('lists', () => listMatches(j, j));
-  noThrow('people', () => findPerson(addPersonNote([], j, j).people, j)); noThrow('reading chunks', () => chunksForReading(j)); noThrow('shop', () => { planOrder({ items: {} }, j, j, 'pickup', j); storeLink(j, j); });
+  noThrow('person lookup',()=>findPerson([],j));
+  let personAccepted=false,personRejected=false;
+  try{const r=addPersonNote([],j,j);personAccepted=!!r.person.name&&r.people.length===1;}catch(e:any){personRejected=String(e?.message)==='Provide a person name.';}
+  check('person input accepted or explicitly rejected',personAccepted||personRejected); noThrow('reading chunks', () => chunksForReading(j)); noThrow('shop', () => { planOrder({ items: {} }, j, j, 'pickup', j); storeLink(j, j); });
   noThrow('gmail read / body', () => { gmailText({ mimeType: 'text/plain', body: { data: j } }); buildRaw({ to: 'safe@example.com', subject: 'Safe', body: j }); describeList([], true); });
   const valid = !!mailboxAddress(j) && !/[\x00-\x1f\x7f]/.test(j);
   let succeeded = false;

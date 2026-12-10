@@ -18,7 +18,7 @@ export function findPerson(people: Person[], name: string): Person | null {
 
 export function addPersonNote(people: Person[], name: string, note: string, now = Date.now()): { people: Person[]; person: Person } {
   const clean = note.trim().replace(/\s+/g, ' ').slice(0, 300);
-  const n=norm(name);
+  const n=norm(tidyName(name));
   if(!n)throw Error('Provide a person name.');
   let hit = findPerson(people, name);
   if(!hit&&!n.includes(' ')&&people.filter(p=>norm(p.name).split(' ')[0]===n).length>1)throw Error('Several people have that name. Please provide the full name.');
