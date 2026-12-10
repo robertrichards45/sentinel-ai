@@ -237,3 +237,13 @@ test('usage view isolates installs and separates unknown estimates from known an
  assert.equal(first.scope,'this-install-this-process');
  assert.doesNotMatch(JSON.stringify(first),/usage-tester|test-secret/);
 });
+
+test('diagnostic ingestion strips raw text, unknown fields and unrecognized event names',async()=>{
+ const {diagnosticSummary}=await import('../src/diagnostic.mjs');
+ assert.deepEqual(diagnosticSummary({t:100,k:'js-error',d:{msg:'private',stack:'private',fatal:true,ms:5,nested:{token:'private'}}}),{t:100,k:'js-error',d:{fatal:true,ms:5}});
+ assert.equal(diagnosticSummary({t:100,k:'my private message',d:{count:1}}),null);
+ assert.deepEqual(diagnosticSummary({t:100,k:'ai-error',d:{ms:'secret',count:Infinity}}),{t:100,k:'ai-error'});
+ const {issueToken}=await import('../src/auth.mjs');
+ const r=await post('/v1/diag',{events:[{t:100,k:'ai-error',d:{msg:'private test text',ms:1}},{t:101,k:'unrecognized message'}]},issueToken('diag-test-user').token);
+ assert.equal(r.status,200);assert.equal((await r.json()).n,1);
+});

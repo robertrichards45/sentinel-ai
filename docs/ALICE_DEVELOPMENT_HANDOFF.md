@@ -33,3 +33,8 @@ This is a public-safe engineering checkpoint, not the complete owner directive. 
 - Public reader validates DNS answers and pins the selected address at the socket lookup; validates redirects and bounds time, bytes and media types. External Watchtower adds manual public HTTPS readable-text baseline comparisons, local hashes and unreviewed observations. No automatic background polling, authenticated pages or semantic claim of change relevance.
 - Added authenticated per-install usage snapshot and estimated successful response costs with unknown-price counts. The counters remain process-local and reset at UTC midnight/redeploy. No durable dollar caps or full direct-live usage measurement.
 - Physical iPhone/voice/hardware acceptance, real-media fixtures, deployed live source reads, full agent orchestration and scheduled monitoring remain outstanding. Verify current branch CI and merge metadata before marking acceptance.
+
+## Batch 10 checkpoint
+- Public Watchtower checks optionally run every 6, 12 or 24 hours while the app is foregrounded; per-page last-attempt persistence, failure status and existing baseline retention. No closed-app polling.
+- Automatic learning and proactive review default off independently of manual memory. New opt-in learning is limited to subsequent user turns, bounded context and conservative sensitive-term filtering (not complete sensitive-data classification). Proactive review explicitly discloses broader data scope.
+- Diagnostic upload defaults off, and both client and gateway allowlist event categories and numeric/boolean fields. Raw local diary remains available for explicit sharing; previous server logs are not removed by this update.

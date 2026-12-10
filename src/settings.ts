@@ -9,6 +9,10 @@ export type Settings = {
   speechRate: number;
   preferGlassesMic: boolean;
   memoryEnabled: boolean;
+  autoLearn:boolean;
+  learningConsentAt:number;
+  proactiveMemory:boolean;
+  diagnosticsUpload:boolean;
   privacyMode: boolean; // true = nothing leaves the phone (AI features off)
   announceRecording: boolean; // speak "camera active" when glasses report busy
   buttonTriggersAssistant: boolean; // EXPERIMENTAL: glasses busy flag starts listening
@@ -52,6 +56,10 @@ export const DEFAULTS: Settings = {
   speechRate: 1.0,
   preferGlassesMic: true,
   memoryEnabled: true,
+  autoLearn:false,
+  learningConsentAt:0,
+  proactiveMemory:false,
+  diagnosticsUpload:false,
   privacyMode: false,
   announceRecording: true,
   buttonTriggersAssistant: false,
