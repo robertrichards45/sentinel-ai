@@ -743,8 +743,7 @@ check('English is not Spanish', !looksSpanish("Sure, what do you want me to do n
  let rejected=false;try{parseInstallUsage({...sample,unknownAnswers:0});}catch{rejected=true;}
  check('usage rejects inconsistent estimate coverage',rejected);
 }
-console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
-process.exit(fails ? 1 : 0);
+
 
 import {duePageWatches,validInterval} from '../src/pageWatchCore';
 import type {PageWatch} from '../src/pageWatchCore';
@@ -753,3 +752,13 @@ const sixHours=6*3600000;
 check('watch schedule is opt-in and restricted',duePageWatches([watchBase],sixHours).length===0&&validInterval(6)&&!validInterval(1));
 check('watch schedule honors attempt cooldown including failure',duePageWatches([{...watchBase,intervalHours:6,lastAttempt:1000,lastFailure:true}],sixHours).length===0&&duePageWatches([{...watchBase,intervalHours:6,lastAttempt:1000,lastFailure:true}],sixHours+1000).length===1);
 check('watch schedule prioritizes overdue pages',duePageWatches([{...watchBase,id:'b',intervalHours:6,lastAttempt:2000},{...watchBase,id:'a',intervalHours:6,lastAttempt:1000}],sixHours+2000)[0].id==='a');
+
+import {mayLearn,learningTurns,maySuggest} from '../src/learningPolicy';
+const consent={memoryEnabled:true,privacyMode:false,autoLearn:true,learningConsentAt:100};
+const sampleTurns=[{role:'user' as const,text:'Old preference',t:99},{role:'user' as const,text:'I like fishing',t:101},{role:'assistant' as const,text:'Assistant guess',t:102},{role:'user' as const,text:'My password is abc',t:103},{role:'user' as const,text:'My medical diagnosis',t:104}];
+check('learning requires separate consent and excludes pre-consent history',mayLearn(consent)&&learningTurns(sampleTurns,consent,0).map(t=>t.text).join(',')==='I like fishing');
+check('learning stops in privacy mode or on withdrawal',!mayLearn({...consent,privacyMode:true})&&!mayLearn({...consent,autoLearn:false})&&learningTurns(sampleTurns,{...consent,learningConsentAt:105},0).length===0);
+check('proactive review independently requires consent',maySuggest({...consent,proactiveMemory:true})&&!maySuggest({...consent,proactiveMemory:false}));
+
+console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
+process.exit(fails ? 1 : 0);
