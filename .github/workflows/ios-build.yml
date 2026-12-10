@@ -158,4 +158,5 @@ jobs:
           VER=$(node -p "require('./app.json').expo.version")
           cp app-release.apk Alice.apk
           cp app-release.apk "Alice-$VER.apk"
+          [ "$(gh release view latest --json body --jq .body | grep '^Source commit: ' | cut -d' ' -f3)" = "$GITHUB_SHA" ] || { echo 'Release source changed; refusing mismatched Android artifact'; exit 1; }
           gh release upload latest Alice.apk "Alice-$VER.apk" --clobber
