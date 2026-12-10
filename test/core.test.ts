@@ -835,5 +835,17 @@ import {commandCenter,commandCenterText,effectiveFocus,focusChoice,isCommandCent
  check('local review command narrow routing',isCommandCenterRequest('Hey Alice, review my command center')&&!isCommandCenterRequest('email my command center'));
 }
 
+
+import {quietAtMinute,automaticAllowed,parseClock,snoozed,optionalReviewNotice} from '../src/quietHoursCore';
+{
+ const q={enabled:true,startMinute:1320,endMinute:420};
+ check('quiet hours span midnight with exact endpoints',quietAtMinute(q,1320)&&quietAtMinute(q,0)&&quietAtMinute(q,419)&&!quietAtMinute(q,420)&&!quietAtMinute(q,1319));
+ check('daytime quiet hours and disabled state',quietAtMinute({...q,startMinute:540,endMinute:720},600)&&!quietAtMinute({...q,enabled:false},0));
+ check('quiet clock validation',parseClock('7:05')===425&&parseClock('23:59')===1439&&parseClock('24:00')===null&&parseClock('7:5')===null);
+ const n=new Date(2026,11,9,12),at=n.getTime(),s={privacyMode:false,quietHours:q};
+ check('automatic speech respects deep sleep privacy and snooze',automaticAllowed(s,false,n)&&!automaticAllowed(s,true,n)&&!automaticAllowed({...s,privacyMode:true},false,n)&&!automaticAllowed({...s,announcementSnoozeUntil:at+3600000},false,n)&&!snoozed(at,at));
+ check('quiet notification classification preserves timers and alarms',optionalReviewNotice({recap:true})&&optionalReviewNotice({aliceWatchReview:true})&&!optionalReviewNotice({alice:true,say:'Timer'})&&!optionalReviewNotice({}));
+}
+
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);

@@ -54,3 +54,6 @@ This is a public-safe engineering checkpoint, not the complete owner directive. 
 ## Batch 14 checkpoint
 - Local Life Command Center combines saved assignment priorities, due dates, follow-ups, blockers and local/public-page alert counts. Missing sources are identified, not represented as zero. Read aloud uses local voice; exact typed review command bypasses AI. Calendar stays in existing Today card; no connected inbox or live-source refresh is implied.
 - Explicit assignment areas, editable dependency IDs and stale editor protection. Manual dashboard focus filters priority display for 1/4/8 hours without hiding global overdue/alert counts. It is not an activity detector, workspace boundary, driving/sleep mode or grant of permissions. Physical UI verification remains outstanding.
+
+## Batch 15 checkpoint
+- Opt-in local civil-time quiet hours and 1/4/8-hour snooze for automatic spoken heads-ups/catch-ups. Rechecks after delay; reconnect work invalidated when link changes. Unsolicited speech uses local voice. Daily review notifications whose configured time falls in quiet hours are unscheduled; timers and alarms are not managed by quiet hours. Real native delivery, platform Focus and interruption behavior remain unverified.

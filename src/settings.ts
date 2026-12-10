@@ -1,4 +1,6 @@
 import { openaiVoice } from './liveCore';
+import type {QuietHours} from './quietHoursCore';
+import {defaultQuietHours} from './quietHoursCore';
 import type {DashboardFocus} from './commandCenterCore';
 import { readJson, writeJson } from './storage';
 
@@ -28,6 +30,8 @@ export type Settings = {
   voicePitch: number; // -2 (deeper) .. +2 (higher)
   modeVoices: Record<string, string>; // optional per-mode voice overrides, e.g. { research: 'Charon' }
   glassesModel: '' | 'g2' | 'headphones' | 'meta' | 'none'; // '' = not chosen yet (first-launch setup)
+  quietHours:QuietHours;
+  announcementSnoozeUntil:number;
   dailyHeadsUp: boolean; // first time the glasses connect each day, Alice tells you what's on today
   catchUp: boolean; // 'welcome back' summary when the glasses reconnect after 2+ hours
   eveningRecap: boolean; // daily recap notification
@@ -76,6 +80,8 @@ export const DEFAULTS: Settings = {
   modeVoices: {},
   liveConversation: true,
   glassesModel: '',
+  quietHours:defaultQuietHours,
+  announcementSnoozeUntil:0,
   dailyHeadsUp: true,
   catchUp: true,
   eveningRecap: false,
