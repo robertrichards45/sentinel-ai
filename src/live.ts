@@ -494,7 +494,7 @@ class LiveSession {
     }
   }
 
-  private flushYou() { const t = this.youBuf.trim(); this.youBuf = ''; if (t && this.role === 'chat') { this.ev.line({ who: 'you', text: t, t: Date.now() }); if (getSettings().memoryEnabled) memory.turn('user', t); } }
+  private flushYou() { const t = this.youBuf.trim(); this.youBuf = ''; if (t && this.role === 'chat') { this.ev.line({ who: 'you', text: t, t: Date.now() }); if (getSettings().memoryEnabled) void memory.turn('user', t).catch(()=>{}); } }
   /**
    * Self-correction while she talks (both seen in real use):
    *  - she says she can't see past conversations → stop, and tell her to use her memory and the recall tool
@@ -518,7 +518,7 @@ class LiveSession {
       : '(Correction from the app: reply in English only. Repeat your last answer in English. Do not mention this correction.)');}, 300);
   }
 
-  private flushAlice() { const t = this.aliceBuf.trim(); this.aliceBuf = ''; if (t && this.role === 'chat' && pendingNews()) markNewsTold(); if (t && this.role === 'chat') { this.ev.line({ who: 'alice', text: t, t: Date.now() }); if (getSettings().memoryEnabled) memory.turn('assistant', t); } }
+  private flushAlice() { const t = this.aliceBuf.trim(); this.aliceBuf = ''; if (t && this.role === 'chat' && pendingNews()) markNewsTold(); if (t && this.role === 'chat') { this.ev.line({ who: 'alice', text: t, t: Date.now() }); if (getSettings().memoryEnabled) void memory.turn('assistant', t).catch(()=>{}); } }
 
   private async handleTools(calls: { id: string; name: string; args?: any }[]) {
     const ws=this.ws,epoch=this.epoch,toolEpoch=this.toolEpoch,ledger=this.toolLedger,provider=this.provider;
@@ -576,7 +576,7 @@ class LiveSession {
   /** Type to Alice during a live conversation. */
   sendText(text: string, log = false) {
     if (this.ws?.readyState !== 1 || !text.trim() || this.stopping || getSettings().privacyMode) return false;
-    if (log && this.role === 'chat' && getSettings().memoryEnabled) { memory.turn('user', text.trim()); this.ev.line({ who: 'you', text: text.trim(), t: Date.now() }); }
+    if (log && this.role === 'chat' && getSettings().memoryEnabled) { void memory.turn('user', text.trim()).catch(()=>{}); this.ev.line({ who: 'you', text: text.trim(), t: Date.now() }); }
     if (this.provider === 'openai') {
       this.ws.send(JSON.stringify({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: text.trim() }] } }));
       this.ws.send(JSON.stringify({ type: 'response.create' }));

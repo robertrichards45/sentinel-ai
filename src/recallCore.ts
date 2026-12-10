@@ -7,13 +7,14 @@ const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9' ]/g, ' ').split(
 /** Date range from words like "yesterday", "today", "last week", "on Monday". */
 export function dateRange(q: string, now = new Date()): [number, number] | null {
   const day = (d: Date) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x.getTime(); };
+  const shift=(d:Date,n:number)=>{const x=new Date(d);x.setDate(x.getDate()+n);return day(x);};
   const l = q.toLowerCase();
   if (/\btoday\b|\bthis morning\b|\btonight\b/.test(l)) return [day(now), now.getTime()];
-  if (/\byesterday\b/.test(l)) return [day(now) - 86400000, day(now)];
-  if (/\blast week\b|\bthis week\b/.test(l)) return [day(now) - 7 * 86400000, now.getTime()];
-  if (/\blast month\b/.test(l)) return [day(now) - 31 * 86400000, now.getTime()];
+  if (/\byesterday\b/.test(l)) return [shift(now,-1), day(now)];
+  if (/\blast week\b|\bthis week\b/.test(l)) return [shift(now,-7), now.getTime()];
+  if (/\blast month\b/.test(l)) return [shift(now,-31), now.getTime()];
   const wd = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'].findIndex((d) => l.includes(d));
-  if (wd >= 0) { let back = (now.getDay() - wd + 7) % 7; if (back === 0) back = 7; const s = day(now) - back * 86400000; return [s, s + 86400000]; }
+  if (wd >= 0) { let back = (now.getDay() - wd + 7) % 7; if (back === 0) back = 7; return [shift(now,-back),shift(now,1-back)]; }
   return null;
 }
 

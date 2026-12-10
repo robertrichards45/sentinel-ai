@@ -17,6 +17,12 @@ export default function Memory() {
   const m = useMemory();
   const s = useSettings();
   const [fact, setFact] = useState('');
+  const [search,setSearch]=useState('');
+  const [editing,setEditing]=useState<string|null>(null);
+  const [edit,setEdit]=useState('');
+  const [error,setError]=useState('');
+  const run=async(fn:()=>Promise<unknown>)=>{setError('');try{await fn();}catch(e:any){setError(String(e?.message??e));}};
+  const filtered=m.facts.filter(f=>!search.trim()||f.text.toLowerCase().includes(search.trim().toLowerCase()));
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [open, setOpen] = useState<string | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
@@ -41,14 +47,17 @@ export default function Memory() {
       </Card>
 
       <Card title={`Remembered facts (${m.facts.length})`}>
-        {m.facts.length ? m.facts.map((f) => (
+        {memory.problem()?<Text style={S.dim}>{memory.problem()}</Text>:null}
+        {error?<Text style={{color:C.red}}>{error}</Text>:null}
+        <Field label="Search facts" value={search} onChange={setSearch} placeholder="Search saved memory"/>
+        {filtered.length ? filtered.map((f) => (
           <View key={f.id} style={[S.row, { justifyContent: 'space-between' }]}>
-            <Text style={[S.body, { flex: 1 }]}>{f.text}</Text>
-            <Btn kind="ghost" title="✕" onPress={() => memory.forget(f.text)} />
+            <View style={{flex:1,gap:5}}><Text style={S.body}>{f.text}</Text><Text style={S.dim}>{f.source==='learned'?'Learned from conversation':f.source==='user'?'User saved or edited':'Saved before source tracking'} · {new Date(f.updated??f.created).toLocaleDateString()}</Text>{editing===f.id?<><Field label="Correct fact" value={edit} onChange={setEdit}/><Btn title="Save correction" disabled={!edit.trim()} onPress={()=>{void run(async()=>{await memory.editFact(f.id,edit);setEditing(null);});}}/><Btn kind="ghost" title="Cancel" onPress={()=>setEditing(null)}/></>:<Btn kind="ghost" title="Edit" onPress={()=>{setEdit(f.text);setEditing(f.id);}}/>}</View>
+            <Btn kind="ghost" title="✕" onPress={() => Alert.alert('Delete this fact?',f.text,[{text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:()=>{void run(()=>memory.deleteFact(f.id));}}])} />
           </View>
-        )) : <Text style={S.dim}>Nothing yet. Try: "Remember that my truck is a 2019 F-150."</Text>}
+        )) : <Text style={S.dim}>{search.trim()?'No matching facts.':'No saved facts yet.'}</Text>}
         <Field label="Add a fact" value={fact} onChange={setFact} placeholder="e.g. I'm allergic to penicillin" />
-        <Btn title="Add" disabled={!fact.trim()} onPress={() => { memory.remember(fact.trim()); setFact(''); }} />
+        <Btn title="Add" disabled={!fact.trim()||!s.memoryEnabled||!!memory.problem()} onPress={() => { void run(async()=>{await memory.remember(fact.trim());setFact('');}); }} />
       </Card>
 
       <Card title={`People (${people.length})`}>
@@ -97,7 +106,7 @@ export default function Memory() {
       </Card>
 
       <Card title="Conversation context">
-        <Text style={S.dim}>{m.history.length} recent messages are sent with each question so follow-ups make sense.</Text>
+        <Text style={S.dim}>{m.history.length} recent messages stored. Alice selects a bounded amount of relevant facts and conversation context for questions.</Text>
         <Btn kind="ghost" title="Clear conversation" onPress={() => memory.clearHistory()} />
       </Card>
 
@@ -105,7 +114,7 @@ export default function Memory() {
         { text: 'Cancel', style: 'cancel' },
         { text: 'Erase', style: 'destructive', onPress: () => memory.wipeAll() },
       ])} />
-      <Text style={[S.dim, { color: C.dim }]}>Memory is sent to Alice's server only as context for your questions, and never when Privacy mode is on.</Text>
+      <Text style={[S.dim, { color: C.dim }]}>Selected memory may be sent to Alice's server for questions or proactive learning when enabled. Privacy mode blocks new AI requests.</Text>
     </ScrollView>
   );
 }

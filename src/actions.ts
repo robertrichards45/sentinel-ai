@@ -137,8 +137,7 @@ async function runActionInner(a: Action): Promise<string> {
     }
     case 'remember':
       if (!getSettings().memoryEnabled) return 'Memory is turned off in Settings, so I did not save that.';
-      await memory.remember(a.fact);
-      return 'Saved to memory.';
+      return await memory.remember(a.fact)?'Saved to memory.':getSettings().memoryEnabled?'No new fact was saved (already present or empty).':'Memory is turned off; nothing was saved.';
     case 'place_reminder': {
       const where = await resolvePlace(a.place);
       if (!where) return `I couldn't find "${a.place}". Say "remember this place as ${a.place}" when you're there, then try again.`;
