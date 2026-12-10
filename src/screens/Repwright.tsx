@@ -16,7 +16,7 @@ export function Repwright(){
  const boundary=Number.isInteger(s.trainingBoundaryMinute)&&s.trainingBoundaryMinute>=0&&s.trainingBoundaryMinute<1440?s.trainingBoundaryMinute:0;
  const [clock,setClock]=useState(clockText(boundary));
  const mounted=useRef(false),locked=useRef(false);
- const load=async()=>{try{const v=await readTrainingImport();if(mounted.current){setData(v);setInvalid(false);}}catch{if(mounted.current){setInvalid(true);setStatus('Saved summary could not be read. It was not overwritten. Clear it explicitly before replacing.');}}};
+ const load=async()=>{try{const v=await readTrainingImport();if(mounted.current){setData(v);setInvalid(false);}}catch{if(mounted.current){setData(null);setInvalid(true);setStatus('Saved summary could not be read. It was not overwritten. Clear it explicitly before replacing.');}}};
  useEffect(()=>{mounted.current=true;void load().finally(()=>{if(mounted.current)setBusy(false);});const off=onTrainingImport(()=>{void load();});return()=>{mounted.current=false;off();};},[]);
  useEffect(()=>setClock(clockText(boundary)),[boundary]);
  useEffect(()=>{setPreview(null);},[s.conversationScope]);
@@ -26,9 +26,10 @@ export function Repwright(){
   let picked:File|undefined;
   try{
    const result=await DocumentPicker.getDocumentAsync({type:'*/*',copyToCacheDirectory:true});
-   if(result.canceled||scope!==contextRevision()||!mounted.current)return;
+   if(result.canceled)return;
    const asset=result.assets[0];if(!asset)return;
    picked=new File(asset.uri);
+   if(scope!==contextRevision()||!mounted.current)return;
    if(!asset.name.toLowerCase().endsWith('.json'))throw Error('Choose the .json file exported by BeyondRep.');
    if(picked.size>20*1024*1024)throw Error('Choose the smaller Export for Alice file (20 MB maximum).');
    const p=await previewTrainingImport(await picked.text());

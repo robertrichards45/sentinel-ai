@@ -67,3 +67,5 @@ This is a public-safe engineering checkpoint, not the complete owner directive. 
 
 ## Batch 17 checkpoint
 - Reverified current BeyondRep version-1 file and native route contract. Added minimized import preview/confirmation, serialized local import/clear, older/same-time conflicting export and future-clock protection, saved-state recheck before replacement, explicit local-copy deletion, and 7-workout-day activity metrics ending at export time. Local display cutoff configurable independently of BeyondRep; not synchronized. No source-side writes, credentials, live authenticated feed or protected companion records. Native document picker and storage failure/device lifecycle remain unverified.
+
+- Extracted an injected, serialized training import service for regression testing. Tests exercise preview/no write, minimized payload, duplicate suppression, interleaving previews, corrupt and JSON-null preservation, scope changes during reads and write failure without success events. Native adapter uses existing filesystem write API; atomic disk replacement or crash recovery is not asserted.
