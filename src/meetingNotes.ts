@@ -78,8 +78,10 @@ function rotate(final=false):Promise<void>{
   const task=(async()=>{
    if(!stopped||!uri){await capture({sequence:index,text:'',status:'failed'});return;}
    if(!allowed()){await capture({sequence:index,text:'',status:'skipped'});return;}
-   try{const t=await transcribe(uri);await capture({sequence:index,text:allowed()?t:'',status:allowed()?'ok':'skipped'});}
-   catch{await capture({sequence:index,text:'',status:allowed()?'failed':'skipped'});}
+   let result:MeetingChunk;
+   try{const t=await transcribe(uri);result={sequence:index,text:allowed()?t:'',status:allowed()?'ok':'skipped'};}
+   catch{result={sequence:index,text:'',status:allowed()?'failed':'skipped'};}
+   await capture(result);
   })().catch(()=>{note('notes-error',{step:'persist-chunk'});});
   pending.push(task);
   if(!final&&!stopRequested&&current===m&&allowed()){
@@ -95,18 +97,19 @@ function rotate(final=false):Promise<void>{
 
 export async function startNotes(title = 'Meeting'): Promise<string> {
   if(current||stopping||startup)return 'A meeting is recording or finishing. Stop it before starting another.';
-  const scope=contextRevision();
+  const scope=contextRevision(),policy=policyRevision;
   if(isolated(getSettings())||getSettings().privacyMode)return 'Meeting recording requires personal conversation with privacy mode off for transcription.';
   await listMeetings();
-  if(scope!==contextRevision()||isolated(getSettings())||getSettings().privacyMode||current||stopping||startup)return 'Meeting recording was not started.';
+  if(policy!==policyRevision||scope!==contextRevision()||isolated(getSettings())||getSettings().privacyMode||current||stopping||startup)return 'Meeting recording was not started.';
   meetingScope=scope;sessionPolicy=policyRevision;stopRequested=false;chunks=[];sequence=0;
   setPhoneMic(true); // keeps "Hey Alice" out of the way
   current = { id: Date.now().toString(36), title: title.slice(0, 80) || 'Meeting', started: Date.now(), transcript: '' };
-  meetings.push(current);
+  const m=current;
+  meetings.push(m);
   pending = [];
-  try{await save();}catch(e){meetings=meetings.filter(x=>x!==current);current=null;setPhoneMic(false);throw e;}
-  // Let her finish saying "taking notes" first, then hang up the conversation and start recording.
-  const m = current;
+  try{await save();}catch(e){meetings=meetings.filter(x=>x!==m);if(current===m){current=null;setPhoneMic(false);}throw e;}
+  if(current!==m||stopRequested||!allowed())return 'Meeting recording was cancelled before startup.';
+  // Let her finish speaking before starting recording.
   startup=(async () => {
     await sleep(1500);
     for (let t = 0; t < 40 && (live.state === 'speaking' || live.state === 'thinking' || isSpeaking()); t++) await sleep(250);
@@ -159,7 +162,7 @@ export function stopNotes():Promise<string>{
    try{
     const r=await respond('general',SUMMARY+(input.truncated?' Only the final portion of the transcript is supplied. State that the summary is partial.':''),[],input.text);
     if(!allowed()||!meetings.includes(m))return 'Transcript saved. Summary cancelled.';
-    m.summary=(input.truncated?'[Partial summary: final portion of meeting only]\n':'')+r.text.trim();
+    m.summary=r.text.trim()?(input.truncated?'[Partial summary: final portion of meeting only]\n':'')+r.text.trim():'';
    }catch{note('notes-error',{step:'summary'});}
    await save();
    if(!allowed())return 'Meeting transcript saved. Further processing cancelled.';
