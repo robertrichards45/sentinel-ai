@@ -312,10 +312,10 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'take_notes': return a.action === 'stop' ? stopNotes() : startNotes(a.title);
     case 'directions': return startDirections(a.to, a.mode, a.choice);
     case 'stop_directions': return stopDirections();
-    case 'run_shortcut': return runShortcut(a.name);
-    case 'list_add': return addToList(a.list, a.items);
+    case 'run_shortcut': return runShortcut(a.name,(title,body)=>confirm(title,body,ctx));
+    case 'list_add': return addToList(a.list, a.items,(title,body)=>confirm(title,body,ctx));
     case 'list_read': return readList(a.list);
-    case 'list_check': return checkOff(a.list, a.item);
+    case 'list_check': return checkOff(a.list, a.item,(title,body)=>confirm(title,body,ctx));
     case 'emergency': return emergencyText();
     case 'call_911': return call911();
     case 'catch_up': return catchUpText(() => runAction({ type: 'weather' } as Action));
