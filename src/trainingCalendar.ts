@@ -23,7 +23,7 @@ const service=workoutCalendarService({
  source:async()=>{const d=await readTrainingImport();return d?trainingCalendarSource(d,getSettings().trainingBoundaryMinute):null;},
  calendars:targets,
  events:async slot=>await Calendar.listEvents(await allCalendars(),new Date(slot.start),new Date(slot.end)) as any,
- create:async(id,slot)=>{const c=(await allCalendars()).find(x=>x.id===id&&x.allowsModifications===true);if(!c||!allowed())throw Error('Writable calendar unavailable.');await c.createEvent({title:slot.title,startDate:new Date(slot.start),endDate:new Date(slot.end)});},
+ create:async(id,slot,guard)=>{const c=(await allCalendars()).find(x=>x.id===id&&x.allowsModifications===true);if(!c||!allowed())throw Error('Writable calendar unavailable.');guard();await c.createEvent({title:slot.title,startDate:new Date(slot.start),endDate:new Date(slot.end)});},
  scope:contextRevision,allowed,clock:Date.now
 });
 export const previewWorkout=(slot:WorkoutSlot,source:string,id:string)=>service.preview(slot,source,id);
