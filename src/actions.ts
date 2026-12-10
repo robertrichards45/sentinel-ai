@@ -100,7 +100,7 @@ const UNDO = ' Say "undo" if that\'s wrong.';
 
 /** Calendar to write to: the iPhone's default, or the first one that accepts new events. */
 async function writableCalendar(): Promise<any> {
-  try { const d: any = Calendar.getDefaultCalendarSync(); if (d && d.allowsModifications !== false) return d; } catch {}
+  try { const d: any = Calendar.getDefaultCalendarSync(); if (d && d.allowsModifications === true) return d; } catch {}
   const cals: any[] = await Calendar.getCalendars('event' as any);
   const c = cals.find((x) => x.allowsModifications && /icloud|calendar/i.test(`${x.source?.name ?? ''} ${x.title ?? ''}`)) ?? cals.find((x) => x.allowsModifications);
   if (!c) throw new Error('There is no calendar on this iPhone that I can add to. Open the Calendar app once, then try again.');
@@ -319,7 +319,7 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'emergency': return emergencyText();
     case 'call_911': return call911();
     case 'catch_up': return catchUpText(() => runAction({ type: 'weather' } as Action));
-    case 'person_note': return personNote(a.name, a.note);
+    case 'person_note': return personNote(a.name, a.note,approved);
     case 'person_info': return personInfo(a.name);
     case 'read_this': return readThis({ url: a.url, summarize: a.summarize });
     case 'daily_recap': return recapText();
