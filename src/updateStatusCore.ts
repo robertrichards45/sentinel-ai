@@ -36,7 +36,7 @@ export function updateReport(installedVersion:string,installedBuild:string|null,
  return [installed,label,status+development].join(' ');
 }
 
-export type SeenBuild={v:string;key?:string;told:boolean};
+export type SeenBuild={v:string;key?:string;told:boolean;pending?:string[]};
 export type BundledRelease={version:string;items:string[]};
 export function installedBuildKey(version:string,nativeBuild:string|null,identity:BuildIdentity|null){
  return [version,nativeBuild??'unknown',identity?.sha??'',identity?.run??''].join(':');
@@ -44,7 +44,7 @@ export function installedBuildKey(version:string,nativeBuild:string|null,identit
 /** A same-version rebuild must not repeat a marketing changelog as if it were new. */
 export function installationNews(previous:SeenBuild,key:string,version:string,releases:BundledRelease[],existing:boolean):string[]{
  const exact=releases.find(r=>r.version===version);
- if(previous.key===key&&previous.told)return [];
+ if(previous.key===key){if(previous.told)return [];return Array.isArray(previous.pending)?previous.pending.filter(x=>typeof x==='string').slice(0,100):exact?[...exact.items]:[];}
  if(!previous.v)return existing&&exact?[...exact.items]:[];
  if(previous.v===version){
   if(!previous.key)return [];
