@@ -141,7 +141,7 @@ export async function checkReleaseStatus():Promise<string>{
   }catch{return null;}
  };
  try{
-  const [release,main]=await Promise.all([fetchJson('releases/tags/latest'),fetchJson('commits/main')]);
+  const [release,main]=await Promise.all([fetchJson('releases/latest'),fetchJson('commits/main')]);
   if(!valid())return installed()+' Update check cancelled.';
   if(Platform.OS!=='ios'&&Platform.OS!=='android')return installed()+' Native release comparison is unavailable on this platform.';
   return updateReport(appVersion(),Application.nativeBuildVersion??null,identity,parseRelease(release,Platform.OS),shaValid(main?.sha)?main.sha:null);

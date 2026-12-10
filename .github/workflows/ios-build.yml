@@ -5,6 +5,11 @@ name: iOS build (unsigned IPA)
 
 on:
   workflow_dispatch:
+    inputs:
+      live_ai_test:
+        description: 'Run optional live AI provider validation (may incur charges)'
+        type: boolean
+        default: false
   push:
     branches: [main]
 
@@ -30,6 +35,7 @@ jobs:
       - run: npx tsx test/wiring.test.ts
       - run: npx tsx test/wakeWordCore.test.ts
       - run: bash test/android-build-retry.sh
+      - run: bash test/native-release-publish.sh
       - run: npx tsx --test test/council.test.ts test/trainingImport.test.ts test/trainingCalendar.test.ts
       - run: npx tsx test/stress.test.ts
       - run: npx tsx test/core.test.ts
@@ -43,7 +49,12 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: node test/live/extract-tools.mjs
-      - run: node test/live/live-e2e.mjs app
+      - name: Optional live AI provider validation
+        if: github.event_name == 'workflow_dispatch' && inputs.live_ai_test == true
+        run: node test/live/live-e2e.mjs app
+      - name: Record offline-only verification
+        if: github.event_name != 'workflow_dispatch' || inputs.live_ai_test != true
+        run: echo 'Live provider tests not requested; offline validation only.'
 
   ios:
     needs: [test, live]
@@ -100,9 +111,7 @@ jobs:
           VER=$(node -p "require('./app.json').expo.version")
           cp SENTINEL-AI-unsigned.ipa Alice.ipa
           cp SENTINEL-AI-unsigned.ipa "Alice-$VER.ipa"
-          gh release delete latest --yes --cleanup-tag 2>/dev/null || true
-          printf "Install with Sideloadly. Version %s.\nSource commit: %s\nBuild run: %s\n" "$VER" "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" > release-notes.txt
-          gh release create latest Alice.ipa "Alice-$VER.ipa" --target "$GITHUB_SHA" --title "Alice $VER" --notes-file release-notes.txt --latest
+          bash scripts/publish-native-release.sh ios "$VER"
 
   android:
     # The Android version (Galaxy Z Fold and other Android phones). Output: an installable .apk.
@@ -158,6 +167,4 @@ jobs:
           VER=$(node -p "require('./app.json').expo.version")
           cp app-release.apk Alice.apk
           cp app-release.apk "Alice-$VER.apk"
-          [ "$(gh release view latest --json body --jq .body | grep '^Source commit: ' | cut -d' ' -f3)" = "$GITHUB_SHA" ] || { echo 'Release source changed; refusing mismatched Android artifact'; exit 1; }
-          [ "$(gh release view latest --json body --jq .body | grep '^Build run: ' | cut -d' ' -f3)" = "$GITHUB_RUN_NUMBER" ] || { echo 'Release build changed; refusing mismatched Android artifact'; exit 1; }
-          gh release upload latest Alice.apk "Alice-$VER.apk" --clobber
+          bash scripts/publish-native-release.sh android "$VER"
