@@ -99,10 +99,10 @@ export function checkUpdated(){return newsQueue(async()=>{
  const st=await readJson<SeenBuild>('version.json',{v:'',told:true});
  freshUpdate=installationNews(st,k,v,RELEASES,!!getSettings().glassesModel);
  if(!freshUpdate.length)freshUpdate=null;
- await writeJson('version.json',{v,key:k,told:!freshUpdate});
+ await writeJson('version.json',{v,key:k,told:!freshUpdate,pending:freshUpdate??[]});
 });}
 export const pendingNews=()=>freshUpdate;
-export function markNewsTold(){return newsQueue(async()=>{if(!freshUpdate)return;await writeJson('version.json',{v:appVersion(),key:key(),told:true});freshUpdate=null;});}
+export function markNewsTold(){return newsQueue(async()=>{if(!freshUpdate)return;await writeJson('version.json',{v:appVersion(),key:key(),told:true,pending:[]});freshUpdate=null;});}
 
 export function whatsNewText(): string {
   const r = RELEASES.find((x) => x.version === appVersion());
