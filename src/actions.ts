@@ -309,7 +309,11 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
       const r = await respond('general', `Today is ${new Date().toDateString()}. Search the web and answer the question with current facts in 2-4 short spoken sentences. Include dates and numbers. No URLs.`, [], a.query);
       return r.text || 'I could not find anything on that.';
     }
-    case 'take_notes': return a.action === 'stop' ? stopNotes() : startNotes(a.title);
+    case 'take_notes': {
+      if(a.action==='stop')return stopNotes();
+      if(ctx){const guard=await confirm('Start meeting recording?',(a.title||'Meeting')+'\nAudio is sent for online transcription. Confirm everyone consents.',ctx);if(!guard||!guard())return 'Recording not approved.';}
+      return startNotes(a.title);
+    }
     case 'directions': return startDirections(a.to, a.mode, a.choice);
     case 'stop_directions': return stopDirections();
     case 'run_shortcut': return runShortcut(a.name,(title,body)=>confirm(title,body,ctx));
