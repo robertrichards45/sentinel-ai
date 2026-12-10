@@ -247,3 +247,26 @@ test('diagnostic ingestion strips raw text, unknown fields and unrecognized even
  const r=await post('/v1/diag',{events:[{t:100,k:'ai-error',d:{msg:'private test text',ms:1}},{t:101,k:'unrecognized message'}]},issueToken('diag-test-user').token);
  assert.equal(r.status,200);assert.equal((await r.json()).n,1);
 });
+
+test('persistent counter store survives reload and refuses corruption without overwrite',async()=>{
+ const {dailyStore}=await import('../src/usageStore.mjs');
+ const {mkdtempSync,writeFileSync,readFileSync,rmSync}=await import('node:fs');
+ const {tmpdir}=await import('node:os');const {join}=await import('node:path');
+ const dir=mkdtempSync(join(tmpdir(),'alice-usage-')),file=join(dir,'usage.json');
+ try{let day='2026-12-09';const a=dailyStore(file,()=>day);a.update(m=>{m.set('x',2);return true;});
+ const b=dailyStore(file,()=>day);assert.equal(b.snapshot().counts.get('x'),2);
+ assert.equal(b.update(m=>{m.set('x',9);return false;}),false);assert.equal(b.snapshot().counts.get('x'),2);
+ day='2026-12-10';assert.equal(b.snapshot().counts.size,0);
+ writeFileSync(file,'broken');assert.throws(()=>dailyStore(file,()=>day).snapshot(),/unavailable/);assert.equal(readFileSync(file,'utf8'),'broken');
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
+test('paid kill switch and research quota refuse requests without consuming other counters',async()=>{
+ const {config}=await import('../src/config.mjs');const {issueToken,installUsage}=await import('../src/auth.mjs');
+ const id='budget-tester01',token=issueToken(id).token,old=config.paidEnabled,lim=config.researchDailyLimit;
+ try{config.paidEnabled=false;for(const path of ['/v1/respond','/v1/speak','/v1/live','/v1/transcribe'])assert.equal((await post(path,{},token)).status,503);
+ assert.equal(installUsage(id).aiRequests,0);config.paidEnabled=true;config.researchDailyLimit=1;
+ assert.equal((await post('/v1/respond',{mode:'council',text:'x'},token)).status,200);
+ assert.equal((await post('/v1/respond',{mode:'council',text:'x'},token)).status,429);
+ assert.equal(installUsage(id).aiRequests,1);assert.equal((await post('/v1/respond',{mode:'planner',text:'x'},token)).status,200);
+ }finally{config.paidEnabled=old;config.researchDailyLimit=lim;}
+});

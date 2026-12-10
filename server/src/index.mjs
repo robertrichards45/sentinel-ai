@@ -13,7 +13,7 @@
 import { createServer } from 'node:http';
 import {diagnosticSummary} from './diagnostic.mjs';
 import { config, costUsd } from './config.mjs';
-import { issueToken, verifyToken, take, usageSnapshot,recordAnswerUsage,installUsage } from './auth.mjs';
+import { issueToken, verifyToken, take,takeTogether, usageSnapshot,recordAnswerUsage,installUsage } from './auth.mjs';
 import * as gemini from './providers/gemini.mjs';
 import * as openai from './providers/openai.mjs';
 import * as mock from './providers/mock.mjs';
@@ -34,7 +34,7 @@ async function withFailover(name, fn) {
   catch (e) {
     const alt = other(name);
     if (!alt || !isAccountProblem(e)) throw e;
-    console.error(new Date().toISOString(), 'failover', name, '->', alt, String(e.message).slice(0, 120));
+    console.error(new Date().toISOString(), 'failover', name, '->', alt, Number(e?.status)||'provider-error');
     return { r: await fn(providerFor(alt), alt), name: alt };
   }
 }
@@ -134,10 +134,11 @@ export const server = createServer(async (req, res) => {
       catch (e) { return send(res, e.status ?? 502, { error: e.message }); }
     }
 
+    if(req.method==='POST'&&['/v1/live','/v1/speak','/v1/respond','/v1/transcribe'].includes(url.pathname)&&!config.paidEnabled)return send(res,503,{error:'Paid AI is paused by the server operator.'});
+
     if (req.method === 'POST' && url.pathname === '/v1/live') {
       if (!config.mock && !config.keys.gemini && !config.keys.openai) return send(res, 503, { error: 'Real-time voice needs an AI key on the server.' });
-      if (!take('global-live', config.limits.globalPerDay)) return send(res, 429, { error: 'Alice is at today\'s capacity. Try again tomorrow.' });
-      if (!take('l:' + installId, config.live.perInstallPerDay)) return send(res, 429, { error: 'Conversation limit reached for today.' });
+      if(!takeTogether([['global-live',config.limits.globalPerDay],['l:'+installId,config.live.perInstallPerDay]]))return send(res,429,{error:'Conversation limit reached for today.'});
       const lb = await body(req);
       const geminiLive = async () => {
         const t = await (config.mock ? mock : gemini).liveToken({ unlocked: lb?.locked !== true });
@@ -154,8 +155,7 @@ export const server = createServer(async (req, res) => {
 
     if (req.method === 'POST' && url.pathname === '/v1/speak') {
       if (!config.mock && !config.keys.gemini && !config.keys.openai) return send(res, 503, { error: 'Natural voice needs a Gemini or OpenAI key on the server.' });
-      if (!take('global-speech', config.limits.globalPerDay * 2)) return send(res, 429, { error: 'Alice\'s voice is at today\'s capacity.' });
-      if (!take('s:' + installId, config.limits.speechPerInstallPerDay)) return send(res, 429, { error: 'Voice limit reached for today.' });
+      if(!takeTogether([['global-speech',config.limits.globalPerDay*2],['s:'+installId,config.limits.speechPerInstallPerDay]]))return send(res,429,{error:'Voice limit reached for today.'});
       const b = await body(req);
       const text = clean(b.text, 3000).trim();
       if (!text) return send(res, 400, { error: 'No text' });
@@ -168,10 +168,10 @@ export const server = createServer(async (req, res) => {
 
     const isAI = req.method === 'POST' && (url.pathname === '/v1/respond' || url.pathname === '/v1/transcribe');
     if (!isAI) return send(res, 404, { error: 'Not found' });
-    if (!take('global', config.limits.globalPerDay)) return send(res, 429, { error: 'Alice is at today\'s capacity. Try again tomorrow.' });
-    if (!take('i:' + installId, config.limits.perInstallPerDay)) return send(res, 429, { error: 'You\'ve reached today\'s limit. It resets at midnight UTC.' });
-
     const b = await body(req);
+    const limits=[['global',config.limits.globalPerDay],['i:'+installId,config.limits.perInstallPerDay]];
+    if(url.pathname==='/v1/respond'&&route(clean(b.mode,32)||'general',b.provider).tier==='research')limits.push(['research:'+installId,config.researchDailyLimit]);
+    if(!takeTogether(limits))return send(res,429,{error:'You have reached today\'s limit (AI or research requests). It resets at midnight UTC.'});
     const t0 = Date.now();
 
     if (url.pathname === '/v1/transcribe') {
@@ -212,7 +212,7 @@ export const server = createServer(async (req, res) => {
     return send(res, 200, { text: r.text, heard, provider: used, model, tier: rt.tier, ms: Date.now() - t0, usage: r.usage, costUsd: estimate, sources: r.sources });
   } catch (e) {
     const status = e.status && e.status >= 400 && e.status < 600 ? (e.status === 401 || e.status === 403 ? 502 : e.status) : 500;
-    console.error(new Date().toISOString(), req.method, url.pathname, status, String(e.message).slice(0, 200)); // never logs bodies or keys
+    console.error(new Date().toISOString(), req.method, url.pathname, status, 'request-failed'); // never logs bodies or keys
     if (status === 413) res.setHeader('Connection', 'close'); // the rest of the oversized body is still on the socket: don't reuse it
     return send(res, status, { error: String(e.message ?? 'Server error').slice(0, 300) });
   }

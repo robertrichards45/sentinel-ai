@@ -5,8 +5,9 @@ import { scanDocument } from '../docScan';
 import { runAction } from '../actions';
 import { validateAction, Action } from '../intents';
 import { speak } from '../voice';
-import { listPeople, onPeople, forgetPerson } from '../people';
+import { listPeople, onPeople } from '../people';
 import type { Person } from '../peopleCore';
+import {PeopleGraphCard} from './PeopleGraphCard';
 import { listMeetings, onMeetings, deleteMeeting, resummarize, Meeting, takingNotes, startNotes } from '../meetingNotes';
 import { memory } from '../memory';
 import { useMemory, useSettings } from '../hooks';
@@ -36,7 +37,7 @@ export default function Memory() {
     } catch (e: any) { setPhotoMsg(String(e?.message ?? e)); }
     finally { setPhotoBusy(false); }
   };
-  useEffect(() => { const load = () => listPeople().then((l) => setPeople(l.slice().sort((a, b) => a.name.localeCompare(b.name)))); load(); return onPeople(load); }, []);
+  useEffect(() => { const load = () => listPeople().then((l) => setPeople(l.slice().sort((a, b) => a.name.localeCompare(b.name)))).catch(e=>setError(String(e?.message??e))); load(); return onPeople(load); }, []);
   useEffect(() => { const load = () => listMeetings().then((l) => setMeetings(l.slice().reverse())); load(); return onMeetings(load); }, []);
 
   return (
@@ -62,14 +63,7 @@ export default function Memory() {
         <Btn title="Add" disabled={!fact.trim()||!s.memoryEnabled||!!memory.problem()} onPress={() => { void run(async()=>{await memory.remember(fact.trim());setFact('');}); }} />
       </Card>
 
-      <Card title={`People (${people.length})`}>
-        {people.length ? people.map((p) => (
-          <View key={p.id} style={[S.row, { justifyContent: 'space-between', alignItems: 'flex-start' }]}>
-            <Text style={[S.body, { flex: 1 }]}><Text style={{ fontWeight: '600' }}>{p.name}</Text>{p.notes.length ? ` · ${p.notes.join('; ')}` : ''}</Text>
-            <Btn kind="ghost" title="✕" onPress={() => Alert.alert(`Forget ${p.name}?`, '', [{ text: 'Cancel', style: 'cancel' }, { text: 'Forget', style: 'destructive', onPress: () => forgetPerson(p.id) }])} />
-          </View>
-        )) : <Text style={S.dim}>Say "This is Mike from work, he's into fishing." Later ask "What do I know about Mike?"</Text>}
-      </Card>
+      <PeopleGraphCard people={people} />
 
       <Card title={`Meeting notes (${meetings.length})`}>
         {meetings.length ? meetings.slice(0, 30).map((mt) => (
