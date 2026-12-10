@@ -924,3 +924,21 @@ check('meeting transcript preserves capture order and failed segments',orderedTr
 check('meeting transcript visibly marks skipped audio',orderedTranscript([{sequence:0,text:'',status:'skipped'}])==='[Recording segment not transcribed]');
 check('meeting privacy or scope change blocks further processing',meetingAllowed(1,1,false,false)&&!meetingAllowed(1,2,false,false)&&!meetingAllowed(1,1,true,false)&&!meetingAllowed(1,1,false,true));
 check('meeting summary truncation is explicitly detectable',summaryInput('abcdef',3).text==='def'&&summaryInput('abcdef',3).truncated&&!summaryInput('abc',3).truncated);
+
+import {isUpdateRequest,parseRelease,updateReport} from '../src/updateStatusCore';
+{
+ const sha='a'.repeat(40), newer='b'.repeat(40);
+ const release={draft:false,prerelease:false,tag_name:'latest',published_at:'2026-12-10T00:00:00Z',name:'Alice 0.25.0',body:'Version 0.25.0.\nSource commit: '+sha+'\nBuild run: 100',assets:[{name:'Alice.ipa',state:'uploaded'}]};
+ const ios=parseRelease(release,'ios'),android=parseRelease(release,'android');
+ check('natural Alice update phrases routed locally',['any updates?','are there any updates available?','Hey Alice, are you up to date?','what build are you running?',"what's new?"].every(x=>isUpdateRequest(x)&&localCommand(x)?.type==='whats_new'));
+ check('unrelated status questions are not intercepted',['any updates on my package?','update my settings','news today'].every(x=>!isUpdateRequest(x)));
+ check('spoken update command works',(parseOffline('Alice any updates?') as any)?.action?.type==='whats_new');
+ check('release platform readiness',ios?.platformReady===true&&android?.platformReady===false);
+ check('exact installed build matches release',updateReport('0.25.0','100100',{sha,run:100},ios,sha).includes('matches the published build'));
+ check('same marketing version older build detected',updateReport('0.25.0','100099',{sha:newer,run:99},ios,newer).includes('newer downloadable build'));
+ check('unpublished development not presented as released',updateReport('0.25.0','100100',{sha,run:100},ios,newer).includes('not confirmed in the published release'));
+ check('unverified release or old metadata never claims current',updateReport('0.25.0','56',null,ios,sha).includes('could not be verified')&&updateReport('0.25.0','56',null,null,null).includes('could not verify'));
+ check('missing platform release is disclosed',updateReport('0.25.0','56',null,android,sha).includes('not yet published'));
+ check('legacy version metadata remains readable',parseRelease({...release,body:'Install with Sideloadly. Version 0.24.2, built from abcdef0.'},'ios')?.version==='0.24.2');
+ check('draft and malformed releases rejected',parseRelease({...release,draft:true},'ios')===null&&parseRelease({...release,published_at:'bad'},'ios')===null);
+}
