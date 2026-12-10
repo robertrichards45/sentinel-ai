@@ -3,7 +3,7 @@ import { musicControl } from './music';
 import { checkEmail, readEmail, sendEmail, replyEmail, archiveEmail } from './gmail';
 import { briefingHooks } from './briefingHooks';
 import { runForesight } from './foresight';
-import { whatsNewText, markNewsTold } from './whatsNew';
+import { whatsNewText, markNewsTold, checkReleaseStatus } from './whatsNew';
 import { homeControl, iftttTrigger, runWebhook } from './connections';
 import { CAPABILITIES_SPOKEN } from './capabilities';
 import { coach, logSet, workoutHistory } from './coach';
@@ -354,7 +354,7 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'email_send': return sendEmail(a.to, a.subject, a.body,()=>current(ctx));
     case 'email_reply': return replyEmail(a.body, a.which,()=>current(ctx));
     case 'email_archive': return archiveEmail(a.which,()=>current(ctx));
-    case 'whats_new': { const t = whatsNewText(); markNewsTold(); return t; }
+    case 'whats_new': { const t = await checkReleaseStatus(); await markNewsTold().catch(()=>{}); return t+' '+whatsNewText(); }
     case 'make_file': return makeFile(a.kind, a.request, a.title);
     case 'undo_last': {
       if(!undoTarget||lastMade!==undoTarget||!approved())return 'Undo target changed or approval expired. Nothing was removed.';
