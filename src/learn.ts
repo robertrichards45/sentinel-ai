@@ -7,7 +7,7 @@ import { memory } from './memory';
 import { parseLearnedUpdate } from './memoryCore';
 import { respond } from './ai';
 import { getSettings } from './settings';
-import {mayLearn,learningTurns} from './learningPolicy';
+import {mayLearn,learningTurns,ordinaryLearningText} from './learningPolicy';
 import { live } from './live';
 import { note } from './diary';
 
@@ -38,7 +38,7 @@ export async function learnNow() {
     // Automatic learning remains limited to additions here; corrections require an explicit user action.
     for (const f of facts) {
       if (!mayLearn(getSettings()) || getSettings().learningConsentAt!==s.learningConsentAt || revision!==memory.revision()) return;
-      if (!outdated.length && await memory.remember(f,revision))saved++;
+      if (!outdated.length&&ordinaryLearningText(f)&&await memory.remember(f,revision))saved++;
     }
     lastLearn = until;
     if (saved || dropped) note('learned', { count: saved, dropped });

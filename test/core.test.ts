@@ -760,5 +760,10 @@ check('learning requires separate consent and excludes pre-consent history',mayL
 check('learning stops in privacy mode or on withdrawal',!mayLearn({...consent,privacyMode:true})&&!mayLearn({...consent,autoLearn:false})&&learningTurns(sampleTurns,{...consent,learningConsentAt:105},0).length===0);
 check('proactive review independently requires consent',maySuggest({...consent,proactiveMemory:true})&&!maySuggest({...consent,proactiveMemory:false}));
 
+import {diagnosticSummary} from '../src/diagnosticCore';
+const safeDiag=diagnosticSummary({t:100,k:'js-error',d:{fatal:true,ms:5,msg:'private',stack:'private',extra:{secret:'private'}}});
+check('diagnostic payload strips raw strings and nested data',JSON.stringify(safeDiag)==='{"t":100,"k":"js-error","d":{"fatal":true,"ms":5}}');
+check('diagnostic payload rejects arbitrary category and malformed measurement',diagnosticSummary({t:100,k:'private text'})===null&&diagnosticSummary({t:100,k:'ai-error',d:{ms:'private',count:Infinity}})?.d===undefined);
+
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);

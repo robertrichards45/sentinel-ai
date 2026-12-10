@@ -11,6 +11,7 @@
 //   POST /v1/read         {url}                                 -> {title, text}  readable text of a public web page
 //   GET  /v1/status       (token) -> today's usage + routing (no secrets)
 import { createServer } from 'node:http';
+import {diagnosticSummary} from './diagnostic.mjs';
 import { config, costUsd } from './config.mjs';
 import { issueToken, verifyToken, take, usageSnapshot,recordAnswerUsage,installUsage } from './auth.mjs';
 import * as gemini from './providers/gemini.mjs';
@@ -112,12 +113,9 @@ export const server = createServer(async (req, res) => {
       if (!take('d:' + installId, 400)) return send(res, 429, { error: 'Diagnostics limit reached for today.' });
       const b = await body(req);
       const events = Array.isArray(b.events) ? b.events.slice(0, 200) : [];
-      const who = String(installId).slice(0, 8);
-      for (const e of events) {
-        const line = JSON.stringify({ t: Number(e?.t) || 0, k: clean(String(e?.k ?? ''), 40), d: e?.d ?? undefined }).slice(0, 1200);
-        console.log(`DIAG ${who} ${line}`);
-      }
-      return send(res, 200, { ok: true, n: events.length });
+      let accepted=0;
+      for (const e of events) {const safe=diagnosticSummary(e);if(!safe)continue;console.log('DIAG '+JSON.stringify(safe));accepted++;}
+      return send(res, 200, { ok: true, n: accepted });
     }
 
     if (req.method === 'POST' && url.pathname === '/v1/read') {
