@@ -34,7 +34,7 @@ import { respond } from './ai';
 import { readJson, writeJson } from './storage';
 import { agendaText } from './agenda';
 import {calendarWrite} from './calendarWriteQueue';
-import { calendarConflicts } from './calendarConflictCore';
+import { strictCalendarConflicts } from './calendarConflictCore';
 import { assignments } from './assignments';
 import { watchtower } from './watchtower';
 import { importedRepwrightStatus } from './repwrightBridge';
@@ -46,9 +46,9 @@ import * as Location from 'expo-location';
 import * as MailComposer from 'expo-mail-composer';
 import {isolated} from './contextScopeCore';
 import { Action, validateAction } from './intents';
-import {ActionContext,approvalValid,approvalLifetime,memoryApproval} from './actionApprovalCore';
+import {ActionContext,approvalLifetime,memoryApproval,nativeApprovalCurrent} from './actionApprovalCore';
 import { memory } from './memory';
-import { getSettings, updateSettings } from './settings';
+import { getSettings, updateSettings, onSettings } from './settings';
 import { glassesStatusText } from './glassesState';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
@@ -74,22 +74,25 @@ async function saveDocument(title: string, format: 'pdf' | 'text', content: stri
 }
 
 /** Legacy local command preference remains separate from model-proposed writes. */
-let voiceDepth=0,approvalBusy=false;
+let voiceDepth=0,approvalBusy=false,approvalRevision=0;
+let approvalPolicy=JSON.stringify([getSettings().privacyMode,isolated(getSettings())]);
+onSettings(s=>{const next=JSON.stringify([s.privacyMode,isolated(s)]);if(next!==approvalPolicy){approvalRevision++;approvalPolicy=next;}});
+AppState.addEventListener('change',st=>{if(st!=='active')approvalRevision++;});
 export async function byVoice<T>(fn:()=>Promise<T>):Promise<T>{voiceDepth++;try{return await fn();}finally{voiceDepth--;}}
-function current(ctx?:ActionContext){return !ctx||(ctx.isCurrent()&&!getSettings().privacyMode);}
-async function confirm(title:string,msg:string,ctx?:ActionContext){
- if(!ctx&&(!getSettings().confirmActions||voiceDepth>0||AppState.currentState!=='active'))return true;
- if(approvalBusy||!current(ctx)||AppState.currentState!=='active')return false;
- approvalBusy=true;const began=Date.now();let backgrounded=false;
- const sub=AppState.addEventListener('change',st=>{if(st!=='active')backgrounded=true;});
+function current(ctx?:ActionContext){return !isolated(getSettings())&&(!ctx||(ctx.isCurrent()&&!getSettings().privacyMode));}
+async function confirm(title:string,msg:string,ctx?:ActionContext):Promise<(()=>boolean)|null>{
+ if(!ctx&&(!getSettings().confirmActions||voiceDepth>0||AppState.currentState!=='active')){const rev=approvalRevision;return ()=>current(ctx)&&rev===approvalRevision;}
+ if(approvalBusy||!current(ctx)||AppState.currentState!=='active')return null;
+ approvalBusy=true;const began=Date.now(),rev=approvalRevision;
  try{
   const yes=await new Promise<boolean>(res=>{
    let done=false;const finish=(ok:boolean)=>{if(done)return;done=true;clearTimeout(timer);res(ok);};
    const timer=setTimeout(()=>finish(false),approvalLifetime);
    Alert.alert(title,msg,[{text:'Cancel',style:'cancel',onPress:()=>finish(false)},{text:'Confirm',onPress:()=>finish(true)}],{cancelable:true,onDismiss:()=>finish(false)});
   });
-  return approvalValid(yes,current(ctx),AppState.currentState==='active'&&!backgrounded,!!ctx&&getSettings().privacyMode,Date.now()-began);
- }finally{approvalBusy=false;sub.remove();}
+  const guard=()=>nativeApprovalCurrent(yes,current(ctx),AppState.currentState==='active',!!ctx&&getSettings().privacyMode,Date.now()-began,rev,approvalRevision);
+  return guard()?guard:null;
+ }finally{approvalBusy=false;}
 }
 
 let lastMade: { what: string; remove: () => Promise<unknown> } | null = null;
@@ -131,7 +134,10 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
   if(isolated(getSettings()))return 'Actions are disabled in isolated conversation.';
   if(!current(ctx))return 'Request cancelled; no action started.';
   const proposal=ctx?memoryApproval(a):null;
-  if(proposal&&(!await confirm(proposal.title,proposal.body,ctx)||!current(ctx)))return 'Memory or undo action not approved. Nothing was changed.';
+  const undoTarget=a.type==='undo_last'?lastMade:null;
+  if(a.type==='undo_last'&&!undoTarget)return "There's nothing for me to undo.";
+  const approved=proposal?await confirm(proposal.title,a.type==='undo_last'&&undoTarget?undoTarget.what:proposal.body,ctx):()=>current(ctx);
+  if(!approved||!approved())return 'Memory or undo action not approved. Nothing was changed.';
   switch (a.type) {
     case 'assignment_create': {
       const r=await assignments.create(a);
@@ -147,19 +153,19 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     }
     case 'remember':
       if (!getSettings().memoryEnabled) return 'Memory is turned off in Settings, so I did not save that.';
-      return await memory.remember(a.fact)?'Saved to memory.':getSettings().memoryEnabled?'No new fact was saved (already present or empty).':'Memory is turned off; nothing was saved.';
+      return await memory.remember(a.fact,undefined,approved)?'Saved to memory.':getSettings().memoryEnabled?'No new fact was saved (already present or empty).':'Memory is turned off; nothing was saved.';
     case 'place_reminder': {
-      if (!(await confirm('Create location reminder?', `${a.title}\nWhen you ${a.when === 'leave' ? 'leave' : 'get to'} ${a.place}`,ctx))) return 'Reminder not approved.';
-      if(!current(ctx))return 'Reminder cancelled.';
+      const guard=await confirm('Create location reminder?', `${a.title}\nWhen you ${a.when === 'leave' ? 'leave' : 'get to'} ${a.place}`,ctx);if(!guard) return 'Reminder not approved.';
+      if(!guard())return 'Reminder cancelled.';
       const where = await resolvePlace(a.place);
       if (!where) return `I couldn't find "${a.place}". Say "remember this place as ${a.place}" when you're there, then try again.`;
-      if(!current(ctx))return 'Reminder cancelled.';
+      if(!guard())return 'Reminder cancelled.';
       const p = await Calendar.requestRemindersPermissions();
       if (p.status !== 'granted') return 'I need Reminders permission to do that.';
       const lists = await Calendar.getCalendars('reminder' as any);
-      const list = lists.find((c: any) => c.allowsModifications) ?? lists[0];
-      if (!list) return 'No reminders list found on this iPhone.';
-      if(!current(ctx))return 'Reminder cancelled before the write.';
+      const list = lists.find((c: any) => c.allowsModifications===true);
+      if (!list) return 'No writable reminders list found on this iPhone.';
+      if(!guard())return 'Reminder cancelled before the write.';
       const pr: any = await list.createReminder({ title: a.title, alarms: [{ structuredLocation: { title: a.place, proximity: a.when === 'leave' ? 'leave' : 'enter', radius: 150, coords: { latitude: where.lat, longitude: where.lon } } }] } as any);
       lastMade = { what: `the reminder to ${a.title}`, remove: () => pr.delete() };
       return `Done. I'll remind you to ${a.title.charAt(0).toLowerCase() + a.title.slice(1)} when you ${a.when === 'leave' ? 'leave' : 'get to'} ${a.place}. iPhone handles it, even when I'm closed.`;
@@ -171,20 +177,20 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
       return `Here's what I know: ${m.facts.slice(-15).map((f) => f.text.replace(/\.$/, '')).join('; ')}.${m.facts.length > 15 ? ` And ${m.facts.length - 15} more on the Memory tab.` : ''}`;
     }
     case 'forget': {
-      const n = await memory.forget(a.match);
+      const n = await memory.forget(a.match,approved);
       return n ? `Removed ${n} item${n > 1 ? 's' : ''} from memory.` : 'Nothing in memory matched that.';
     }
     case 'note':
-      await memory.note(a.text);
+      await memory.note(a.text,undefined,approved);
       return 'Note saved.';
     case 'reminder': {
-      if (!(await confirm('Create reminder?', `${a.title}\n${fmt(a.due)}`,ctx))) return 'Reminder cancelled.';
+      const guard=await confirm('Create reminder?', `${a.title}\n${fmt(a.due)}`,ctx);if(!guard) return 'Reminder cancelled.';
       const p = await Calendar.requestRemindersPermissions();
       if (p.status !== 'granted') return 'I need Reminders permission to do that.';
       const lists = await Calendar.getCalendars('reminder' as any);
-      const list = lists.find((c: any) => c.allowsModifications) ?? lists[0];
-      if (!list) return 'No reminders list found on this iPhone.';
-      if(!current(ctx))return 'Reminder cancelled before the write.';
+      const list = lists.find((c: any) => c.allowsModifications===true);
+      if (!list) return 'No writable reminders list found on this iPhone.';
+      if(!guard())return 'Reminder cancelled before the write.';
       const rm: any = await list.createReminder({ title: a.title, ...(a.due ? { dueDate: new Date(a.due), alarms: [{ relativeOffset: 0 }] } : {}) } as any);
       lastMade = { what: `the reminder to ${a.title}`, remove: () => rm.delete() };
       if (getSettings().memoryEnabled && a.due) memory.note(`Reminder: "${a.title}" at ${fmt(a.due)}`).catch(() => {});
@@ -200,20 +206,20 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
       try {
         const cals = await Calendar.getCalendars('event' as any);
         if (!cals.length) return 'No calendar is accessible. I did not add the event.';
-        const conflicts = calendarConflicts(await Calendar.listEvents(cals, start, end) as any, start, end, a.title);
+        const conflicts = strictCalendarConflicts(await Calendar.listEvents(cals, start, end) as any, start, end, a.title);
         if (conflicts.some((c) => c.duplicate)) return 'An event with that title and time is already on your calendar. I did not add a duplicate.';
         if (conflicts.length) return `That overlaps with ${conflicts.slice(0, 3).map((c) => c.title + ' (' + new Date(c.start).toLocaleString() + ')').join('; ')}${conflicts.length > 3 ? ' and other events' : ''}. I did not add it. Choose another time or add it manually if intentional.`;
         return null;
       } catch { return 'I could not check your calendar for conflicts, so I did not add the event. Try again.'; }
       };
       const initialConflict=await conflictNotice();if(initialConflict)return initialConflict;
-      if (!(await confirm('Add calendar event?', `${a.title}\n${start.toLocaleString()} (${a.durationMin} min)${a.place?'\nLocation: '+a.place:''}`,ctx))) return 'Event cancelled.';
-      if(!current(ctx))return 'Event cancelled.';
+      const guard=await confirm('Add calendar event?', `${a.title}\n${start.toLocaleString()} (${a.durationMin} min)${a.place?'\nLocation: '+a.place:''}`,ctx);if(!guard) return 'Event cancelled.';
+      if(!guard())return 'Event cancelled.';
       const cal = await writableCalendar();
       // With a place: estimate the drive and add a "time to leave" alert (10 minutes of slack, no live traffic).
       let leaveNote = '';
       const alarms: any[] = [{ relativeOffset: -1440 }, { relativeOffset: -60 }, { relativeOffset: -15 }];
-      if (a.place&&current(ctx)) {
+      if (a.place&&guard()) {
         const where = await resolvePlace(a.place).catch(() => null);
         const mins = where ? await driveMinutes(where) : null;
         if (mins !== null && mins > 3) {
@@ -223,7 +229,7 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
       }
       if (isNaN(start.getTime())) return "I didn't catch the date and time for that.";
       const lateConflict=await conflictNotice();if(lateConflict)return lateConflict;
-      if(!current(ctx))return 'Event cancelled before the write.';
+      if(!guard())return 'Event cancelled before the write.';
       const ev: any = await cal.createEvent({ title: a.title, startDate: start, endDate: end, alarms, ...(a.place ? { location: a.place } : {}) } as any);
       lastMade = { what: `${a.title} on your calendar`, remove: () => ev.delete() };
       note('event-added', { cal: String(cal.title ?? '').slice(0, 30) });
@@ -347,8 +353,8 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'whats_new': { const t = whatsNewText(); markNewsTold(); return t; }
     case 'make_file': return makeFile(a.kind, a.request, a.title);
     case 'undo_last': {
-      if (!lastMade) return "There's nothing for me to undo.";
-      const m = lastMade; lastMade = null;
+      if(!undoTarget||lastMade!==undoTarget||!approved())return 'Undo target changed or approval expired. Nothing was removed.';
+      const m=undoTarget;lastMade=null;
       await m.remove();
       return `Removed ${m.what}.`;
     }
@@ -383,8 +389,8 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     }
     case 'navigate': {
       const flag = a.mode === 'driving' ? 'd' : a.mode === 'transit' ? 'r' : 'w';
-      if (!(await confirm('Start navigation?', `${a.destination} (${a.mode})`,ctx))) return 'Navigation cancelled.';
-      if(!current(ctx))return 'Navigation cancelled.';
+      const guard=await confirm('Start navigation?', `${a.destination} (${a.mode})`,ctx);if(!guard) return 'Navigation cancelled.';
+      if(!guard())return 'Navigation cancelled.';
       await Linking.openURL(`maps://?daddr=${encodeURIComponent(a.destination)}&dirflg=${flag}`);
       return `Starting ${a.mode} directions to ${a.destination} in Apple Maps. Spoken directions will play through your glasses.`;
     }
