@@ -5,6 +5,7 @@ import { File } from 'expo-file-system';
 import * as Crypto from 'expo-crypto';
 import { secret } from './storage';
 import { getSettings,onSettings } from './settings';
+import {parseInstallUsage} from './usageCore';
 
 /**
  * Alice talks to AI through Alice's own server (server/ in this repo, hosted on Railway).
@@ -86,7 +87,7 @@ export async function placesNear(q: string, lat?: number, lon?: number): Promise
 }
 
 /** Readable text of a public web page, fetched by Alice's server. */
-export async function readUrl(url: string): Promise<{ title: string; text: string }> {
+export async function readUrl(url: string): Promise<{ title: string; text: string; sourceUrl?:string }> {
   return call('/v1/read', { url }, 25000);
 }
 
@@ -111,6 +112,8 @@ export async function respond(mode: string, system: string, history: ChatMsg[], 
   const j = await call('/v1/respond', { mode, system, history, text, imageBase64, file, audio, provider: getSettings().providerOverride || undefined }, file ? 120000 : 60000);
   return { heard: typeof j.heard === 'string' ? j.heard : undefined, text: String(j.text ?? ''), provider: j.provider ?? '?', model: j.model ?? '?', ms: j.ms ?? 0, sources: Array.isArray(j.sources) ? j.sources : [], costUsd: j.costUsd ?? null };
 }
+
+export async function fetchInstallUsage(){return parseInstallUsage(await call('/v1/usage',{},10000));}
 
 /** Settings screen: is the server reachable, which AI is active? */
 export async function serverStatus(): Promise<{ ok: boolean; providers: string[]; detail: string }> {

@@ -37,3 +37,16 @@ export function take(bucket, limit) {
   return true;
 }
 export function usageSnapshot() { roll(); return { day, global: counts.get('global') ?? 0, installs: [...counts.keys()].filter((k) => k.startsWith('i:')).length }; }
+
+/** Successful answer estimates only. Counters are per install and per UTC day in this server process.
+ * They are neither billing records nor a durable spend cap. Direct live sessions bypass metering here. */
+export function recordAnswerUsage(installId,tier,estimate){
+  roll();
+  const inc=(key,n=1)=>{const k='usage:'+installId+':'+key;counts.set(k,(counts.get(k)??0)+n);};
+  inc('answers');inc(tier==='research'?'research':'fast');
+  if(typeof estimate==='number'&&Number.isFinite(estimate)&&estimate>=0){inc('estimated');inc('microUsd',Math.round(estimate*1e6));}else inc('unknown');
+}
+export function installUsage(installId){
+  roll();const val=k=>counts.get('usage:'+installId+':'+k)??0;
+  return {day,scope:'this-install-this-process',aiRequests:counts.get('i:'+installId)??0,aiLimit:config.limits.perInstallPerDay,voiceRequests:counts.get('s:'+installId)??0,voiceLimit:config.limits.speechPerInstallPerDay,liveTokens:counts.get('l:'+installId)??0,liveLimit:config.live.perInstallPerDay,pageReads:counts.get('r:'+installId)??0,answers:val('answers'),fastAnswers:val('fast'),researchAnswers:val('research'),estimatedAnswers:val('estimated'),unknownAnswers:val('unknown'),estimatedResponseUsd:val('microUsd')/1e6};
+}

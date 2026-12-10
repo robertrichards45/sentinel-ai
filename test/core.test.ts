@@ -35,6 +35,9 @@ import { checkMedia, fixedExifDate, repairJpegDate, readExifDate, findExifSegmen
 import { parseAssistantTurn, validateAction } from '../src/intents';
 import { addFact, forget, addTurn, memoryPrompt, EMPTY, MAX_HISTORY,MAX_FACTS,editFact,removeFact,validateMemory,memoryContext,boundedHistory,searchSavedMemory } from '../src/memoryCore';
 import { BUILT_IN_MODES, importModes } from '../src/modes';
+import {advisoryRequest,isAdvisoryMode,advisoryLabel} from '../src/agentCore';
+import {watchUrl,addPageWatch,readableSnapshot,observePage,validatePageWatches} from '../src/pageWatchCore';
+import {parseInstallUsage} from '../src/usageCore';
 import { markdownToHtmlBody, documentHtml, fileNameFor } from '../src/docCore';
 import { splitForSpeech } from '../src/speechCore';
 import { floatToPcm16, resampleLinear, frameText } from '../src/liveCore';
@@ -715,6 +718,30 @@ check('English is not Spanish', !looksSpanish("Sure, what do you want me to do n
  check('external connection rejects HTTP and embedded credentials',secureConnectionUrl('http://example.com')===null&&secureConnectionUrl('https://u:p@example.com')===null);
  check('external connection approval expires or rejects changed settings',connectionApprovalCurrent(true,true,false,true,1)&&!connectionApprovalCurrent(true,true,false,true,60000)&&!connectionApprovalCurrent(true,true,false,false,1)&&!connectionApprovalCurrent(true,true,true,true,1)&&!connectionApprovalCurrent(true,false,false,true,1));
  check('IFTTT exact event identifier is not rewritten',validEvent('Start_Car')&&!validEvent('start car')&&!validEvent('../start_car'));
+}
+
+{
+ check('explicit council command selects one-pass advisory route',advisoryRequest('AI Council: Compare options','general').mode==='council'&&advisoryRequest('AI Council: Compare options','general').text==='Compare options');
+ check('advisor does not hijack ordinary conversation',advisoryRequest('what is an AI council?','general').mode==='general'&&advisoryRequest('planner: hello','translator').mode==='translator'&&advisoryRequest('reviewer: image','general',true).mode==='general');
+ check('advisor identities are registered and labeled honestly',['planner','reviewer','council'].every(id=>isAdvisoryMode(id)&&BUILT_IN_MODES.some(m=>m.id===id))&&advisoryLabel('council').includes('Single-model'));
+}
+
+{
+ const url='https://example.com/notice',initial=addPageWatch([],{title:'Notice',url},'w',100)[0];
+ check('page watch URL rejects credentials and sensitive URL parameters',['http://example.com','https://u:p@example.com','https://example.com/?token=x','https://example.com/#x','https://host.internal','https://example.com:8443'].every(x=>watchUrl(x)===null));
+ const baseline=observePage(initial,'a'.repeat(64),200),same=observePage(baseline,'a'.repeat(64),300),changed=observePage(same,'b'.repeat(64),400);
+ check('page watch establishes baseline and detects changes exactly once',baseline.unreviewed===0&&same.unreviewed===0&&changed.unreviewed===1&&observePage(changed,'b'.repeat(64),500).unreviewed===1);
+ check('page watch normalizes whitespace',readableSnapshot(url,url,'This is a   public notice.  ')==='This is a public notice.');
+ let refused=false;try{readableSnapshot(url,'https://different.example/','This is a public notice.');}catch{refused=true;}
+ check('page watch cross-origin change refused',refused);
+ check('page watch persistence validates',validatePageWatches([changed])[0].digest==='b'.repeat(64));
+}
+
+{
+ const sample={day:'2026-12-09',scope:'this-install-this-process',aiRequests:5,aiLimit:300,voiceRequests:1,voiceLimit:600,liveTokens:0,liveLimit:150,pageReads:1,answers:4,fastAnswers:3,researchAnswers:1,estimatedAnswers:3,unknownAnswers:1,estimatedResponseUsd:0.002};
+ check('usage snapshot preserves distinct counts',parseInstallUsage(sample).unknownAnswers===1);
+ let rejected=false;try{parseInstallUsage({...sample,unknownAnswers:0});}catch{rejected=true;}
+ check('usage rejects inconsistent estimate coverage',rejected);
 }
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);

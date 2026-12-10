@@ -27,3 +27,9 @@ This is a public-safe engineering checkpoint, not the complete owner directive. 
 - No physical iPhone or glasses test, staging service, or full baseline suite available in this session.
 - Next: reconcile branch differences and actual application source with all stable V2.1 IDs; run offline core and full typecheck/automated tests in a safe environment without releasing or invoking paid provider tests; audit action confirmation and integration reliability; then continue highest-priority unblocked items.
 - Recovery: original main baseline unchanged; do not force-push or deploy without approval.
+
+## Batch 9 implementation checkpoint
+- Added read-only planning and review roles plus a single-model Council perspective review. No multi-agent orchestration or background delegation; advisory actions blocked. General assistant retains existing tools and local commands. Council routes to configured research tier; planning and review use fast tier unless deployment configuration overrides the tiers.
+- Public reader validates DNS answers and pins the selected address at the socket lookup; validates redirects and bounds time, bytes and media types. External Watchtower adds manual public HTTPS readable-text baseline comparisons, local hashes and unreviewed observations. No automatic background polling, authenticated pages or semantic claim of change relevance.
+- Added authenticated per-install usage snapshot and estimated successful response costs with unknown-price counts. The counters remain process-local and reset at UTC midnight/redeploy. No durable dollar caps or full direct-live usage measurement.
+- Physical iPhone/voice/hardware acceptance, real-media fixtures, deployed live source reads, full agent orchestration and scheduled monitoring remain outstanding. Verify current branch CI and merge metadata before marking acceptance.

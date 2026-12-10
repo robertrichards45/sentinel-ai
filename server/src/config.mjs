@@ -16,7 +16,7 @@ export const config = {
   },
   // Modes that may use web search (Google Search / OpenAI web_search)
   searchModes: json(env.SEARCH_MODES, ['general', 'research', 'navigator', 'pc']),
-  researchModes: json(env.RESEARCH_MODES, ['research']),
+  researchModes: json(env.RESEARCH_MODES, ['research','council']),
   // USD per 1M tokens [input, output], used only for cost estimates in responses/benchmarks.
   // gpt-6-luna verified on OpenAI's model page 2026-11-25; Gemini values are PLACEHOLDERS until checked.
   prices: json(env.PRICES, {
@@ -47,6 +47,6 @@ export const config = {
 
 export function costUsd(model, usage) {
   const p = config.prices[model];
-  if (!p || p[0] == null || !usage) return null;
+  if (!Array.isArray(p)||p.length!==2||p.some(n=>typeof n!=='number'||!Number.isFinite(n)||n<0)||!usage||!Number.isFinite(usage.in)||!Number.isFinite(usage.out)||usage.in<0||usage.out<0)return null;
   return +(((usage.in ?? 0) * p[0] + (usage.out ?? 0) * p[1]) / 1e6).toFixed(6);
 }

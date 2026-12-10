@@ -9,6 +9,7 @@ import { allModes } from './modeStore';
 import { speak, localeFor } from './voice';
 import { glassesStatusText } from './glassesState';
 import { localCommand } from './localCommandCore';
+import {advisoryRequest,isAdvisoryMode,ADVISORY_GUARD,advisoryLabel} from './agentCore';
 
 export type Exchange = { you: string; alice: string; outcomes: string[]; mode: string; t: number; via?: string; ms?: number; sources?: Source[] };
 
@@ -33,8 +34,10 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
   const s = getSettings();
   const startedPrivate=s.privacyMode;
   const memoryRevision=memory.revision();
-  const mode = allModes().find((m) => m.id === (opts.modeId ?? s.activeMode)) ?? allModes()[0];
-  let you = opts.text?.trim() ?? '';
+  const request=advisoryRequest(opts.text?.trim()??'',opts.modeId??s.activeMode,!!(opts.audioUri||opts.audioData||opts.imageBase64||opts.file));
+  const mode=allModes().find(m=>m.id===request.mode)??allModes()[0];
+  const advisory=isAdvisoryMode(mode.id);
+  let you=request.text;
   // Translator needs the words first; every other mode sends the recording straight to the AI (faster).
   const raw = opts.audioData ?? (opts.audioUri ? await audioOf(opts.audioUri) : undefined);
   const audio = raw && mode.id !== 'translator' ? raw : undefined;
@@ -48,7 +51,7 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
     ensureCurrent();await speak(result,undefined,mode.id,true);
     return {you,alice:result,outcomes:[],mode:mode.id,t:Date.now(),via:'On-device action'};
   }
-  const offline = !opts.imageBase64 && !opts.file && mode.id !== 'translator' ? offlineAnswer(you) : null;
+  const offline = !opts.imageBase64 && !opts.file && mode.id !== 'translator' && !advisory ? offlineAnswer(you) : null;
   if (offline) {
     await speak(offline, undefined, mode.id,true);
     return { you, alice: offline, outcomes: [], mode: mode.id, t: Date.now() };
@@ -60,8 +63,8 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
     return { you, alice: out.text, outcomes: [], mode: mode.id, t: Date.now(), via: `${out.provider} · ${out.model}`, ms: out.ms };
   }
 
-  const instructions = [mode.prompt, selfKnowledge(), ACTION_SCHEMA_PROMPT, vocabHint(200) ? `Names and words this user often says; if what you hear sounds close to one, it is that one: ${vocabHint(200)}.` : '', `Available modes: ${allModes().map((m) => m.id).join(', ')}`, s.memoryEnabled ? memory.prompt(you) : `Current local time: ${new Date().toString()}`].join('\n\n');
-  const history = s.memoryEnabled ? memory.history().map((h) => ({ role: h.role, text: h.text })) : [];
+  const instructions = [mode.prompt,advisory?ADVISORY_GUARD:'', selfKnowledge(), advisory?'Return one JSON object with reply text and an empty actions array.':ACTION_SCHEMA_PROMPT, !advisory && s.memoryEnabled && vocabHint(200) ? `Names and words this user often says; if what you hear sounds close to one, it is that one: ${vocabHint(200)}.` : '', `Available modes: ${allModes().map((m) => m.id).join(', ')}`, s.memoryEnabled && !advisory ? memory.prompt(you) : `Current local time: ${new Date().toString()}`].join('\n\n');
+  const history = s.memoryEnabled && !advisory ? memory.history().map((h) => ({ role: h.role, text: h.text })) : [];
   const question = you || (audio ? '' : opts.file ? `Read "${opts.file.name}" to me and tell me what it is.` : mode.wantsImage ? 'What do you see?' : '');
   const ans = await respond(mode.id, instructions, history, question, opts.imageBase64, opts.file, audio);
   ensureCurrent();
@@ -71,7 +74,7 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
 
   const outcomes: string[] = [];
   if (turn.reply) await speak(mode.speakFull || opts.file ? turn.reply : turn.reply.slice(0, 1200), undefined, mode.id);
-  for (const a of turn.actions) {
+  for (const a of advisory?[]:turn.actions) {
     ensureCurrent();
     if(getSettings().privacyMode){outcomes.push('Remaining AI actions cancelled because Privacy mode is on.');break;}
     try { outcomes.push(await (audio ? byVoice(() => runAction(a)) : runAction(a))); } catch (e: any) { outcomes.push(`Could not ${a.type}: ${e?.message ?? e}`); }
@@ -79,6 +82,6 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
   ensureCurrent();
   if (outcomes.length) await speak(outcomes.join(' '), undefined, mode.id);
   ensureCurrent();
-  if (s.memoryEnabled && getSettings().memoryEnabled && !getSettings().privacyMode && memoryRevision===memory.revision()) { try{await memory.turn('user', asked); if(memoryRevision===memory.revision()&&getSettings().memoryEnabled&&!getSettings().privacyMode)await memory.turn('assistant', turn.reply);}catch{outcomes.push('Conversation could not be saved to memory.');} }
-  return { you: asked, alice: turn.reply, outcomes, mode: mode.id, t: Date.now(), via: `${ans.provider} · ${ans.model}`, ms: ans.ms, sources: ans.sources };
+  if (!advisory && s.memoryEnabled && getSettings().memoryEnabled && !getSettings().privacyMode && memoryRevision===memory.revision()) { try{await memory.turn('user', asked); if(memoryRevision===memory.revision()&&getSettings().memoryEnabled&&!getSettings().privacyMode)await memory.turn('assistant', turn.reply);}catch{outcomes.push('Conversation could not be saved to memory.');} }
+  return { you: asked, alice: turn.reply, outcomes, mode: mode.id, t: Date.now(), via: `${advisory?advisoryLabel(mode.id)+' · ':''}${ans.provider} · ${ans.model}`, ms: ans.ms, sources: ans.sources };
 }

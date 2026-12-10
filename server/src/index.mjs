@@ -12,7 +12,7 @@
 //   GET  /v1/status       (token) -> today's usage + routing (no secrets)
 import { createServer } from 'node:http';
 import { config, costUsd } from './config.mjs';
-import { issueToken, verifyToken, take, usageSnapshot } from './auth.mjs';
+import { issueToken, verifyToken, take, usageSnapshot,recordAnswerUsage,installUsage } from './auth.mjs';
 import * as gemini from './providers/gemini.mjs';
 import * as openai from './providers/openai.mjs';
 import * as mock from './providers/mock.mjs';
@@ -39,7 +39,9 @@ async function withFailover(name, fn) {
 }
 
 export function route(mode, override) {
-  let name = config.allowProviderOverride && override && PROVIDERS[override] ? override : (config.routes[mode] ?? config.routes.default ?? 'gemini');
+  const supported=n=>typeof n==='string'&&Object.hasOwn(PROVIDERS,n);
+  const configured=Object.hasOwn(config.routes,mode)?config.routes[mode]:config.routes.default;
+  let name=config.allowProviderOverride&&supported(override)?override:supported(configured)?configured:'gemini';
   if (!hasKey(name)) name = Object.keys(PROVIDERS).find(hasKey) ?? name; // fall back to any provider with a key
   const tier = config.researchModes.includes(mode) ? 'research' : 'fast';
   return { name, model: config.models[name][tier], search: config.searchModes.includes(mode), tier };
@@ -71,7 +73,7 @@ function withToday(system, search, tz) {
   let today;
   try { today = new Date().toLocaleString('en-US', { timeZone: tz || 'America/New_York', dateStyle: 'full', timeStyle: 'short' }); } catch { today = new Date().toUTCString(); }
   const lines = [`Today is ${today}.`];
-  if (search) lines.push('For news, sports, scores, prices, weather, people in the news, releases or anything that may have happened or changed recently, ALWAYS use Google Search before answering, and answer from what you find. Never say you cannot access current information or the internet.');
+  if (search) lines.push('For news, sports, scores, prices, weather, people in the news, releases or anything that may have happened or changed recently, ALWAYS use Google Search before answering, and answer from what you find. If search fails or sources are unavailable, disclose that rather than inventing current facts.');
   return lines.join(' ') + '\n\n' + (system || '');
 }
 
@@ -98,6 +100,11 @@ export const server = createServer(async (req, res) => {
 
     if (req.method === 'GET' && url.pathname === '/v1/status') {
       return send(res, 200, { usage: usageSnapshot(), routes: config.routes, models: config.models, search: config.searchModes, voices: config.voices, defaultVoice: config.defaultVoice, providers: Object.keys(PROVIDERS).filter(hasKey) });
+    }
+
+    if(req.method==='POST'&&url.pathname==='/v1/usage'){
+      if(!take('usage-query:'+installId,120))return send(res,429,{error:'Usage refresh limit reached for today.'});
+      return send(res,200,installUsage(installId));
     }
 
     // Diagnostic diary from the app: events only (no conversation text), printed to the server log.
@@ -202,7 +209,9 @@ export const server = createServer(async (req, res) => {
       return p.respond({ ...args, model: config.models[n][rt.tier] });
     });
     const model = config.models[used][rt.tier];
-    return send(res, 200, { text: r.text, heard, provider: used, model, tier: rt.tier, ms: Date.now() - t0, usage: r.usage, costUsd: costUsd(model, r.usage), sources: r.sources });
+    const estimate=costUsd(model,r.usage);
+    recordAnswerUsage(installId,rt.tier,estimate);
+    return send(res, 200, { text: r.text, heard, provider: used, model, tier: rt.tier, ms: Date.now() - t0, usage: r.usage, costUsd: estimate, sources: r.sources });
   } catch (e) {
     const status = e.status && e.status >= 400 && e.status < 600 ? (e.status === 401 || e.status === 403 ? 502 : e.status) : 500;
     console.error(new Date().toISOString(), req.method, url.pathname, status, String(e.message).slice(0, 200)); // never logs bodies or keys
