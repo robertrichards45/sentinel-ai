@@ -211,3 +211,15 @@ test('reader pins validated IP and revalidates each redirect without making real
  assert.equal(page.text,'Public notice.');assert.equal(page.sourceUrl,'https://safe.example/');
  assert.doesNotThrow(()=>htmlToText('<title>&#999999999;</title><p>Public notice &#x110000;.</p>'));
 });
+
+test('specialist routing uses bounded configured tiers and safe provider names',async()=>{
+ const {config,costUsd}=await import('../src/config.mjs');
+ assert.equal(route('planner').tier,'fast');
+ assert.equal(route('reviewer').tier,'fast');
+ assert.equal(route('council').tier,'research');
+ assert.equal(route('__proto__').name,'gemini');
+ const old=config.routes;try{config.routes={default:'bad-provider'};assert.equal(route('planner').name,'gemini');}finally{config.routes=old;}
+ assert.equal(costUsd('gemini-4-argon',{in:100,out:20}),null);
+ assert.equal(costUsd('gpt-6-luna',{in:-100,out:20}),null);
+ assert.equal(costUsd('gpt-6-luna',{in:100}),null);
+});

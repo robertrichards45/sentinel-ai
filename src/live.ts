@@ -27,6 +27,7 @@ import { selfKnowledge, markNewsTold, pendingNews } from './whatsNew';
 import { CAPABILITIES_SPOKEN } from './capabilities';
 import { runAction, byVoice } from './actions';
 import { allModes } from './modeStore';
+import {isAdvisoryMode,ADVISORY_GUARD} from './agentCore';
 import { getSettings,onSettings } from './settings';
 import { memory } from './memory';
 import { floatToPcm16, resampleLinear, frameText, NoiseGate, saysNoMemory, looksSpanish, openaiTools, openaiVoice, ToolCallLedger, currentLiveWork } from './liveCore';
@@ -248,6 +249,7 @@ class LiveSession {
     } };
     const prompt = [
       mode.prompt,
+      isAdvisoryMode(mode.id)?ADVISORY_GUARD:'',
       selfKnowledge(),
       `What you can do (short): ${CAPABILITIES_SPOKEN}`,
       tone && tone.id !== 'natural' ? `Your speaking voice: ${tone.style}.` : '',
@@ -255,7 +257,7 @@ class LiveSession {
       'This is a live spoken conversation through smart glasses. Speak naturally and briefly (1-3 sentences) unless asked for detail. The user can interrupt you.',
       mode.id === 'translator' ? `You are a live two-way interpreter between English and ${s.translateTo}. When you hear English, say it in ${s.translateTo}. When you hear ${s.translateTo} (or any language other than English), say it in English. Speak ONLY the translation, in the first person, with the speaker's tone; no commentary. If the user says "stop translating", call the translator tool with on:false.` : '',
       'Use the tools to take actions (reminders, events, email drafts, directions, files, memory). For any resume, document, spreadsheet or presentation use make_file: it researches official standards (like federal resume rules) and builds real Word, Excel, PowerPoint or PDF files, so never say you cannot guarantee a format. Never claim an action is done until the tool result says so.',
-      'When the user mentions a meeting, appointment or plan with a date ("I have a meeting Tuesday"), add it with the event tool; if no time was given, ask what time first. Use the reminder tool for to-dos with a time. Use the agenda tool when asked what is coming up.',
+      'Only create calendar events or reminders when the user explicitly requests creation. A mention of a date or appointment is not authorization. Ask for missing required details; use agenda for read-only questions.',
       `The user's time zone is ${tzName()} (UTC${tzOffset()}). Use it for every date and time (reminders, events, alarms); never ask the user for their time zone.`,
       'When a request needs one of your tools, call the tool right away in the same turn. Do not say you will do it later and do not ask for details the tool can work out itself.',
       `Today is ${new Date().toLocaleString('en-US', { dateStyle: 'full', timeStyle: 'short' })}. For news, sports, scores, prices, people in the news, releases or anything that may have happened or changed recently, ALWAYS search first (Google Search, or the look_up tool) and answer from what you find. You DO have live internet access; never say you cannot access current information.`,
@@ -266,8 +268,8 @@ class LiveSession {
       `Connected services: ${[s.homeAssistantUrl ? 'Home Assistant' : '', ...(s.webhooks ?? []).map((w) => w.name)].filter(Boolean).join(', ') || 'none yet (Settings, Connections)'}.`,
       'If the user says they need help, are hurt, in danger or it is an emergency, call the emergency tool at once, then ask if they want 911. Only call call_911 after they say yes.',
       'Always reply in English unless the user speaks to you in another language. The microphone can pick up TV, music and other people: only respond to speech clearly directed at you; if what you hear is noise, unclear or someone else talking, stay silent. Never switch language because of background noise.',
-      s.memoryEnabled ? memory.prompt() : `Current local time: ${new Date().toString()}`,
-      s.memoryEnabled && memory.get().history.length ? `Recent conversation with the user (oldest first, may be from earlier sessions):\n${memory.get().history.slice(-30).map((h) => `${h.role === 'user' ? 'User' : 'Alice'}: ${h.text.slice(0, 300)}`).join('\n')}` : '',
+      s.memoryEnabled && !isAdvisoryMode(mode.id) ? memory.prompt() : `Current local time: ${new Date().toString()}`,
+      s.memoryEnabled && !isAdvisoryMode(mode.id) && memory.get().history.length ? `Recent conversation with the user (oldest first, may be from earlier sessions):\n${memory.get().history.slice(-30).map((h) => `${h.role === 'user' ? 'User' : 'Alice'}: ${h.text.slice(0, 300)}`).join('\n')}` : '',
     ].filter(Boolean).join('\n\n');
     return { setup: {
       model: `models/${this.model}`,
@@ -549,7 +551,7 @@ class LiveSession {
       const args=c.args??{};
       const a = typeof args==='object'&&!Array.isArray(args)&&!Object.prototype.hasOwnProperty.call(args,'type')?validateAction({...args,type:c.name},modes) as Action|null:null;
       let result: string;
-      try { result = a ? await byVoice(() => runAction(a)) : `Could not do ${c.name}: missing or invalid details.`; }
+      try { result = isAdvisoryMode(getSettings().activeMode)?'Advisory mode does not execute tools. Switch to General to request an action.':a ? await byVoice(() => runAction(a)) : `Could not do ${c.name}: missing or invalid details.`; }
       catch (e: any) { result = `Could not do ${c.name}: ${e?.message ?? e}`; }
       ledger.finish(c.id,result);
       if(!current())return;

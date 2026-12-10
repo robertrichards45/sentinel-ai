@@ -39,7 +39,9 @@ async function withFailover(name, fn) {
 }
 
 export function route(mode, override) {
-  let name = config.allowProviderOverride && override && PROVIDERS[override] ? override : (config.routes[mode] ?? config.routes.default ?? 'gemini');
+  const supported=n=>typeof n==='string'&&Object.hasOwn(PROVIDERS,n);
+  const configured=Object.hasOwn(config.routes,mode)?config.routes[mode]:config.routes.default;
+  let name=config.allowProviderOverride&&supported(override)?override:supported(configured)?configured:'gemini';
   if (!hasKey(name)) name = Object.keys(PROVIDERS).find(hasKey) ?? name; // fall back to any provider with a key
   const tier = config.researchModes.includes(mode) ? 'research' : 'fast';
   return { name, model: config.models[name][tier], search: config.searchModes.includes(mode), tier };
@@ -71,7 +73,7 @@ function withToday(system, search, tz) {
   let today;
   try { today = new Date().toLocaleString('en-US', { timeZone: tz || 'America/New_York', dateStyle: 'full', timeStyle: 'short' }); } catch { today = new Date().toUTCString(); }
   const lines = [`Today is ${today}.`];
-  if (search) lines.push('For news, sports, scores, prices, weather, people in the news, releases or anything that may have happened or changed recently, ALWAYS use Google Search before answering, and answer from what you find. Never say you cannot access current information or the internet.');
+  if (search) lines.push('For news, sports, scores, prices, weather, people in the news, releases or anything that may have happened or changed recently, ALWAYS use Google Search before answering, and answer from what you find. If search fails or sources are unavailable, disclose that rather than inventing current facts.');
   return lines.join(' ') + '\n\n' + (system || '');
 }
 

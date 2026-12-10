@@ -35,6 +35,7 @@ import { checkMedia, fixedExifDate, repairJpegDate, readExifDate, findExifSegmen
 import { parseAssistantTurn, validateAction } from '../src/intents';
 import { addFact, forget, addTurn, memoryPrompt, EMPTY, MAX_HISTORY,MAX_FACTS,editFact,removeFact,validateMemory,memoryContext,boundedHistory,searchSavedMemory } from '../src/memoryCore';
 import { BUILT_IN_MODES, importModes } from '../src/modes';
+import {advisoryRequest,isAdvisoryMode,advisoryLabel} from '../src/agentCore';
 import { markdownToHtmlBody, documentHtml, fileNameFor } from '../src/docCore';
 import { splitForSpeech } from '../src/speechCore';
 import { floatToPcm16, resampleLinear, frameText } from '../src/liveCore';
@@ -715,6 +716,12 @@ check('English is not Spanish', !looksSpanish("Sure, what do you want me to do n
  check('external connection rejects HTTP and embedded credentials',secureConnectionUrl('http://example.com')===null&&secureConnectionUrl('https://u:p@example.com')===null);
  check('external connection approval expires or rejects changed settings',connectionApprovalCurrent(true,true,false,true,1)&&!connectionApprovalCurrent(true,true,false,true,60000)&&!connectionApprovalCurrent(true,true,false,false,1)&&!connectionApprovalCurrent(true,true,true,true,1)&&!connectionApprovalCurrent(true,false,false,true,1));
  check('IFTTT exact event identifier is not rewritten',validEvent('Start_Car')&&!validEvent('start car')&&!validEvent('../start_car'));
+}
+
+{
+ check('explicit council command selects one-pass advisory route',advisoryRequest('AI Council: Compare options','general').mode==='council'&&advisoryRequest('AI Council: Compare options','general').text==='Compare options');
+ check('advisor does not hijack ordinary conversation',advisoryRequest('what is an AI council?','general').mode==='general'&&advisoryRequest('planner: hello','translator').mode==='translator'&&advisoryRequest('reviewer: image','general',true).mode==='general');
+ check('advisor identities are registered and labeled honestly',['planner','reviewer','council'].every(id=>isAdvisoryMode(id)&&BUILT_IN_MODES.some(m=>m.id===id))&&advisoryLabel('council').includes('Single-model'));
 }
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);
