@@ -270,3 +270,18 @@ test('paid kill switch and research quota refuse requests without consuming othe
  assert.equal(installUsage(id).aiRequests,1);assert.equal((await post('/v1/respond',{mode:'planner',text:'x'},token)).status,200);
  }finally{config.paidEnabled=old;config.researchDailyLimit=lim;}
 });
+
+test('isolated route excludes supplied context and media except current audio',async()=>{
+ const {isolatedInput,ISOLATED_PROMPT}=await import('../src/isolated.mjs');
+ const {issueToken}=await import('../src/auth.mjs');const {config}=await import('../src/config.mjs');
+ const input={mode:'isolated',system:'Private context',history:[{role:'user',text:'Old secret'}],text:'Current question',audio:{mime:'audio/m4a',base64:'AAAA'},provider:'openai'};
+ assert.deepEqual(isolatedInput(input),{mode:'isolated',system:ISOLATED_PROMPT,history:[],text:'Current question',audio:input.audio});
+ assert.throws(()=>isolatedInput({...input,imageBase64:'AAAA'}),/disabled/);
+ const old=config.searchModes;const oldResearch=config.researchModes;
+ try{config.searchModes=[...old,'isolated'];config.researchModes=[...oldResearch,'isolated'];assert.equal(route('isolated').search,false);assert.equal(route('isolated').tier,'fast');
+ const token=issueToken('isolated-test01').token;
+ const response=await post('/v1/respond',input,token);assert.equal(response.status,200);const j=await response.json();
+ assert.match(j.text,/Current question/);assert.doesNotMatch(j.text,/Old secret|Private context|\[search\]/);assert.deepEqual(j.sources,[]);
+ assert.equal((await post('/v1/respond',{...input,file:{name:'private.pdf',mime:'application/pdf',base64:'AAAA'}},token)).status,400);
+ }finally{config.searchModes=old;config.researchModes=oldResearch;}
+});

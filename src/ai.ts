@@ -1,10 +1,11 @@
+import {isolated} from './contextScopeCore';
 import { vocabHint } from './vocab';
 import { checkNet,setHealthUrl } from './netState';
 import { note, setDiarySender } from './diary';
 import { File } from 'expo-file-system';
 import * as Crypto from 'expo-crypto';
 import { secret } from './storage';
-import { getSettings,onSettings } from './settings';
+import { getSettings,onSettings,contextRevision } from './settings';
 import {parseInstallUsage} from './usageCore';
 import {DEFAULT_SERVER,serverOrigin,credentialRecord,SingleFlight,safeLiveEndpoints} from './serverScopeCore';
 export {DEFAULT_SERVER} from './serverScopeCore';
@@ -23,11 +24,11 @@ export type AIAnswer = { heard?: string; text: string; provider: string; model: 
 const server=()=>serverOrigin(getSettings().serverUrl);
 export const healthUrl=()=>{const base=server();return base?base+'/health':'';};
 const activeRequests=new Set<AbortController>();
-let revision=0,lastOrigin=server(),lastPrivate=getSettings().privacyMode;
+let revision=0,lastOrigin=server(),lastPrivate=getSettings().privacyMode,lastScope=contextRevision();
 export const connectionRevision=()=>revision;
 onSettings(s=>{
  const origin=server();
- if(origin!==lastOrigin||s.privacyMode!==lastPrivate){revision++;activeRequests.forEach(c=>c.abort());lastOrigin=origin;lastPrivate=s.privacyMode;setHealthUrl(healthUrl());}
+ if(origin!==lastOrigin||s.privacyMode!==lastPrivate||lastScope!==contextRevision()){revision++;activeRequests.forEach(c=>c.abort());lastOrigin=origin;lastPrivate=s.privacyMode;lastScope=contextRevision();setHealthUrl(healthUrl());}
 });
 function assertOnline(rev:number,origin:string){
  if(getSettings().privacyMode||rev!==revision||server()!==origin)throw new AIError('Privacy or server settings changed. The pending request was cancelled; previously submitted data cannot be recalled.');
@@ -61,6 +62,7 @@ async function credential(origin:string,rev:number,rejected?:string):Promise<str
 }
 async function call(path:string,body:unknown,timeoutMs=60000):Promise<any>{
  if(getSettings().privacyMode)throw new AIError('Privacy mode is on. AI network requests are disabled.');
+ if(isolated(getSettings())&&path!=='/v1/usage'&&!(path==='/v1/respond'&&(body as {mode?:string})?.mode==='isolated'))throw new AIError('Personal assistant network operations are paused during isolated conversation.');
  const origin=server();if(!origin)throw new AIError('Configure a valid HTTPS server origin in Settings.');
  const rev=revision,t0=Date.now();
  let rejected:string|undefined;
@@ -113,7 +115,8 @@ export async function transcribeAudio(audio: { mime: string; base64: string }): 
 
 /** Speech-to-text for a recorded file (m4a or wav). */
 export async function transcribe(fileUri: string): Promise<string> {
-  const audioBase64 = await new File(fileUri).base64();
+  const scope=contextRevision();const audioBase64 = await new File(fileUri).base64();
+  if(scope!==contextRevision())throw new AIError('Conversation context changed. Recording was not submitted.');
   const mime = /\.wav$/i.test(fileUri) ? 'audio/wav' : 'audio/m4a';
   const j = await call('/v1/transcribe', { audioBase64, mime, hint: vocabHint(150) }, 45000);
   return String(j.text ?? '').trim();

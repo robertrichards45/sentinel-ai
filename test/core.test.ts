@@ -858,5 +858,12 @@ import {localRecap,recapPlan} from '../src/recapCore';
  check('recap local summary bounds long input and counts omissions',localRecap({lines:Array.from({length:15},()=> 'x'.repeat(300)),unavailable:[],omitted:2}).includes('5 additional items omitted'));
 }
 
+
+import {isolated,personalContextAllowed,scopedReply} from '../src/contextScopeCore';
+check('isolated context excludes personal memory independently of global setting',isolated({conversationScope:'isolated'})&&!personalContextAllowed({conversationScope:'isolated',memoryEnabled:true})&&personalContextAllowed({conversationScope:'personal',memoryEnabled:true}));
+check('isolated provider reply discards structured tool proposals',scopedReply('{"reply":"Review only","actions":[{"type":"remember","fact":"secret"}]}')==='Review only');
+check('isolated context never exposes fenced tool payloads',scopedReply('```json\n{"reply":"Review","actions":[{"type":"remember"}]}\n```')==='Review');
+check('isolated context suppresses automatic learning and proactive review',!mayLearn({...consent,conversationScope:'isolated'})&&!maySuggest({...consent,proactiveMemory:true,conversationScope:'isolated'}));
+
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);

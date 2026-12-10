@@ -14,7 +14,8 @@ import { offlineNow, checkNet } from '../netState';
 import { offlineTurn,offlineListening,onOfflineListening,cancelOffline } from '../offline';
 import { live, LiveState, LiveLine, liveBlocked } from '../live';
 import { onGlassesVoice } from '../glassesVoice';
-import { updateSettings } from '../settings';
+import {isolated} from '../contextScopeCore';
+import { updateSettings,contextRevision,onSettings,getSettings } from '../settings';
 import { useSettings } from '../hooks';
 import { setPhoneMic } from '../micState';
 import { goToSleep, wakeUp,isAsleep } from '../quiet';
@@ -58,7 +59,8 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
   const [lines, setLines] = useState<LiveLine[]>(live.lines);
   const liveOn = liveState !== 'off' && liveState !== 'error';
   // Live voice is used unless it's turned off or Google refused it (out of credit): then one question at a time.
-  const useLive = s.liveConversation && !liveBlocked();
+  const restricted=isolated(s);
+  const useLive = !restricted&&s.liveConversation && !liveBlocked();
   const localRoute=localOn||s.privacyMode||offlineNow();
   const fallbackRef = useRef<() => void>(() => {});
   useEffect(() => live.subscribe({
@@ -93,9 +95,9 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
   useEffect(() => onSpeaking(setSpeakingState), []);
 
   const run = async (o: Parameters<typeof ask>[0]) => {
-    setBusy(true); setErr('');
-    try { const ex = await ask({ file: attached ?? undefined, ...o, modeId: mode.id }); setLog((l) => [ex, ...l].slice(0, 30)); }
-    catch (e: any) { setErr(String(e?.message ?? e)); }
+    const scope=contextRevision();if(busy)return;setBusy(true);setErr('');
+    try {const ex=await ask({file:restricted?undefined:attached??undefined,...o,modeId:mode.id,isCurrent:()=>scope===contextRevision()});if(scope===contextRevision())setLog(l=>[ex,...l].slice(0,30));}
+    catch(e:any){if(scope===contextRevision())setErr(String(e?.message??e));}
     finally { setBusy(false); }
   };
 
@@ -130,6 +132,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
   const finish = () => { handsFreeRef.current = false; setHandsFree(false); stop(true); };
   fallbackRef.current = () => { if(isAsleep())return;if(s.privacyMode||offlineNow()){void offlineTurn();return;}speak("My live voice isn't available right now, so I'll answer one question at a time. Go ahead.").catch(() => {}).finally(() => {if(!isAsleep())void listenHandsFree();}); };
   const [look, setLook] = useState(false);
+  useEffect(()=>{let scope=contextRevision();return onSettings(()=>{if(scope===contextRevision())return;scope=contextRevision();goToSleep();void cancel();cancelOffline();stopSpeaking();setLog([]);setLines([]);setAttached(null);setLastAttachment(null);lastPhoto.current=undefined;setLook(false);setTyped('');setErr('');});},[]);
   useEffect(() => onLook((on) => setLook(on)), []);
   // A shortcut on Home ("What's my day?"): in a live conversation she hears it as if you said it.
   const askRef = useRef<(t: string) => void>(() => {});
@@ -138,6 +141,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
   useEffect(() => onListenRequest(() => {if(offlineListening())return;wakeUp();if(s.privacyMode||offlineNow())void offlineTurn();else if(useLive){if(!liveOn)void toggleLive();}else void listenHandsFree();}));
 
   const start = async (fromHandsFree = false) => {
+    const scope=contextRevision();
     if(!fromHandsFree){wakeUp();pressedAt.current=Date.now();handsFreeRef.current=false;}
     if(isAsleep()||offlineListening()||s.privacyMode)return;
     pressingRef.current = true; setErr('');
@@ -146,13 +150,14 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
       await enableVoiceSession();
       const fmt = await prepareRecorder(rec);
       setMic(`${await chooseInput(rec)}, ${fmt}`);
-      if (isAsleep()||(!pressingRef.current && !handsFreeRef.current)) return; // cancelled while preparing: no stray recording
+      if (scope!==contextRevision()||isAsleep()||(!pressingRef.current && !handsFreeRef.current)) return; // cancelled while preparing: no stray recording
       rec.record(); setPhoneMic(true);
       listeningRef.current = true; setListening(true);
       if (handsFreeRef.current && !fromHandsFree) watchSilence(); // quick tap landed before the mic was ready
     } catch (e: any) { setErr(String(e?.message ?? e)); }
   };
   const stop = async (force = false) => {
+    const scope=contextRevision();
     pressingRef.current = false;
     const quickTap = !force && Date.now() - pressedAt.current < 400;
     // A quick tap (not a hold) switches to hands-free: keep listening until you stop talking.
@@ -163,23 +168,26 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
     listeningRef.current = false; setListening(false);
     await rec.stop(); setPhoneMic(false);
     // Voice never opens the camera by itself; in photo modes the last photo you took is reused.
-    if (rec.uri) run({ audioUri: rec.uri, imageBase64: mode.wantsImage ? lastPhoto.current : undefined });
+    if (scope===contextRevision()&&rec.uri)run({audioUri:rec.uri,imageBase64:!restricted&&mode.wantsImage?lastPhoto.current:undefined});
   };
 
 
   const snap = async (fromLibrary: boolean): Promise<string | undefined> => {
+    const scope=contextRevision();if(isolated(getSettings()))return;
     const opts: ImagePicker.ImagePickerOptions = { base64: true, quality: 0.6, mediaTypes: ['images'] };
     const r = fromLibrary ? await ImagePicker.launchImageLibraryAsync(opts) : await (async () => {
       const p = await ImagePicker.requestCameraPermissionsAsync();
       return p.granted ? ImagePicker.launchCameraAsync(opts) : ({ canceled: true } as const);
     })();
     const b64 = !r.canceled && r.assets?.[0]?.base64 ? r.assets[0].base64 : undefined;
+    if(scope!==contextRevision())return;
     if (b64) lastPhoto.current = b64; // follow-up voice questions are about this photo
     return b64;
   };
 
   /** Pick a PDF, text file or picture; Alice reads it aloud and keeps it for follow-up questions. */
   const pickFile = async () => {
+    const scope=contextRevision();if(isolated(getSettings()))return;
     setErr('');
     const r = await DocumentPicker.getDocumentAsync({ type: ['application/pdf', 'text/*', 'image/*'], copyToCacheDirectory: true });
     if (r.canceled || !r.assets?.[0]) return;
@@ -189,6 +197,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
     const mime = a.mimeType && a.mimeType !== 'application/octet-stream' ? a.mimeType
       : ext === 'pdf' ? 'application/pdf' : ext === 'png' ? 'image/png' : ['jpg', 'jpeg'].includes(ext) ? 'image/jpeg' : ext === 'md' ? 'text/markdown' : ext === 'csv' ? 'text/csv' : 'text/plain';
     const file: Attachment = { mime: mime.startsWith('text/') && !['text/plain', 'text/markdown', 'text/csv', 'text/html'].includes(mime) ? 'text/plain' : mime, base64: await new File(a.uri).base64(), name: a.name };
+    if(scope!==contextRevision())return;
     setAttached(file);
     setLastAttachment(file);
     run({ file });
@@ -198,7 +207,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
   const liveStatus: Record<LiveState, string> = { off: 'Tap Alice to start talking', error: 'Tap Alice to try again', connecting: liveNote || 'Connecting…', listening: 'Listening… just talk', thinking: 'Thinking…', speaking: 'Speaking · just talk to interrupt' };
   const state: OrbState = localOn ? 'listening' : useLive ? liveOrb[liveState] : listening ? 'listening' : busy ? 'thinking' : speaking ? 'speaking' : 'idle';
   const status = localOn ? 'Local voice session · tap to stop' : useLive ? liveStatus[liveState] : listening ? (handsFree ? 'Listening… just talk' : 'Listening… let go to send') : busy ? 'Thinking…' : speaking ? 'Speaking · tap Alice to stop' : 'Tap Alice, or hold to talk';
-  const hint = mode.id === 'translator' ? `Speak, and Alice says it in ${s.translateTo}.` : HINT[mode.id] ?? mode.prompt.slice(0, 90);
+  const hint = restricted?'Isolated · one question at a time, no saved personal context or assistant actions.':mode.id === 'translator' ? `Speak, and Alice says it in ${s.translateTo}.` : HINT[mode.id] ?? mode.prompt.slice(0, 90);
 
   if (variant === 'cover') {
     const lastAlice = useLive ? [...lines].reverse().find((l) => l.who === 'alice')?.text : log[0]?.alice;
@@ -215,8 +224,9 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
 
   return (
     <ScrollView style={S.screen} contentContainerStyle={S.pad} keyboardShouldPersistTaps="handled">
+      {restricted?<Text style={S.dim}>Isolated conversation · current question only. Uses online AI; not Privacy mode. Change in Settings.</Text>:null}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingRight: 20, paddingTop: 4 }} style={{ marginHorizontal: -20, paddingLeft: 20 }}>
-        {allModes().map((m) => {
+        {(restricted?[]:allModes()).map((m) => {
           const on = m.id === mode.id;
           return (
             <Pressable key={m.id} onPress={() => updateSettings({ activeMode: m.id })} accessibilityRole="button" accessibilityState={{ selected: on }}>
@@ -246,12 +256,12 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
       </View>
 
       <View style={S.row}>
-        <Btn style={{ flex: 1 }} kind="ghost" icon="document-text-outline" title={attached ? 'Read another file' : 'Read a file'} onPress={pickFile} />
+        <Btn style={{ flex: 1 }} kind="ghost" icon="document-text-outline" title={attached ? 'Read another file' : 'Read a file'} disabled={restricted} onPress={pickFile} />
         {attached ? <Btn kind="ghost" icon="close" title="Done" onPress={() => setAttached(null)} /> : null}
       </View>
       {attached ? <Text style={[S.dim, { textAlign: 'center' }]} numberOfLines={1}>Ask anything about "{attached.name}". Tap Done to stop.</Text> : null}
 
-      {look ? <LiveCamera hidden={s.cameraHidden} onClose={() => setLook(false)} /> : null}
+      {look&&!restricted ? <LiveCamera hidden={s.cameraHidden} onClose={() => setLook(false)} /> : null}
       {useLive ? (
         <View style={S.row}>
           <Btn style={{ flex: 1 }} kind={look ? 'primary' : 'ghost'} icon={look ? 'eye-off-outline' : 'eye-outline'} title={look ? 'Stop showing Alice' : 'Show Alice (live camera)'} onPress={() => setLook(!look)} />

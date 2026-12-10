@@ -4,7 +4,8 @@ import {parseOffline,OFFLINE_HELP} from './offlineCore';
 import {runAction,byVoice} from './actions';
 import {validateAction,Action} from './intents';
 import {speak,stopSpeaking} from './voice';
-import {getSettings} from './settings';
+import {isolated} from './contextScopeCore';
+import {getSettings,contextRevision,onSettings} from './settings';
 import {setPhoneMic} from './micState';
 import {note} from './diary';
 import {vocabList} from './vocab';
@@ -30,6 +31,7 @@ export function cancelOffline(){
   // The owning turn releases the mic and busy flag in finally.
 }
 whenSleeping(cancelOffline);
+let offlineScope=contextRevision();onSettings(()=>{if(offlineScope!==contextRevision()){offlineScope=contextRevision();cancelOffline();}});
 ExpoSpeechRecognitionModule.addListener('result',(ev:any)=>{
   if(!active||!recognizing||!finishHeard)return;
   // Speech-recognition results are alternatives, not pieces to concatenate.
@@ -56,6 +58,7 @@ function hear():Promise<string>{
 }
 export async function offlineTurn():Promise<void>{
   if(active)return;
+  if(isolated(getSettings())){await say('Isolated conversation is unavailable offline. Switch to personal conversation for local commands.');return;}
   wakeUp();setActive(true);setPhoneMic(true);
   const token=generation.begin(),current=()=>generation.current(token)&&!isAsleep();
   try{

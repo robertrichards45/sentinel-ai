@@ -11,6 +11,7 @@
 //   POST /v1/read         {url}                                 -> {title, text}  readable text of a public web page
 //   GET  /v1/status       (token) -> today's usage + routing (no secrets)
 import { createServer } from 'node:http';
+import {isolatedInput} from './isolated.mjs';
 import {diagnosticSummary} from './diagnostic.mjs';
 import { config, costUsd } from './config.mjs';
 import { issueToken, verifyToken, take,takeTogether, usageSnapshot,recordAnswerUsage,installUsage } from './auth.mjs';
@@ -44,8 +45,8 @@ export function route(mode, override) {
   const configured=Object.hasOwn(config.routes,mode)?config.routes[mode]:config.routes.default;
   let name=config.allowProviderOverride&&supported(override)?override:supported(configured)?configured:'gemini';
   if (!hasKey(name)) name = Object.keys(PROVIDERS).find(hasKey) ?? name; // fall back to any provider with a key
-  const tier = config.researchModes.includes(mode) ? 'research' : 'fast';
-  return { name, model: config.models[name][tier], search: config.searchModes.includes(mode), tier };
+  const tier = mode!=='isolated'&&config.researchModes.includes(mode) ? 'research' : 'fast';
+  return { name, model: config.models[name][tier], search: mode!=='isolated'&&config.searchModes.includes(mode), tier };
 }
 
 const send = (res, status, obj) => {
@@ -184,6 +185,7 @@ export const server = createServer(async (req, res) => {
     }
 
     const mode = clean(b.mode, 32) || 'general';
+    if(mode==='isolated'){const safe=isolatedInput(b);for(const k of Object.keys(b))delete b[k];Object.assign(b,safe);}
     const rt = route(mode, b.provider);
     let audio = b.audio && typeof b.audio.base64 === 'string' && AUDIO_TYPES.includes(b.audio.mime) ? { mime: b.audio.mime, base64: b.audio.base64 } : undefined;
     let heard;

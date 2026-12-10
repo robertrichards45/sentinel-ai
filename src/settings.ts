@@ -1,3 +1,5 @@
+import type {ConversationScope} from './contextScopeCore';
+import {isolated} from './contextScopeCore';
 import { openaiVoice } from './liveCore';
 import type {QuietHours} from './quietHoursCore';
 import {defaultQuietHours} from './quietHoursCore';
@@ -21,6 +23,7 @@ export type Settings = {
   buttonTriggersAssistant: boolean; // EXPERIMENTAL: glasses busy flag starts listening
   lowBatteryAlert: number; // % (heartbeat value is only LIKELY battery)
   activeMode: string;
+  conversationScope:ConversationScope;
   dashboardFocus?:DashboardFocus; // local display filter only; never grants workspace access
   confirmActions: boolean; // always ask before creating reminders/events/emails
   serverUrl: string; // blank = Alice's hosted server
@@ -71,6 +74,7 @@ export const DEFAULTS: Settings = {
   buttonTriggersAssistant: false,
   lowBatteryAlert: 15,
   activeMode: 'general',
+  conversationScope:'personal',
   confirmActions: true,
   serverUrl: '',
   providerOverride: '',
@@ -102,12 +106,15 @@ export const DEFAULTS: Settings = {
 
 let cache: Settings = DEFAULTS;
 const listeners = new Set<(s: Settings) => void>();
+let scopeVersion=0;
+export const contextRevision=()=>scopeVersion;
 let writeTail:Promise<unknown>=Promise.resolve();
 const publish=()=>listeners.forEach(l=>{try{l(cache);}catch{}});
 function persist(snapshot:Settings){const next=writeTail.then(()=>writeJson('settings.json',snapshot));writeTail=next.catch(()=>undefined);return next;}
 
 export async function loadSettings() {
-  cache = { ...DEFAULTS, ...(await readJson('settings.json', DEFAULTS)) };
+  const was=isolated(cache);cache = { ...DEFAULTS, ...(await readJson('settings.json', DEFAULTS)) };
+  if(was!==isolated(cache))scopeVersion++;
   // 0.22: Alice should keep listening for "Hey Alice" while you use other apps. Installs from before
   // this had it off by default, so turn it on once (it can still be switched off in Settings).
   if ((cache.bgSetup ?? 0) < 1) { cache = { ...cache, bgSetup: 1 }; await persist(cache); }
@@ -122,12 +129,13 @@ export async function loadSettings() {
 }
 export const getSettings = () => cache;
 export async function updateSettings(patch: Partial<Settings>) {
-  cache = { ...cache, ...patch };
+  const was=isolated(cache);cache = { ...cache, ...patch };
+  if(was!==isolated(cache))scopeVersion++;
   const pending=persist(cache);
   publish(); // privacy and origin cancellation must not wait for disk IO
   await pending;
 }
 export function onSettings(fn: (s: Settings) => void) {
   listeners.add(fn);
-  return () => listeners.delete(fn);
+  return () => { listeners.delete(fn); };
 }
