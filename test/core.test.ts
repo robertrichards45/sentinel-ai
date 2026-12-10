@@ -894,3 +894,7 @@ import {mailApprovalValid} from '../src/gmailCore';
   check('Gmail approval refuses '+JSON.stringify(patch),!mailApprovalValid(start,{...end,...patch},false));
  }
 }
+
+import {connectionContextCurrent} from '../src/connectionCore';
+check('external connection rejects changed revision, isolated context and stale assistant request',connectionContextCurrent(2,2,true,true)&&!connectionContextCurrent(2,3,true,true)&&!connectionContextCurrent(2,2,false,true)&&!connectionContextCurrent(2,2,true,false)&&!connectionContextCurrent(NaN,NaN,true,true));
+check('external connection rejects expired, backward or invalid clock',!connectionApprovalCurrent(true,true,false,true,60000)&&!connectionApprovalCurrent(true,true,false,true,-1)&&!connectionApprovalCurrent(true,true,false,true,NaN));
