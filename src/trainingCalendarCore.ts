@@ -22,7 +22,7 @@ export function upcomingWorkouts(summary:RepwrightSummary,now:Date,boundary:numb
  return result;
 }
 export function checkedConflicts(events:CalendarCandidate[],slot:WorkoutSlot){
- if(!Array.isArray(events)||events.some(e=>!e||!Number.isFinite(new Date(e.startDate).getTime())||!Number.isFinite(new Date(e.endDate).getTime())||new Date(e.startDate).getTime()>=new Date(e.endDate).getTime()))throw Error('Calendar returned an incomplete or invalid event range. No event was added.');
+ if(!Array.isArray(events)||events.some(e=>!e||!Number.isFinite(new Date(e.startDate instanceof Date?e.startDate.getTime():e.startDate).getTime())||!Number.isFinite(new Date(e.endDate instanceof Date?e.endDate.getTime():e.endDate).getTime())||new Date(e.startDate instanceof Date?e.startDate.getTime():e.startDate).getTime()>=new Date(e.endDate instanceof Date?e.endDate.getTime():e.endDate).getTime()))throw Error('Calendar returned an incomplete or invalid event range. No event was added.');
  return calendarConflicts(events,new Date(slot.start),new Date(slot.end),slot.title);
 }
 export type CalendarTarget={id:string;title:string};
