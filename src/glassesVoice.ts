@@ -43,7 +43,8 @@ let recording = false;
 let frames: Uint8Array[] = [];
 let session = false; // Alice is driving the glasses' mic (conversation mode)
 let heard = false; // this session produced at least one turn
-let processing = false; // a turn is being answered; ignore new audio until it's done
+let processing = false;
+let closingSession:Promise<unknown>|null=null; // a turn is being answered; ignore new audio until it's done
 let liveByGlasses = false; // the live conversation was opened for the glasses button (no phone mic)
 let liveIdle: ReturnType<typeof setTimeout> | null = null;
 let spoke = 0; // ms of speech in this turn
@@ -68,7 +69,7 @@ function warmLive() {
 }
 
 function startTurn() {
-  if(getSettings().privacyMode||isAsleep())return;
+  if(recording||closingSession||getSettings().privacyMode||isAsleep())return;
   sessionToken=generation.begin();
   recording = true; frames = []; spoke = 0; quiet = 0;
   // Stream your voice into the live conversation while you talk (no speech-to-text step afterwards).
@@ -83,7 +84,8 @@ function endSession() {
   if (liveByGlasses) { if (liveIdle) clearTimeout(liveIdle); liveIdle = setTimeout(() => { if (liveByGlasses && !session) { liveByGlasses = false; live.stop(); } }, 90000); }
   if (!session) return;
   session = false;
-  cmd('micOff').then(() => cmd('endSession'));
+  const closing=cmd('micOff').then(()=>cmd('endSession'));
+  closingSession=closing;void closing.finally(()=>{if(closingSession===closing)closingSession=null;});
 }
 
 async function followUp(t:number) {
@@ -95,11 +97,13 @@ async function followUp(t:number) {
   if(!current(t)||!session)return;
   if(!canFollowUp(current(t),busy(),Date.now()-started)){endSession();return;}
   await new Promise(r=>setTimeout(r,500));
-  if(!current(t)||!session||busy())return;
+  if(!current(t)||!session)return;
+  if(busy()){endSession();return;}
+  // Reserve the next turn before enabling the native mic. A synchronous voice event must not reset it.
+  startTurn();const next=sessionToken;
   await cmd('micOn');
-  if(!current(t)||!session){await cmd('micOff');return;}
-  startTurn();
-  followUpTimer = setTimeout(() => { if (recording && spoke === 0) { recording = false; emit('state', 'idle'); endSession(); } }, FOLLOW_UP_MS);
+  if(!current(next)||!session||!recording)return;
+  followUpTimer=setTimeout(()=>{if(current(next)&&recording&&spoke===0){emit('state','idle');endSession();}},FOLLOW_UP_MS);
 }
 
 async function finish() {
@@ -125,7 +129,7 @@ async function finish() {
       while (current(t)&&Date.now() - t0 < 4000 && live.state === 'listening') await new Promise((r) => setTimeout(r, 80));
       if(!current(t))return;
       if (live.state === 'speaking' || live.state === 'thinking') {
-        const first = await waitLiveReply();
+        const first = await waitLiveReply(t);
         note('reply-timing', { path: 'live-stream', firstVoiceMs: first ? first - tEnd : null });
         return;
       }
@@ -144,15 +148,16 @@ async function finish() {
       const [text, ready] = await Promise.all([transcribeAudio(audio), liveReady()]); // in parallel
       if(!current(t))return;
       const tHeard = Date.now();
-      if (text && ready) { if(!live.sendText(text)){emit('error','Conversation disconnected before the request was sent.');endSession();return;} const first = await waitLiveReply(); note('reply-timing', { path: 'live', transcribeMs: tHeard - tEnd, firstVoiceMs: first ? first - tEnd : null }); }
-      else if (text) { const ex = await ask({ text }); if(current(t))emit('exchange', ex); note('reply-timing', { path: 'fallback', liveReady: ready, totalMs: Date.now() - tEnd }); }
+      if (text && ready) { if(!live.sendText(text)){emit('error','Conversation disconnected before the request was sent.');endSession();return;} const first = await waitLiveReply(t); note('reply-timing', { path: 'live', transcribeMs: tHeard - tEnd, firstVoiceMs: first ? first - tEnd : null }); }
+      else if (text) { const ex = await ask({ text,isCurrent:()=>current(t) }); if(current(t))emit('exchange', ex); note('reply-timing', { path: 'fallback', liveReady: ready, totalMs: Date.now() - tEnd }); }
       else note('reply-timing', { path: 'live', heard: false, transcribeMs: tHeard - tEnd });
     } else {
-      const ex = await ask({ audioData: audio });
+      const ex = await ask({ audioData: audio,isCurrent:()=>current(t) });
       if(current(t))emit('exchange', ex);
       note('reply-timing', { path: 'classic', totalMs: Date.now() - tEnd });
     }
   } catch (e: any) {
+    if(!current(t))return;
     note('glasses-turn-error', { msg: String(e?.message ?? e) });
     emit('error', String(e?.message ?? e));
     endSession();
@@ -164,16 +169,16 @@ async function finish() {
 }
 
 /** Wait for the live reply to start and finish (or give up after 30 s). */
-async function waitLiveReply(): Promise<number | null> {
+async function waitLiveReply(token:number): Promise<number | null> {
   const t = Date.now();
-  while (Date.now() - t < 8000 && live.state !== 'speaking') await new Promise((r) => setTimeout(r, 100));
+  while (current(token)&&Date.now() - t < 8000 && live.state !== 'speaking') await new Promise((r) => setTimeout(r, 100));
   const first = live.state === 'speaking' ? Date.now() : null;
-  while (Date.now() - t < 30000 && (live.state === 'speaking' || live.state === 'thinking')) await new Promise((r) => setTimeout(r, 150));
+  while (current(token)&&Date.now() - t < 30000 && (live.state === 'speaking' || live.state === 'thinking')) await new Promise((r) => setTimeout(r, 150));
   return first;
 }
 
 glasses.on((e: any) => {
-  if(getSettings().privacyMode)return;
+  if(getSettings().privacyMode||closingSession)return;
   // Taking meeting notes: the glasses button means "stop notes" (ignore the first few seconds).
   if (takingNotes()) {
     if (e.kind === 'busy' && e.on && Date.now() - (currentMeeting()?.started ?? 0) > 5000) {
@@ -190,8 +195,8 @@ glasses.on((e: any) => {
   }
   // No signal: the glasses button still works for the basics (on-device listening, iPhone voice).
   if (e.kind === 'busy' && e.on && drive() && !session && !recording && !processing && offlineNow()) {
-    wakeUp(); note('offline-button', {});
-    cmd('ackButton').finally(() => offlineTurn());
+    wakeUp();note('offline-button',{});const token=generation.begin();
+    cmd('ackButton').finally(()=>{if(current(token))void offlineTurn();});
     return;
   }
   if (e.kind === 'busy' && e.on && drive() && !session && !recording && !processing) {
@@ -203,11 +208,11 @@ glasses.on((e: any) => {
   } else if (e.kind === 'busy' && !e.on && session && !recording && !processing && !heard) {
     endSession(); // glasses closed the session before anything was said (or it was only a photo)
   } else if (e.kind === 'voice') {
-    if (e.on) { if (!recording && !processing&&!isAsleep()) startTurn(); }
+    if (e.on) { if (!recording && !processing&&!isAsleep()&&(session||!drive())) startTurn(); }
     else finish();
   } else if (e.kind === 'voiceAudio') {
     if (processing) return; // still answering the last turn
-    if (isAsleep() && !session) return; // you told her to stop listening
+    if ((isAsleep()||drive()) && !session) return; // unsolicited audio must not reopen a stopped managed session
     if (!recording) startTurn(); // start record missed
     if(!recording)return;
     const incoming=(e.frames as Uint8Array[]).slice(0,Math.max(0,750-frames.length));

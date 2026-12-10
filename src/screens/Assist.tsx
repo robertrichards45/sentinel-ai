@@ -59,6 +59,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
   const liveOn = liveState !== 'off' && liveState !== 'error';
   // Live voice is used unless it's turned off or Google refused it (out of credit): then one question at a time.
   const useLive = s.liveConversation && !liveBlocked();
+  const localRoute=localOn||s.privacyMode||offlineNow();
   const fallbackRef = useRef<() => void>(() => {});
   useEffect(() => live.subscribe({
     state: (st, detail) => {
@@ -112,7 +113,8 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
     }, 150);
   };
   const listenHandsFree = async () => {
-    if (listeningRef.current || busy) return;
+    if(isAsleep()||listeningRef.current||busy||offlineListening())return;
+    if(s.privacyMode||offlineNow()){void offlineTurn();return;}
     handsFreeRef.current = true; setHandsFree(true);
     pressingRef.current = true;
     await start(true);
@@ -120,6 +122,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
     if (listeningRef.current) watchSilence();
   };
   const cancel = async () => {
+    pressingRef.current=false;if(vad.current){clearInterval(vad.current);vad.current=null;}
     listeningRef.current = false; setListening(false); handsFreeRef.current = false; setHandsFree(false);
     try { await rec.stop(); } catch {}
     setPhoneMic(false);
@@ -135,14 +138,15 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
   useEffect(() => onListenRequest(() => {if(offlineListening())return;wakeUp();if(s.privacyMode||offlineNow())void offlineTurn();else if(useLive){if(!liveOn)void toggleLive();}else void listenHandsFree();}));
 
   const start = async (fromHandsFree = false) => {
-    if (!fromHandsFree) { pressedAt.current = Date.now(); handsFreeRef.current = false; }
+    if(!fromHandsFree){wakeUp();pressedAt.current=Date.now();handsFreeRef.current=false;}
+    if(isAsleep()||offlineListening()||s.privacyMode)return;
     pressingRef.current = true; setErr('');
     try {
       stopSpeaking();
       await enableVoiceSession();
       const fmt = await prepareRecorder(rec);
       setMic(`${await chooseInput(rec)}, ${fmt}`);
-      if (!pressingRef.current && !handsFreeRef.current) return; // cancelled while preparing: no stray recording
+      if (isAsleep()||(!pressingRef.current && !handsFreeRef.current)) return; // cancelled while preparing: no stray recording
       rec.record(); setPhoneMic(true);
       listeningRef.current = true; setListening(true);
       if (handsFreeRef.current && !fromHandsFree) watchSilence(); // quick tap landed before the mic was ready
@@ -202,7 +206,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
     const active = localOn || (useLive ? liveOn : listening);
     return (
       <CoverGlance state={state} status={status} lastAlice={err || lastAlice} lastYou={err ? undefined : lastYou} isError={!!err}
-        talking={active} voiceActive={useLive ? liveState === 'listening' : listening}
+        talking={active} voiceActive={localOn||(useLive ? liveState === 'listening' : listening)}
         onTalk={localOn||s.privacyMode||offlineNow()||useLive ? toggleLive : () => (listeningRef.current ? finish() : speaking ? stopSpeaking() : listenHandsFree())}
         look={look} onLook={() => setLook(!look)} cameraHidden={s.cameraHidden}
         onOpenApp={onOpenApp} />
@@ -229,10 +233,10 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
       </ScrollView>
 
       <View style={{ alignItems: 'center', gap: 6 }}>
-        <Pressable onPressIn={useLive ? undefined : () => (listeningRef.current && handsFreeRef.current ? finish() : start())}
-          onPressOut={useLive ? undefined : () => stop()}
-          onPress={useLive ? () => { tick(); toggleLive(); } : () => speaking && stopSpeaking()}
-          accessibilityRole="button" accessibilityLabel={useLive ? (liveOn ? 'End conversation with Alice' : 'Start conversation with Alice') : listening ? 'Listening. Release to send.' : 'Hold to talk to Alice'}>
+        <Pressable onPressIn={useLive||localRoute ? undefined : () => (listeningRef.current && handsFreeRef.current ? finish() : start())}
+          onPressOut={useLive||localRoute ? undefined : () => stop()}
+          onPress={useLive||localRoute ? () => { tick(); toggleLive(); } : () => speaking && stopSpeaking()}
+          accessibilityRole="button" accessibilityLabel={useLive||localRoute ? (liveOn||localOn ? 'End conversation with Alice' : 'Start conversation with Alice') : listening ? 'Listening. Release to send.' : 'Hold to talk to Alice'}>
           <Orb size={orbSize} state={state} />
         </Pressable>
         <View style={{ height: 44, justifyContent: 'center' }}>

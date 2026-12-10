@@ -8,7 +8,7 @@ import { AppState } from 'react-native';
  */
 import { ExpoSpeechRecognitionModule } from 'expo-speech-recognition';
 import { getSettings, onSettings } from './settings';
-import { appMicBusy } from './micState';
+import { appMicBusy,onPhoneMic } from './micState';
 import { onSpeaking } from './voice';
 import { live } from './live';
 import { wakeInterrupted, updateKeepAlive, setLiveCheck, off as keepAliveOff } from './keepAlive';
@@ -65,6 +65,7 @@ function stop() {
   try { ExpoSpeechRecognitionModule.abort(); } catch {}
 }
 
+onPhoneMic(on=>{if(on){cancelHandoff();stop();}});
 ExpoSpeechRecognitionModule.addListener('result', (ev: any) => {
   const text = (ev?.results ?? []).map((r: any) => r?.transcript ?? '').join(' ');
   if (!heardWakeWord(text)||!canWake({enabled:enabled&&requested,running,busy:aliceBusy(),pending:wakePending,deep:isDeepAsleep(),elapsed:Date.now()-lastWake}))return;

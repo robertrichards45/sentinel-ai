@@ -27,7 +27,9 @@ export function offlineAnswer(text: string): string | null {
 }
 
 /** One full turn: optional speech file → text → AI (+image) → actions → spoken reply. */
-export async function ask(opts: { text?: string; audioUri?: string; audioData?: { mime: string; base64: string }; imageBase64?: string; file?: Attachment; modeId?: string }): Promise<Exchange> {
+export async function ask(opts: { text?: string; audioUri?: string; audioData?: { mime: string; base64: string }; imageBase64?: string; file?: Attachment; modeId?: string; isCurrent?:()=>boolean }): Promise<Exchange> {
+  const ensureCurrent=()=>{if(opts.isCurrent&&!opts.isCurrent())throw Error('Conversation cancelled.');};
+  ensureCurrent();
   const s = getSettings();
   const startedPrivate=s.privacyMode;
   const memoryRevision=memory.revision();
@@ -37,12 +39,13 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
   const raw = opts.audioData ?? (opts.audioUri ? await audioOf(opts.audioUri) : undefined);
   const audio = raw && mode.id !== 'translator' ? raw : undefined;
   if (raw && !audio) you = opts.audioData ? await transcribeAudio(raw) : await transcribe(opts.audioUri!);
+  ensureCurrent();
   if (!you && !audio && !opts.imageBase64 && !opts.file) return { you: '', alice: "I didn't catch that.", outcomes: [], mode: mode.id, t: Date.now() };
 
   const local = !raw && !opts.imageBase64 && !opts.file && mode.id === 'general' ? localCommand(you) : null;
   if(local){
     const result=await runAction(local).catch(e=>'Could not complete that local request: '+String(e?.message??e));
-    await speak(result,undefined,mode.id,true);
+    ensureCurrent();await speak(result,undefined,mode.id,true);
     return {you,alice:result,outcomes:[],mode:mode.id,t:Date.now(),via:'On-device action'};
   }
   const offline = !opts.imageBase64 && !opts.file && mode.id !== 'translator' ? offlineAnswer(you) : null;
@@ -53,7 +56,7 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
 
   if (mode.id === 'translator') {
     const out = await respond(mode.id, `${mode.prompt}\nTarget language: ${s.translateTo}. Return only the translated text.`, [], you);
-    await speak(out.text, localeFor(s.translateTo), mode.id);
+    ensureCurrent();await speak(out.text, localeFor(s.translateTo), mode.id);
     return { you, alice: out.text, outcomes: [], mode: mode.id, t: Date.now(), via: `${out.provider} · ${out.model}`, ms: out.ms };
   }
 
@@ -61,6 +64,7 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
   const history = s.memoryEnabled ? memory.history().map((h) => ({ role: h.role, text: h.text })) : [];
   const question = you || (audio ? '' : opts.file ? `Read "${opts.file.name}" to me and tell me what it is.` : mode.wantsImage ? 'What do you see?' : '');
   const ans = await respond(mode.id, instructions, history, question, opts.imageBase64, opts.file, audio);
+  ensureCurrent();
   if(getSettings().privacyMode && !startedPrivate)throw Error('Privacy mode was enabled. The pending AI answer was discarded.');
   const turn = parseAssistantTurn(ans.text, allModes().map((m) => m.id));
   const asked = question || turn.heard || ans.heard || '(spoken question)';
@@ -68,10 +72,13 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
   const outcomes: string[] = [];
   if (turn.reply) await speak(mode.speakFull || opts.file ? turn.reply : turn.reply.slice(0, 1200), undefined, mode.id);
   for (const a of turn.actions) {
+    ensureCurrent();
     if(getSettings().privacyMode){outcomes.push('Remaining AI actions cancelled because Privacy mode is on.');break;}
     try { outcomes.push(await (audio ? byVoice(() => runAction(a)) : runAction(a))); } catch (e: any) { outcomes.push(`Could not ${a.type}: ${e?.message ?? e}`); }
   }
+  ensureCurrent();
   if (outcomes.length) await speak(outcomes.join(' '), undefined, mode.id);
+  ensureCurrent();
   if (s.memoryEnabled && getSettings().memoryEnabled && !getSettings().privacyMode && memoryRevision===memory.revision()) { try{await memory.turn('user', asked); if(memoryRevision===memory.revision()&&getSettings().memoryEnabled&&!getSettings().privacyMode)await memory.turn('assistant', turn.reply);}catch{outcomes.push('Conversation could not be saved to memory.');} }
   return { you: asked, alice: turn.reply, outcomes, mode: mode.id, t: Date.now(), via: `${ans.provider} · ${ans.model}`, ms: ans.ms, sources: ans.sources };
 }

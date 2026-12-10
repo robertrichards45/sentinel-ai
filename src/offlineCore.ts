@@ -25,15 +25,17 @@ export function parseClock(t: string, now = new Date()): Date | null {
   const h = Number(m[1]); const min = m[2] ? Number(m[2]) : 0;
   const ap = (m[3] ?? '').toLowerCase();
   if (h > 23 || min > 59 || (ap && (h < 1 || h > 12))) return null;
+  const tomorrow=/\btomorrow\b/i.test(t),today=/\btoday\b/i.test(t);
+  if(tomorrow&&today)return null;
   const hours = ap
     ? [/p|evening|night|tonight/.test(ap) ? h % 12 + 12 : h % 12]
     : h >= 1 && h <= 12 ? [h % 12, h % 12 + 12] : [h];
   const candidates = hours.map((hour) => {
-    const d = new Date(now); d.setHours(hour, min, 0, 0);
-    if (d <= now) { d.setDate(d.getDate() + 1); d.setHours(hour, min, 0, 0); }
+    const d = new Date(now);if(tomorrow)d.setDate(d.getDate()+1);d.setHours(hour,min,0,0);
+    if(d<=now&&!today&&!tomorrow){d.setDate(d.getDate()+1);d.setHours(hour,min,0,0);}
     return d;
-  });
-  return candidates.reduce((earliest, d) => d < earliest ? d : earliest);
+  }).filter(d=>d>now);
+  return candidates.length?candidates.reduce((earliest,d)=>d<earliest?d:earliest):null;
 }
 
 const LIST = /(?:my|the)?\s*([a-z-]+(?:\s[a-z-]+)?)\s+list/i;

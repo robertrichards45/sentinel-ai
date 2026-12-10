@@ -359,6 +359,10 @@ check('mode pack: 1 added, 2 rejected', imp.added.length === 1 && imp.added[0].i
   check('offline shortcut mention not executed',o('what does lights off mean')===null);
   check('offline BeyondRep alias',o('show my BeyondRep workout')?.action?.type==='repwright_status');
   check('duration does not match word suffix',parseDuration('someone minute')===null);
+  const morning=new Date(2026,10,26,5);
+  check('offline explicit tomorrow not accidentally today',parseClock('7 am tomorrow',morning)?.getDate()===27);
+  check('offline today cannot silently become tomorrow',parseClock('3 am today',morning)===null);
+  check('offline ambiguous today chooses next same-day occurrence',parseClock('4 today',morning)?.getHours()===16);
 }
 
 // --- 0.13.0: people, reading, catch-up, recap ---
