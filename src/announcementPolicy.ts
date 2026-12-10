@@ -1,7 +1,8 @@
 import {getSettings,onSettings} from './settings';
+import {micExplainsBusy} from './micState';
 import {isDeepAsleep,whenSleeping} from './quiet';
 import {automaticAllowed,quietNow,snoozed} from './quietHoursCore';
-import {speechGeneration,speak,stopSpeaking} from './voice';
+import {speechGeneration,speak,stopSpeaking,isSpeaking} from './voice';
 let revision=0,last=JSON.stringify([getSettings().privacyMode,getSettings().quietHours,getSettings().announcementSnoozeUntil,getSettings().dailyHeadsUp,getSettings().catchUp]),ownSpeech:number|null=null;
 export const automaticSpeechAllowed=()=>automaticAllowed(getSettings(),isDeepAsleep());
 export const announcementRevision=()=>revision;
@@ -12,7 +13,7 @@ export const announcementPaused=()=>quietNow(getSettings().quietHours)||snoozed(
 export async function speakAutomatic(text:string,expected:number){
  if(expected!==revision||!automaticSpeechAllowed())return false;
  // Do not interrupt an explicit user utterance or pay for unsolicited voice output.
- const gen=speechGeneration();if(ownSpeech!==null)return false;
+ const gen=speechGeneration();if(ownSpeech!==null||isSpeaking()||micExplainsBusy())return false;
  const task=speak(text,undefined,undefined,true);ownSpeech=gen+1;
  try{await task;return expected===revision&&automaticSpeechAllowed()&&speechGeneration()===gen+1;}
  finally{if(ownSpeech===gen+1)ownSpeech=null;}

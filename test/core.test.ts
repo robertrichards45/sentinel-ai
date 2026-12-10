@@ -847,5 +847,16 @@ import {quietAtMinute,automaticAllowed,parseClock,snoozed,optionalReviewNotice} 
  check('quiet notification classification preserves timers and alarms',optionalReviewNotice({recap:true})&&optionalReviewNotice({aliceWatchReview:true})&&!optionalReviewNotice({alice:true,say:'Timer'})&&!optionalReviewNotice({}));
 }
 
+
+import {localRecap,recapPlan} from '../src/recapCore';
+{
+ const reqs=[{identifier:'alarm',data:{alice:true}},{identifier:'review',data:{aliceWatchReview:true}},{identifier:'old',data:{recap:true,recapHour:20}},{identifier:'same',data:{recap:true,recapHour:21}},{identifier:'duplicate',data:{recap:true,recapHour:21}}];
+ const plan=recapPlan(21,true,true,reqs);
+ check('recap scheduling keeps matching request and unrelated alerts',plan.scheduled&&!plan.create&&plan.cancel.join(',')==='old,duplicate');
+ check('recap quiet or denied permission cancels only recap notifications',recapPlan(21,true,false,reqs).cancel.join(',')==='old,same,duplicate'&&!recapPlan(21,true,false,reqs).create);
+ check('recap local summary discloses missing data',localRecap({lines:[],unavailable:['calendar'],omitted:0}).includes('Unavailable or disabled sources: calendar'));
+ check('recap local summary bounds long input and counts omissions',localRecap({lines:Array.from({length:15},()=> 'x'.repeat(300)),unavailable:[],omitted:2}).includes('5 additional items omitted'));
+}
+
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);

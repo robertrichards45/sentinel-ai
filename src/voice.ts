@@ -67,7 +67,9 @@ export async function chooseInput(rec: AudioRecorder): Promise<string> {
 /** Lets the orb glow while Alice is talking. */
 const speakingListeners = new Set<(on: boolean) => void>();
 export const onSpeaking = (fn: (on: boolean) => void) => { speakingListeners.add(fn); return () => { speakingListeners.delete(fn); }; };
-const setSpeaking = (on: boolean) => speakingListeners.forEach((f) => f(on));
+let speakingNow=false;
+export const isSpeaking=()=>speakingNow;
+const setSpeaking=(on:boolean)=>{speakingNow=on;speakingListeners.forEach(f=>{try{f(on);}catch{}});};
 
 /**
  * Alice's voices. Natural voices are made by OpenAI (needs internet);

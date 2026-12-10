@@ -5,9 +5,12 @@ import {assignments} from '../assignments';
 import {Assignment} from '../assignmentCore';
 import {reviewSchedule} from '../watchSchedule';
 import {defaultReview} from '../watchScheduleCore';
+import {useSettings} from '../hooks';
+import {quietAtMinute} from '../quietHoursCore';
 import {WatchStore,WatchKind,emptyWatch,kindLabel,watchKinds} from '../watchCore';
 import {Btn,Card,C,F,S} from '../ui';
 export function WatchtowerCard(){
+  const settings=useSettings();
   const [state,setState]=useState<WatchStore>(emptyWatch),[loaded,setLoaded]=useState(false),[busy,setBusy]=useState(false),[err,setErr]=useState(''),[title,setTitle]=useState(''),[kind,setKind]=useState<WatchKind>('due_soon'),[days,setDays]=useState('3'),[expanded,setExpanded]=useState(false);
   const [items,setItems]=useState<Assignment[]>([]),[editing,setEditing]=useState<string|null>(null),[expiry,setExpiry]=useState(''),[scope,setScope]=useState<string|undefined>(undefined),[once,setOnce]=useState(false);
   const [review,setReview]=useState(defaultReview),[scheduled,setScheduled]=useState(false),[reviewReady,setReviewReady]=useState(false),[hour,setHour]=useState('8'),[minute,setMinute]=useState('0');
@@ -17,6 +20,7 @@ export function WatchtowerCard(){
     reviewSchedule.get().then(r=>{if(alive){setReview(r.settings);setHour(String(r.settings.hour));setMinute(String(r.settings.minute));setScheduled(r.scheduled);setReviewReady(true);}}).catch(e=>{if(alive)setErr(String(e?.message??e));});
     return()=>{alive=false;sub();changes();};
   },[]);
+  useEffect(()=>{let alive=true;void reviewSchedule.get().then(r=>{if(alive)setScheduled(r.scheduled);}).catch(()=>{});return()=>{alive=false;};},[settings.quietHours]);
   const act=async(fn:()=>Promise<unknown>)=>{if(busy)return;setBusy(true);setErr('');try{await fn();}catch(e:any){setErr(String(e?.message??e));}finally{setBusy(false);}};
   const alerts=state.alerts.filter(a=>!a.reviewed).sort((a,b)=>b.date.localeCompare(a.date));
   return <Card title="Watchtower · local rules">
@@ -52,7 +56,7 @@ export function WatchtowerCard(){
     {items.filter(x=>x.status!=='done').map(x=><Btn key={x.id} kind="ghost" title={(scope===x.id?'✓ ':'')+x.title} onPress={()=>setScope(x.id)}/>)}
     <Btn title={editing?'Save as draft':'Create draft rule'} disabled={!loaded||busy||!title.trim()} onPress={()=>{void act(async()=>{const input={title,kind,days:kind==='due_soon'||kind==='waiting'?Number(days):3,expires:expiry.trim()||undefined,assignmentId:scope,cadence:once?'once' as const:'daily' as const};if(editing)await watchtower.editFromScreen(editing,input);else await watchtower.draft(input);setEditing(null);setTitle('');setExpiry('');setScope(undefined);setOnce(false);});}}/>
     {editing?<Btn kind="ghost" title="Cancel edit" onPress={()=>{setEditing(null);setTitle('');setExpiry('');setScope(undefined);setOnce(false);}}/>:null}
-    <Text style={S.body}>Daily review notification</Text><Text style={S.dim}>{review.enabled?(scheduled?'Scheduled on device':'Enabled, but not scheduled — check notification permission'):'Off'} · device local time</Text>
+    <Text style={S.body}>Daily review notification</Text><Text style={S.dim}>{review.enabled?(quietAtMinute(settings.quietHours,review.hour*60+review.minute)?'Paused by quiet hours':scheduled?'Scheduled on device':'Enabled, but not scheduled — check notification permission'):'Off'} · device local time</Text>
     <View style={{flexDirection:'row',gap:8}}><TextInput value={hour} onChangeText={setHour} keyboardType="number-pad" maxLength={2} accessibilityLabel="Review hour (24 hour)" placeholder="Hour" placeholderTextColor={C.faint} style={{color:C.ink,flex:1,padding:10}}/><TextInput value={minute} onChangeText={setMinute} keyboardType="number-pad" maxLength={2} accessibilityLabel="Review minute" placeholder="Minute" placeholderTextColor={C.faint} style={{color:C.ink,flex:1,padding:10}}/></View>
     <Btn title={review.enabled?'Update review time':'Enable daily review notification'} disabled={busy||!reviewReady||!hour.trim()||!minute.trim()} onPress={()=>{void act(async()=>{const r=await reviewSchedule.saveFromScreen({enabled:true,hour:Number(hour),minute:Number(minute)});setReview(r.settings);setScheduled(r.scheduled);});}}/>
     {review.enabled?<Btn kind="ghost" title="Disable daily notification" disabled={busy} onPress={()=>{void act(async()=>{const r=await reviewSchedule.saveFromScreen({...review,enabled:false});setReview(r.settings);setScheduled(r.scheduled);});}}/>:null}
