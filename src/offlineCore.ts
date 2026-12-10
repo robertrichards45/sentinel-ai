@@ -11,7 +11,7 @@ export function parseDuration(t: string): number | null {
   let total = 0, found = false;
   // "two and a half minutes" -> 2.5 minutes
   t = t.replace(/\b(\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten)\s+and a half\s+(second|sec|minute|min|hour|hr)s?\b/gi, (_m, n, u) => `${(num(n) ?? 0) + 0.5} ${u}`);
-  const re = /(\d+(?:\.\d+)?|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty-five|forty|fifty|sixty|ninety|half)\s*(?:an?\s+)?(second|sec|minute|min|hour|hr)s?\b/gi;
+  const re = /\b(\d+(?:\.\d+)?|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty-five|forty|fifty|sixty|ninety|half)\s*(?:an?\s+)?(second|sec|minute|min|hour|hr)s?\b/gi;
   for (const m of t.matchAll(re)) { const n = num(m[1]); if (n !== undefined) { total += n * UNIT[m[2].toLowerCase()]; found = true; } }
   const u = t.match(/(hour|minute)s?\s+and a half/i); // "an hour and a half"
   if (u && found) total += UNIT[u[1].toLowerCase()] / 2;
@@ -25,15 +25,17 @@ export function parseClock(t: string, now = new Date()): Date | null {
   const h = Number(m[1]); const min = m[2] ? Number(m[2]) : 0;
   const ap = (m[3] ?? '').toLowerCase();
   if (h > 23 || min > 59 || (ap && (h < 1 || h > 12))) return null;
+  const tomorrow=/\btomorrow\b/i.test(t),today=/\btoday\b/i.test(t);
+  if(tomorrow&&today)return null;
   const hours = ap
     ? [/p|evening|night|tonight/.test(ap) ? h % 12 + 12 : h % 12]
     : h >= 1 && h <= 12 ? [h % 12, h % 12 + 12] : [h];
   const candidates = hours.map((hour) => {
-    const d = new Date(now); d.setHours(hour, min, 0, 0);
-    if (d <= now) { d.setDate(d.getDate() + 1); d.setHours(hour, min, 0, 0); }
+    const d = new Date(now);if(tomorrow)d.setDate(d.getDate()+1);d.setHours(hour,min,0,0);
+    if(d<=now&&!today&&!tomorrow){d.setDate(d.getDate()+1);d.setHours(hour,min,0,0);}
     return d;
-  });
-  return candidates.reduce((earliest, d) => d < earliest ? d : earliest);
+  }).filter(d=>d>now);
+  return candidates.length?candidates.reduce((earliest,d)=>d<earliest?d:earliest):null;
 }
 
 const LIST = /(?:my|the)?\s*([a-z-]+(?:\s[a-z-]+)?)\s+list/i;
@@ -42,6 +44,8 @@ export function parseOffline(raw: string, shortcuts: string[] = [], now = new Da
   const t = raw.trim().replace(/^(hey|hi|okay|ok)?[\s,]*(alice|alyce|alis|elise)[\s,]*/i, '').replace(/[.?!]+$/, '');
   const low = t.toLowerCase();
   if (!low) return null;
+  if(/^(?:do not|don't|never|please don't)\b/i.test(low))return null;
+  if (/^(?:show|read|check) (?:my )?beyondrep(?: status| plan| workout)?$/.test(low)) return {action:{type:'repwright_status'}};
   if (/^(?:check|show|review) (?:my )?(?:local )?watchtower(?: alerts)?$/.test(low)) return {action:{type:'watch_review'}};
   if (/^(?:show|read|check) (?:my )?rep\s*w(?:right|rite)(?: status| plan| workout)?$/.test(low)) return {action:{type:'repwright_status'}};
   if (/^(?:show|list|read|what are) (?:my )?(?:open |active )?assignments$/.test(low)) return {action:{type:'assignment_list'}};
@@ -85,7 +89,7 @@ export function parseOffline(raw: string, shortcuts: string[] = [], now = new Da
   if (m) return { action: { type: 'open_app', name: m[1] } };
   m = t.match(/^run (?:my |the )?(.+?)(?: shortcut)?$/i);
   if (m) return { action: { type: 'run_shortcut', name: m[1] } };
-  const sc = shortcuts.find((s) => low === s.toLowerCase() || low.includes(s.toLowerCase()));
+  const sc = shortcuts.find((s) => low === s.toLowerCase());
   if (sc) return { action: { type: 'run_shortcut', name: sc } };
   return null;
 }

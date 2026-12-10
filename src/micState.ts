@@ -5,7 +5,9 @@
  */
 let phoneMic = false;
 let lastOff = 0;
-export const setPhoneMic = (on: boolean) => { if (phoneMic && !on) lastOff = Date.now(); phoneMic = on; };
+const micListeners=new Set<(on:boolean)=>void>();
+export const onPhoneMic=(fn:(on:boolean)=>void)=>{micListeners.add(fn);return()=>{micListeners.delete(fn);};};
+export const setPhoneMic = (on: boolean) => { if (phoneMic && !on) lastOff = Date.now();if(phoneMic===on)return;phoneMic=on;micListeners.forEach(fn=>{try{fn(on);}catch{}}); };
 /** True while Alice listens, and for 3 s after (the glasses lower their flag a little late). */
 export const appMicBusy = () => phoneMic || Date.now() - lastOff < 3000;
 

@@ -1,5 +1,5 @@
 import { note } from './diary';
-import { whenSleeping, goToSleep } from './quiet';
+import { whenSleeping, goToSleep,isAsleep } from './quiet';
 
 /** Phrases that end the conversation immediately, whatever the AI makes of them. */
 export const STOP_WORDS = /\b(stop listening|stop listening to me|go to sleep|that'?s all(?: for now)?|good ?bye,? alice|bye,? alice|alice,? stop|be quiet|quit listening|you can stop|stop the conversation|end the conversation)\b/i;
@@ -641,7 +641,7 @@ export async function liveReady(ms = 10000): Promise<boolean> {
 }
 
 // "Stop listening" (voice) ends the live conversation too, after Alice finishes her goodbye.
-whenSleeping(() => { if (live.state !== 'off') setTimeout(() => live.stop(), live.state === 'speaking' ? 2500 : 0); });
+whenSleeping(() => { if (live.state !== 'off') void live.stop(); });
 
 /**
  * Voice preview that sounds exactly like the conversation: plays a line through the SAME live voice
@@ -699,4 +699,4 @@ export async function previewLiveVoice(line = "Hi, I'm Alice. This is how I soun
 }
 
 // A mode change (e.g. translator on/off) restarts a running conversation so the new instructions apply.
-setLiveRestarter(async () => { if (live.state === 'off' || live.state === 'error') return; const mic = live.useMic; await live.stop(); await live.start({ mic }); });
+setLiveRestarter(async () => { if (isAsleep()||getSettings().privacyMode||live.state === 'off' || live.state === 'error') return; const mic = live.useMic; await live.stop(); if(!isAsleep()&&!getSettings().privacyMode)await live.start({ mic }); });

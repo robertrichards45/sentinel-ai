@@ -1,47 +1,45 @@
-/**
- * Streams the glasses' microphone straight into the live conversation WHILE you talk: the glasses send Opus,
- * Alice decodes it on the phone (built-in libopus) and forwards 16 kHz audio, so there is no separate
- * speech-to-text step after you stop talking. Decodes everything so far each time and sends only what is new
- * (keeps the decoder's state continuous, so no glitches between chunks).
- */
-import { decodeAudioData } from 'react-native-audio-api';
-import { opusToOgg } from './oggOpus';
-import { live } from './live';
-
-let frames: Uint8Array[] = [];
-let sent = 0; // samples already sent
-let timer: ReturnType<typeof setInterval> | null = null;
-let decoding = false;
-let active = false;
-
-async function pump(final = false) {
-  if (decoding || !frames.length) return;
-  decoding = true;
-  try {
-    const ogg = opusToOgg(frames);
-    const buf = await decodeAudioData(ogg.buffer.slice(ogg.byteOffset, ogg.byteOffset + ogg.byteLength) as ArrayBuffer, 16000);
-    const pcm = buf.getChannelData(0);
-    // Hold back the last 80 ms until the end (the decoder may still revise its tail).
-    const upto = final ? pcm.length : Math.max(sent, pcm.length - 1280);
-    if (upto > sent) { live.sendAudio16k(pcm.subarray(sent, upto)); sent = upto; }
-  } catch {}
-  decoding = false;
+/** Stream a bounded turn, discarding stale native decode completions after cancellation. */
+import {decodeAudioData} from 'react-native-audio-api';
+import {opusToOgg} from './oggOpus';
+import {live} from './live';
+import {getSettings} from './settings';
+import {VoiceGeneration} from './voiceLifecycleCore';
+const generation=new VoiceGeneration();
+let frames:Uint8Array[]=[];
+let sent=0;
+let timer:ReturnType<typeof setInterval>|null=null;
+let decoding:Promise<void>|null=null;
+let active=false;
+let token=0;
+const current=(t:number)=>generation.current(t)&&!getSettings().privacyMode;
+function pump(t:number,final=false):Promise<void>{
+  if(decoding)return decoding;
+  if(!current(t)||!frames.length)return Promise.resolve();
+  const snapshot=frames.slice();
+  const task=(async()=>{
+    try{
+      const ogg=opusToOgg(snapshot);
+      const buf=await decodeAudioData(ogg.buffer.slice(ogg.byteOffset,ogg.byteOffset+ogg.byteLength) as ArrayBuffer,16000);
+      if(!current(t))return;
+      const pcm=buf.getChannelData(0);
+      const upto=final?pcm.length:Math.max(sent,pcm.length-1280);
+      if(upto>sent&&live.sendAudio16k(pcm.subarray(sent,upto)))sent=upto;
+    }catch{}
+  })();
+  decoding=task;
+  void task.finally(()=>{if(decoding===task)decoding=null;});
+  return task;
 }
-
-/** Start streaming a new turn (live must be connected). */
-export function streamStart() {
-  frames = []; sent = 0; active = true;
-  if (timer) clearInterval(timer);
-  timer = setInterval(() => { if (active) pump(); }, 250);
+export function streamAbort(){generation.invalidate();active=false;frames=[];sent=0;if(timer){clearInterval(timer);timer=null;}}
+export function streamStart(){streamAbort();token=generation.begin();active=true;const t=token;timer=setInterval(()=>{if(active&&current(t))void pump(t);},250);}
+export function streamFrames(f:Uint8Array[]){if(active&&current(token))frames.push(...f.slice(0,Math.max(0,750-frames.length)));}
+export async function streamEnd(){
+  if(!active)return;
+  const t=token;active=false;if(timer){clearInterval(timer);timer=null;}
+  if(decoding)await decoding;
+  if(!current(t))return;
+  await pump(t,true);
+  if(current(t)&&sent>0)live.endAudio();
+  if(current(t)){frames=[];sent=0;}
 }
-export function streamFrames(f: Uint8Array[]) { if (active) frames.push(...f); }
-/** You stopped talking: send the rest and tell the AI to answer now. */
-export async function streamEnd() {
-  if (!active) return;
-  active = false;
-  if (timer) { clearInterval(timer); timer = null; }
-  while (decoding) await new Promise((r) => setTimeout(r, 20));
-  await pump(true);
-  live.endAudio();
-}
-export const streaming = () => active;
+export const streaming=()=>active;

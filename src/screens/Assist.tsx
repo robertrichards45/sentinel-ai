@@ -11,13 +11,13 @@ import { allModes } from '../modeStore';
 import { onListenRequest } from '../triggers';
 import { setLastAttachment } from '../attachments';
 import { offlineNow, checkNet } from '../netState';
-import { offlineTurn } from '../offline';
+import { offlineTurn,offlineListening,onOfflineListening,cancelOffline } from '../offline';
 import { live, LiveState, LiveLine, liveBlocked } from '../live';
 import { onGlassesVoice } from '../glassesVoice';
 import { updateSettings } from '../settings';
 import { useSettings } from '../hooks';
 import { setPhoneMic } from '../micState';
-import { goToSleep, wakeUp } from '../quiet';
+import { goToSleep, wakeUp,isAsleep } from '../quiet';
 import { VOICE_PRESET, enableVoiceSession, chooseInput, stopSpeaking, prepareRecorder, onSpeaking, speak } from '../voice';
 import { Orb, VoiceBars, OrbState } from '../Orb';
 import { LiveCamera } from '../LiveCamera';
@@ -43,6 +43,9 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
   const rec = useAudioRecorder(VOICE_PRESET);
   const [listening, setListening] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [localOn,setLocalOn]=useState(offlineListening());
+  useEffect(()=>onOfflineListening(setLocalOn),[]);
+  const starting=useRef(false);
   const [speaking, setSpeakingState] = useState(false);
   const [mic, setMic] = useState('');
   const [typed, setTyped] = useState('');
@@ -56,6 +59,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
   const liveOn = liveState !== 'off' && liveState !== 'error';
   // Live voice is used unless it's turned off or Google refused it (out of credit): then one question at a time.
   const useLive = s.liveConversation && !liveBlocked();
+  const localRoute=localOn||s.privacyMode||offlineNow();
   const fallbackRef = useRef<() => void>(() => {});
   useEffect(() => live.subscribe({
     state: (st, detail) => {
@@ -72,11 +76,12 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
     error: (m) => setErr(m),
   }), []);
   const toggleLive = async () => {
-    if (liveOn) { goToSleep(); await live.stop(); return; }
-    wakeUp();
-    if (offlineNow() || !(await checkNet())) { offlineTurn(); return; } // no signal: basics only
-    stopSpeaking(); setErr(''); setLiveNote('');
-    await live.start();
+    if(offlineListening()){goToSleep();cancelOffline();return;}
+    if(live.state!=='off'&&live.state!=='error'){goToSleep();await live.stop();return;}
+    if(starting.current){goToSleep();return;}
+    starting.current=true;wakeUp();
+    try{if(s.privacyMode||offlineNow()||!(await checkNet())){if(!isAsleep())void offlineTurn();return;}
+    if(isAsleep())return;stopSpeaking();setErr('');setLiveNote('');await live.start();}finally{starting.current=false;}
   };
   const mode = allModes().find((m) => m.id === s.activeMode) ?? allModes()[0];
   const listeningRef = useRef(false);
@@ -108,7 +113,8 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
     }, 150);
   };
   const listenHandsFree = async () => {
-    if (listeningRef.current || busy) return;
+    if(isAsleep()||listeningRef.current||busy||offlineListening())return;
+    if(s.privacyMode||offlineNow()){void offlineTurn();return;}
     handsFreeRef.current = true; setHandsFree(true);
     pressingRef.current = true;
     await start(true);
@@ -116,29 +122,31 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
     if (listeningRef.current) watchSilence();
   };
   const cancel = async () => {
+    pressingRef.current=false;if(vad.current){clearInterval(vad.current);vad.current=null;}
     listeningRef.current = false; setListening(false); handsFreeRef.current = false; setHandsFree(false);
     try { await rec.stop(); } catch {}
     setPhoneMic(false);
   };
   const finish = () => { handsFreeRef.current = false; setHandsFree(false); stop(true); };
-  fallbackRef.current = () => { speak("My live voice isn't available right now, so I'll answer one question at a time. Go ahead.").catch(() => {}).finally(() => listenHandsFree()); };
+  fallbackRef.current = () => { if(isAsleep())return;if(s.privacyMode||offlineNow()){void offlineTurn();return;}speak("My live voice isn't available right now, so I'll answer one question at a time. Go ahead.").catch(() => {}).finally(() => {if(!isAsleep())void listenHandsFree();}); };
   const [look, setLook] = useState(false);
   useEffect(() => onLook((on) => setLook(on)), []);
   // A shortcut on Home ("What's my day?"): in a live conversation she hears it as if you said it.
   const askRef = useRef<(t: string) => void>(() => {});
   askRef.current = (t: string) => { if (liveOn) live.sendText(t, true); else run({ text: t }); };
   useEffect(() => onAsk((t) => askRef.current(t)), []);
-  useEffect(() => onListenRequest(() => (offlineNow() ? offlineTurn() : useLive ? (liveOn ? undefined : toggleLive()) : listenHandsFree())));
+  useEffect(() => onListenRequest(() => {if(offlineListening())return;wakeUp();if(s.privacyMode||offlineNow())void offlineTurn();else if(useLive){if(!liveOn)void toggleLive();}else void listenHandsFree();}));
 
   const start = async (fromHandsFree = false) => {
-    if (!fromHandsFree) { pressedAt.current = Date.now(); handsFreeRef.current = false; }
+    if(!fromHandsFree){wakeUp();pressedAt.current=Date.now();handsFreeRef.current=false;}
+    if(isAsleep()||offlineListening()||s.privacyMode)return;
     pressingRef.current = true; setErr('');
     try {
       stopSpeaking();
       await enableVoiceSession();
       const fmt = await prepareRecorder(rec);
       setMic(`${await chooseInput(rec)}, ${fmt}`);
-      if (!pressingRef.current && !handsFreeRef.current) return; // cancelled while preparing: no stray recording
+      if (isAsleep()||(!pressingRef.current && !handsFreeRef.current)) return; // cancelled while preparing: no stray recording
       rec.record(); setPhoneMic(true);
       listeningRef.current = true; setListening(true);
       if (handsFreeRef.current && !fromHandsFree) watchSilence(); // quick tap landed before the mic was ready
@@ -188,18 +196,18 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
 
   const liveOrb: Record<LiveState, OrbState> = { off: 'idle', error: 'idle', connecting: 'thinking', listening: 'listening', thinking: 'thinking', speaking: 'speaking' };
   const liveStatus: Record<LiveState, string> = { off: 'Tap Alice to start talking', error: 'Tap Alice to try again', connecting: liveNote || 'Connecting…', listening: 'Listening… just talk', thinking: 'Thinking…', speaking: 'Speaking · just talk to interrupt' };
-  const state: OrbState = useLive ? liveOrb[liveState] : listening ? 'listening' : busy ? 'thinking' : speaking ? 'speaking' : 'idle';
-  const status = useLive ? liveStatus[liveState] : listening ? (handsFree ? 'Listening… just talk' : 'Listening… let go to send') : busy ? 'Thinking…' : speaking ? 'Speaking · tap Alice to stop' : 'Tap Alice, or hold to talk';
+  const state: OrbState = localOn ? 'listening' : useLive ? liveOrb[liveState] : listening ? 'listening' : busy ? 'thinking' : speaking ? 'speaking' : 'idle';
+  const status = localOn ? 'Local voice session · tap to stop' : useLive ? liveStatus[liveState] : listening ? (handsFree ? 'Listening… just talk' : 'Listening… let go to send') : busy ? 'Thinking…' : speaking ? 'Speaking · tap Alice to stop' : 'Tap Alice, or hold to talk';
   const hint = mode.id === 'translator' ? `Speak, and Alice says it in ${s.translateTo}.` : HINT[mode.id] ?? mode.prompt.slice(0, 90);
 
   if (variant === 'cover') {
     const lastAlice = useLive ? [...lines].reverse().find((l) => l.who === 'alice')?.text : log[0]?.alice;
     const lastYou = useLive ? [...lines].reverse().find((l) => l.who === 'you')?.text : log[0]?.you;
-    const active = useLive ? liveOn : listening;
+    const active = localOn || (useLive ? liveOn : listening);
     return (
       <CoverGlance state={state} status={status} lastAlice={err || lastAlice} lastYou={err ? undefined : lastYou} isError={!!err}
-        talking={active} voiceActive={useLive ? liveState === 'listening' : listening}
-        onTalk={useLive ? toggleLive : () => (listeningRef.current ? finish() : speaking ? stopSpeaking() : listenHandsFree())}
+        talking={active} voiceActive={localOn||(useLive ? liveState === 'listening' : listening)}
+        onTalk={localOn||s.privacyMode||offlineNow()||useLive ? toggleLive : () => (listeningRef.current ? finish() : speaking ? stopSpeaking() : listenHandsFree())}
         look={look} onLook={() => setLook(!look)} cameraHidden={s.cameraHidden}
         onOpenApp={onOpenApp} />
     );
@@ -225,10 +233,10 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
       </ScrollView>
 
       <View style={{ alignItems: 'center', gap: 6 }}>
-        <Pressable onPressIn={useLive ? undefined : () => (listeningRef.current && handsFreeRef.current ? finish() : start())}
-          onPressOut={useLive ? undefined : () => stop()}
-          onPress={useLive ? () => { tick(); toggleLive(); } : () => speaking && stopSpeaking()}
-          accessibilityRole="button" accessibilityLabel={useLive ? (liveOn ? 'End conversation with Alice' : 'Start conversation with Alice') : listening ? 'Listening. Release to send.' : 'Hold to talk to Alice'}>
+        <Pressable onPressIn={useLive||localRoute ? undefined : () => (listeningRef.current && handsFreeRef.current ? finish() : start())}
+          onPressOut={useLive||localRoute ? undefined : () => stop()}
+          onPress={useLive||localRoute ? () => { tick(); toggleLive(); } : () => speaking && stopSpeaking()}
+          accessibilityRole="button" accessibilityLabel={useLive||localRoute ? (liveOn||localOn ? 'End conversation with Alice' : 'Start conversation with Alice') : listening ? 'Listening. Release to send.' : 'Hold to talk to Alice'}>
           <Orb size={orbSize} state={state} />
         </Pressable>
         <View style={{ height: 44, justifyContent: 'center' }}>
