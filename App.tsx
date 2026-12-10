@@ -152,7 +152,7 @@ function Shell() {
   useEffect(() => {
     (async () => {
       await Promise.all([loadSettings(), memory.load(), loadModes()]);
-      setHealthUrl(healthUrl()); checkNet(); checkUpdated();
+      setHealthUrl(healthUrl()); checkNet(); void checkUpdated().catch(()=>{});
       setNeedsSetup(!getSettings().glassesModel);
       if (getSettings().glassesModel && !getSettings().toured) setTour(true); // existing users see the tour once
       setReady(true);

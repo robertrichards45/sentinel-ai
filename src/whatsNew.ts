@@ -5,10 +5,10 @@
  */
 import * as Application from 'expo-application';
 import { readJson, writeJson } from './storage';
-import { getSettings,contextRevision } from './settings';
+import { getSettings,contextRevision,onSettings } from './settings';
 import {Platform} from 'react-native';
 import {BUILD_IDENTITY} from './buildIdentity';
-import {parseRelease,updateReport,shaValid} from './updateStatusCore';
+import {parseRelease,updateReport,shaValid,installedBuildKey,installationNews,SeenBuild} from './updateStatusCore';
 import {isolated} from './contextScopeCore';
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
@@ -89,27 +89,20 @@ export const RELEASES: { version: string; date: string; items: string[] }[] = [
 
 export const appVersion = () => Application.nativeApplicationVersion ?? 'unknown';
 
-let freshUpdate: string[] | null = null;
-/** Call once at app start: remembers which version you last used. */
-export async function checkUpdated() {
-  const v = appVersion();
-  const st = await readJson<{ v: string; told: boolean }>('version.json', { v: '', told: true });
-  if (st.v && st.v !== v) {
-    freshUpdate = RELEASES.filter((r) => cmp(r.version, st.v) > 0 && cmp(r.version, v) <= 0).flatMap((r) => r.items);
-    await writeJson('version.json', { v, told: false });
-  } else if (!st.v) {
-    // First version that tracks this: an existing user (already set up) gets told what's new once.
-    const existing = !!getSettings().glassesModel;
-    if (existing) freshUpdate = RELEASES[0].items;
-    await writeJson('version.json', { v, told: !existing });
-  }
-  else if (!st.told) freshUpdate = RELEASES.find((r) => r.version === v)?.items ?? null;
-}
-const cmp = (a: string, b: string) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0); return 0; };
-
-/** New since the last version the user had (until she has mentioned it once). */
-export const pendingNews = () => freshUpdate;
-export async function markNewsTold() { if (!freshUpdate) return; freshUpdate = null; await writeJson('version.json', { v: appVersion(), told: true }); }
+let freshUpdate:string[]|null=null;
+let newsTail:Promise<unknown>=Promise.resolve();
+const key=()=>installedBuildKey(appVersion(),Application.nativeBuildVersion??null,BUILD_IDENTITY);
+export const installedBuildText=()=> 'Alice '+appVersion()+(Application.nativeBuildVersion?' · build '+Application.nativeBuildVersion:'')+(BUILD_IDENTITY?' · '+BUILD_IDENTITY.sha.slice(0,7):'');
+function newsQueue<T>(fn:()=>Promise<T>){const next=newsTail.then(fn,fn);newsTail=next.catch(()=>{});return next;}
+export function checkUpdated(){return newsQueue(async()=>{
+ const v=appVersion(),k=key();
+ const st=await readJson<SeenBuild>('version.json',{v:'',told:true});
+ freshUpdate=installationNews(st,k,v,RELEASES,!!getSettings().glassesModel);
+ if(!freshUpdate.length)freshUpdate=null;
+ await writeJson('version.json',{v,key:k,told:!freshUpdate,pending:freshUpdate??[]});
+});}
+export const pendingNews=()=>freshUpdate;
+export function markNewsTold(){return newsQueue(async()=>{if(!freshUpdate)return;await writeJson('version.json',{v:appVersion(),key:key(),told:true,pending:[]});freshUpdate=null;});}
 
 export function whatsNewText(): string {
   const r = RELEASES.find((x) => x.version === appVersion());
@@ -126,14 +119,19 @@ export function selfKnowledge(): string {
 }
 
 /** Fresh public metadata only; no credentials, personal data, or paid AI calls. */
+let updateEpoch=0;
+let lastPolicy=JSON.stringify([getSettings().privacyMode,contextRevision()]);
+const pendingChecks=new Set<AbortController>();
+onSettings(()=>{const policy=JSON.stringify([getSettings().privacyMode,contextRevision()]);if(policy!==lastPolicy){lastPolicy=policy;updateEpoch++;pendingChecks.forEach(c=>c.abort());}});
 export async function checkReleaseStatus():Promise<string>{
- const scope=contextRevision();
+ const scope=contextRevision(),epoch=updateEpoch;
  const identity=BUILD_IDENTITY;
  const installed=()=>updateReport(appVersion(),Application.nativeBuildVersion??null,identity,null,null);
  if(getSettings().privacyMode||isolated(getSettings()))return installed()+' Online update checking is disabled in this mode.';
  const ctl=new AbortController();
+ pendingChecks.add(ctl);
  const timer=setTimeout(()=>ctl.abort(),8000);
- const valid=()=>scope===contextRevision()&&!getSettings().privacyMode&&!isolated(getSettings());
+ const valid=()=>epoch===updateEpoch&&scope===contextRevision()&&!getSettings().privacyMode&&!isolated(getSettings());
  const fetchJson=async(path:string)=>{
   try{if(!valid())return null;
    const response=await fetch('https://api.github.com/repos/robertrichards45/sentinel-ai/'+path,{signal:ctl.signal,headers:{Accept:'application/vnd.github+json','Cache-Control':'no-cache'},cache:'no-store'});
@@ -145,5 +143,5 @@ export async function checkReleaseStatus():Promise<string>{
   if(!valid())return installed()+' Update check cancelled.';
   if(Platform.OS!=='ios'&&Platform.OS!=='android')return installed()+' Native release comparison is unavailable on this platform.';
   return updateReport(appVersion(),Application.nativeBuildVersion??null,identity,parseRelease(release,Platform.OS),shaValid(main?.sha)?main.sha:null);
- }finally{clearTimeout(timer);}
+ }finally{clearTimeout(timer);pendingChecks.delete(ctl);}
 }

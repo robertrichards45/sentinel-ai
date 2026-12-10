@@ -948,3 +948,18 @@ import {isUpdateRequest,parseRelease,updateReport} from '../src/updateStatusCore
  check('versioned release identity matches metadata',parseRelease(raw,'ios')?.run===105&&parseRelease({...raw,tag_name:'alice-build-106'},'ios')===null);
  check('unrelated latest release is not Alice native build',parseRelease({...raw,tag_name:'unrelated'},'ios')===null);
 }
+
+import {installedBuildKey,installationNews} from '../src/updateStatusCore';
+{
+ const old='a'.repeat(40),now='b'.repeat(40),v='0.25.0';
+ const a=installedBuildKey(v,'100001',{sha:old,run:1}),b=installedBuildKey(v,'100002',{sha:now,run:2});
+ const releases=[{version:'0.25.0',items:['New update feature']},{version:'0.24.2',items:['Previous feature']}];
+ check('different native build is distinguished at same marketing version',a!==b);
+ check('same build already announced is quiet',installationNews({v,key:a,told:true},a,v,releases,true).length===0);
+ const pending=installationNews({v,key:a,told:true},b,v,releases,true);
+ check('same-version rebuild does not repeat old release features',pending.length===1&&pending[0].includes('different native build'));
+ check('pending rebuild announcement survives restart',installationNews({v,key:b,told:false,pending},b,v,releases,true)[0]===pending[0]);
+ check('legacy version record migration does not announce old features',installationNews({v,told:true},b,v,releases,true).length===0);
+ check('new marketing version announces only newer changes',installationNews({v:'0.24.2',told:true},b,v,releases,true).join(',')==='New update feature');
+ check('unknown native version never guesses bundled release',installationNews({v:'',told:true},b,'unknown',releases,true).length===0);
+}

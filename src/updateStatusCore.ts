@@ -35,3 +35,23 @@ export function updateReport(installedVersion:string,installedBuild:string|null,
  const development=main&&release.sha&&main!==release.sha?' Main also has a different source revision; that work is not confirmed in the published release.':main&&release.sha===main?' Published source matches main.':' Development status could not be verified against the release.';
  return [installed,label,status+development].join(' ');
 }
+
+export type SeenBuild={v:string;key?:string;told:boolean;pending?:string[]};
+export type BundledRelease={version:string;items:string[]};
+export function installedBuildKey(version:string,nativeBuild:string|null,identity:BuildIdentity|null){
+ return [version,nativeBuild??'unknown',identity?.sha??'',identity?.run??''].join(':');
+}
+/** A same-version rebuild must not repeat a marketing changelog as if it were new. */
+export function installationNews(previous:SeenBuild,key:string,version:string,releases:BundledRelease[],existing:boolean):string[]{
+ const exact=releases.find(r=>r.version===version);
+ if(previous.key===key){if(previous.told)return [];return Array.isArray(previous.pending)?previous.pending.filter(x=>typeof x==='string').slice(0,100):exact?[...exact.items]:[];}
+ if(!previous.v)return existing&&exact?[...exact.items]:[];
+ if(previous.v===version){
+  if(!previous.key)return [];
+  if(previous.key!==key)return ['A different native build is installed. Ask me to check for the latest published release.'];
+  return exact?[...exact.items]:[];
+ }
+ if(!versionValid(previous.v)||!versionValid(version))return [];
+ const cmp=(a:string,b:string)=>{const x=a.split('.').map(Number),y=b.split('.').map(Number);return x[0]-y[0]||x[1]-y[1]||x[2]-y[2];};
+ return releases.filter(r=>versionValid(r.version)&&cmp(r.version,previous.v)>0&&cmp(r.version,version)<=0).flatMap(r=>r.items);
+}

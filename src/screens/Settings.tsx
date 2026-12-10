@@ -1,6 +1,6 @@
 import { wakeWordHealth } from '../wakeWord';
 import React, { useEffect, useState, useRef } from 'react';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import * as Sharing from 'expo-sharing';
 import { File, Paths } from 'expo-file-system';
 import { useSettings } from '../hooks';
@@ -27,6 +27,8 @@ import { showTour } from '../triggers';
 import { Repwright } from './Repwright';
 import {CompanionPortals} from './CompanionPortals';
 import {UsageCard} from './UsageCard';
+import {checkReleaseStatus,installedBuildText,whatsNewText} from '../whatsNew';
+import {isolated} from '../contextScopeCore';
 
 const STATUS_COLOR: Record<Status, string> = { tested: C.mint, built: C.violet, partial: C.amber, blocked: C.red, unsupported: C.sub, proposed: C.sub };
 
@@ -67,6 +69,7 @@ export default function Settings() {
   return (
     <ScrollView style={S.screen} contentContainerStyle={S.pad} keyboardShouldPersistTaps="handled">
       <Title>Settings</Title>
+      <UpdateCenter />
       <Repwright />
       <CompanionPortals />
 
@@ -255,7 +258,7 @@ export default function Settings() {
           </View>
         )) : null}
       </Card>
-      <Text style={[S.dim, { textAlign: 'center' }]}>Alice 0.10.0. Unofficial; not affiliated with the glasses maker.</Text>
+      <Text style={[S.dim, { textAlign: 'center' }]}>{installedBuildText()}. Unofficial; not affiliated with the glasses maker.</Text>
     </ScrollView>
   );
 }
@@ -346,4 +349,34 @@ function BackgroundStatus({ on }: { on: boolean }) {
       <Text style={[S.dim, { flex: 1 }]}>{text}</Text>
     </View>
   );
+}
+
+/** Manual update checks are available without a paid conversation. */
+function UpdateCenter(){
+ const s=useSettings();
+ const blocked=s.privacyMode||isolated(s);
+ const [busy,setBusy]=useState(false);
+ const [result,setResult]=useState<string|null>(null);
+ const [checked,setChecked]=useState<number|null>(null);
+ const [notes,setNotes]=useState(false);
+ const generation=useRef(0);
+ useEffect(()=>{generation.current++;setBusy(false);setResult(null);setChecked(null);return()=>{generation.current++;};},[blocked]);
+ const check=async()=>{
+  if(busy||blocked)return;
+  const token=++generation.current;setBusy(true);setResult(null);setChecked(null);
+  try{const text=await checkReleaseStatus();if(generation.current===token){setResult(text);setChecked(Date.now());}}
+  catch{if(generation.current===token)setResult('Could not verify the latest release. Try again when connected.');}
+  finally{if(generation.current===token)setBusy(false);}
+ };
+ return <Card title="App updates" right={<Pill text={busy?'Checking':'Installed'} color={busy?C.amber:C.mint}/>}>
+  <Text style={S.body}>{installedBuildText()}</Text>
+  <Text style={S.dim}>Check the published download separately from development on GitHub. No AI credits are used for this check.</Text>
+  {blocked?<Text style={S.dim}>Online checks are paused in Privacy or Isolated mode.</Text>:null}
+  {result?<Text style={S.body} accessibilityLiveRegion="polite">{result}</Text>:null}
+  {checked?<Text style={S.dim}>Checked {new Date(checked).toLocaleString()}</Text>:null}
+  <Btn kind="ghost" icon="refresh" title={busy?'Checking…':'Check for updates'} disabled={busy||blocked} onPress={check}/>
+  <Btn kind="ghost" title="Open official download page" disabled={blocked} onPress={()=>{void Linking.openURL('https://github.com/robertrichards45/sentinel-ai/releases/latest').catch(()=>Alert.alert('Unable to open release page'));}}/>
+  <Btn kind="ghost" title={notes?'Hide installed changes':'Show installed changes'} onPress={()=>setNotes(!notes)}/>
+  {notes?<Text style={S.dim}>{whatsNewText()}</Text>:null}
+ </Card>;
 }
