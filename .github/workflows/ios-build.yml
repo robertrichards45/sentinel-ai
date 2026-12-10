@@ -65,6 +65,8 @@ jobs:
           xcodebuild -version
           xcodebuild -showsdks | grep -i iphoneos
           xcodebuild -showsdks | grep -Eq "iphoneos27\.[1-9]|iphoneos2[8-9]" || { echo "::error::Need the iOS 27.1 SDK or newer for iPhone Duo"; exit 1; }
+      - name: Stamp actual build identity
+        run: node scripts/stamp-build.mjs
       - name: Generate native iOS project
         run: npx expo prebuild --platform ios --clean
         env: { CI: 1 }
@@ -99,7 +101,8 @@ jobs:
           cp SENTINEL-AI-unsigned.ipa Alice.ipa
           cp SENTINEL-AI-unsigned.ipa "Alice-$VER.ipa"
           gh release delete latest --yes --cleanup-tag 2>/dev/null || true
-          gh release create latest Alice.ipa "Alice-$VER.ipa" --title "Alice $VER" --notes "Install with Sideloadly. Version $VER, built from ${GITHUB_SHA::7}." --latest
+          printf "Install with Sideloadly. Version %s.\nSource commit: %s\nBuild run: %s\n" "$VER" "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" > release-notes.txt
+          gh release create latest Alice.ipa "Alice-$VER.ipa" --target "$GITHUB_SHA" --title "Alice $VER" --notes-file release-notes.txt --latest
 
   android:
     # The Android version (Galaxy Z Fold and other Android phones). Output: an installable .apk.
@@ -113,6 +116,8 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - run: npm ci
+      - name: Stamp actual build identity
+        run: node scripts/stamp-build.mjs
       - name: Generate native Android project
         run: npx expo prebuild --platform android --clean
         env: { CI: 1 }
