@@ -11,7 +11,6 @@ import { readJsonStrict, writeJson } from './storage';
 import { enableVoiceSession, enablePlaybackSession, speak, prepareRecorder, onSpeaking } from './voice';
 import { transcribe, respond } from './ai';
 import { live } from './live';
-import { memory } from './memory';
 import { setPhoneMic } from './micState';
 import { note } from './diary';
 import {getSettings,contextRevision,onSettings} from './settings';
@@ -136,41 +135,61 @@ Then "Decisions:" as lines starting with "- " (or "- None").
 Then "Action items:" as lines starting with "- ", each with who and when if said (or "- None").
 Use only what is in the transcript. The transcript comes from speech recognition and may have errors.`;
 
-export async function stopNotes(): Promise<string> {
-  if (!current) return "I wasn't taking notes.";
-  const m = current;
-  if (chunkTimer) clearTimeout(chunkTimer);
-  chunkTimer = null;
-  await rotate(true);
-  current = null;
-  setPhoneMic(false);
-  await enablePlaybackSession();
-  m.ended = Date.now();
-  await save();
-  const mins = Math.max(1, Math.round((m.ended - m.started) / 60000));
-  speak(`Got it, ${mins} minute${mins === 1 ? '' : 's'}. Writing up the notes.`).catch(() => {});
-  await Promise.allSettled(pending);
-  if (!m.transcript.trim()) { m.summary = 'Nothing was heard.'; await save(); return "I didn't catch anything to take notes on."; }
-  try {
-    const r = await respond('general', SUMMARY, [], m.transcript.slice(-60000));
-    m.summary = r.text.trim();
-    const first = m.summary.split('\n')[0].trim();
-    if (first && first.length < 90) m.title = first;
-  } catch (e: any) { m.summary = ''; note('notes-error', { step: 'summary', msg: String(e?.message ?? e) }); }
-  await save();
-  await memory.note(`Meeting notes ${new Date(m.started).toLocaleDateString()} "${m.title}": ${(m.summary ?? '').replace(/\n+/g, ' ').slice(0, 400)}`);
-  note('notes-done', { mins, chars: m.transcript.length });
-  const actions = (m.summary ?? '').split(/Action items:/i)[1]?.trim();
-  return m.summary ? `Notes saved on the Memory tab. ${actions && !/^- none/i.test(actions) ? 'Action items: ' + actions.replace(/^- /gm, '').replace(/\n/g, '. ') : 'No action items.'}` : 'I saved the transcript on the Memory tab, but couldn\'t write the summary. Try again later from there.';
+export function stopNotes():Promise<string>{
+ if(stopping)return stopping;
+ const m=current;
+ if(!m)return Promise.resolve("I wasn't taking notes.");
+ stopRequested=true;
+ if(chunkTimer)clearTimeout(chunkTimer);chunkTimer=null;
+ const work=(async()=>{
+  try{
+   await startup;
+   await rotation;
+   await rotate(true);
+   current=null;setPhoneMic(false);
+   m.ended=Date.now();
+   await Promise.allSettled(pending);
+   await save();
+   await enablePlaybackSession().catch(()=>{});
+   if(!allowed())return 'Recording stopped. Available transcript saved; online processing cancelled because privacy or connection settings changed.';
+   if(!m.transcript.trim())return 'Recording stopped. No transcript was available.';
+   const hasText=chunks.some(c=>c.status==='ok'&&c.text.trim());
+   if(!hasText)return 'Recording stopped, but transcription was unavailable. Check your saved meeting.';
+   const input=summaryInput(m.transcript);
+   try{
+    const r=await respond('general',SUMMARY+(input.truncated?' Only the final portion of the transcript is supplied. State that the summary is partial.':''),[],input.text);
+    if(!allowed()||!meetings.includes(m))return 'Transcript saved. Summary cancelled.';
+    m.summary=(input.truncated?'[Partial summary: final portion of meeting only]\n':'')+r.text.trim();
+   }catch{note('notes-error',{step:'summary'});}
+   await save();
+   if(!allowed())return 'Meeting transcript saved. Further processing cancelled.';
+   const gaps=chunks.some(c=>c.status!=='ok');
+   note('notes-done',{chars:m.transcript.length});
+   return m.summary?'Meeting notes saved on the Memory tab.'+(gaps?' Some segments could not be transcribed.':'')+(input.truncated?' The summary covers only the final portion.':''):'Transcript saved, but summary unavailable. You can retry it from the Memory tab.';
+  }finally{
+   if(current===m)current=null;
+   setPhoneMic(false);changed();
+  }
+ })();
+ stopping=work.finally(()=>{stopping=null;});
+ return stopping;
 }
 
-/** Re-run the summary for a saved meeting (e.g. it failed offline). */
-export async function resummarize(id: string) {
-  const m = (await listMeetings()).find((x) => x.id === id);
-  if (!m?.transcript) return;
-  const r = await respond('general', SUMMARY, [], m.transcript.slice(-60000));
-  m.summary = r.text.trim();
-  await save();
+/** Re-run a saved summary only while its original record and online context remain current. */
+export async function resummarize(id:string){
+ if(current||stopping||startup)throw Error('Finish the active meeting first.');
+ const rev=policyRevision;
+ const valid=()=>rev===policyRevision&&!getSettings().privacyMode&&!isolated(getSettings());
+ if(!valid())throw Error('Online summaries are unavailable in privacy or isolated mode.');
+ const m=(await listMeetings()).find(x=>x.id===id);
+ if(!m?.transcript||!valid()||!meetings.includes(m))return;
+ const input=summaryInput(m.transcript);
+ const r=await respond('general',SUMMARY+(input.truncated?' Only the final portion is supplied; label the summary partial.':''),[],input.text);
+ if(!valid()||!meetings.includes(m))return;
+ m.summary=(input.truncated?'[Partial summary: final portion of meeting only]\n':'')+r.text.trim();
+ await save();
 }
-
-export async function deleteMeeting(id: string) { meetings = (await listMeetings()).filter((m) => m.id !== id); await save(); }
+export async function deleteMeeting(id:string){
+ if(current?.id===id||stopping)throw Error('Finish recording before deleting meeting notes.');
+ meetings=(await listMeetings()).filter(m=>m.id!==id);await save();
+}
