@@ -898,3 +898,15 @@ import {mailApprovalValid} from '../src/gmailCore';
 import {connectionContextCurrent} from '../src/connectionCore';
 check('external connection rejects changed revision, isolated context and stale assistant request',connectionContextCurrent(2,2,true,true)&&!connectionContextCurrent(2,3,true,true)&&!connectionContextCurrent(2,2,false,true)&&!connectionContextCurrent(2,2,true,false)&&!connectionContextCurrent(NaN,NaN,true,true));
 check('external connection rejects expired, backward or invalid clock',!connectionApprovalCurrent(true,true,false,true,60000)&&!connectionApprovalCurrent(true,true,false,true,-1)&&!connectionApprovalCurrent(true,true,false,true,NaN));
+
+import {nativeApprovalCurrent} from '../src/actionApprovalCore';
+import {strictCalendarConflicts} from '../src/calendarConflictCore';
+check('native approval is rechecked before dispatch',nativeApprovalCurrent(true,true,true,false,100,1,1)&&!nativeApprovalCurrent(true,true,true,false,100,1,2)&&!nativeApprovalCurrent(true,true,true,false,60000,1,1)&&!nativeApprovalCurrent(true,true,false,false,100,1,1));
+{
+ const start=new Date('2026-12-10T12:00:00Z'),end=new Date('2026-12-10T13:00:00Z');
+ check('strict calendar permits valid empty result',strictCalendarConflicts([],start,end,'Test').length===0);
+ for(const bad of [null,{startDate:null,endDate:end},{startDate:'bad',endDate:end},{startDate:end,endDate:start}]){
+  let rejected=false;try{strictCalendarConflicts([bad] as any,start,end,'Test');}catch{rejected=true;}
+  check('strict calendar rejects malformed event '+JSON.stringify(bad),rejected);
+ }
+}
