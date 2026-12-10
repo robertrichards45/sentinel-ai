@@ -27,8 +27,9 @@ export function checkedConflicts(events:CalendarCandidate[],slot:WorkoutSlot){
 }
 export type CalendarTarget={id:string;title:string};
 export type WorkoutPreview={slot:WorkoutSlot;source:string;calendar:CalendarTarget;scope:number;created:number;conflicts:ReturnType<typeof checkedConflicts>};
-type IO={source:()=>Promise<string|null>;calendars:()=>Promise<CalendarTarget[]>;events:(slot:WorkoutSlot)=>Promise<CalendarCandidate[]>;create:(calendarId:string,slot:WorkoutSlot)=>Promise<void>;scope:()=>number;allowed:()=>boolean;clock:()=>number};
+type IO={source:()=>Promise<string|null>;calendars:()=>Promise<CalendarTarget[]>;events:(slot:WorkoutSlot)=>Promise<CalendarCandidate[]>;create:(calendarId:string,slot:WorkoutSlot,guard:()=>void)=>Promise<void>;scope:()=>number;allowed:()=>boolean;clock:()=>number};
 export function workoutCalendarService(io:IO){
+ const pending=new WeakSet<WorkoutPreview>();
  function check(scope:number){if(scope!==io.scope()||!io.allowed())throw Error('Calendar operation cancelled. Return to personal conversation and keep Alice open.');}
  return {
   async preview(slot:WorkoutSlot,source:string,calendarId:string):Promise<WorkoutPreview>{
@@ -37,21 +38,22 @@ export function workoutCalendarService(io:IO){
    if(await io.source()!==source)throw Error('Training summary or workout-day setting changed. Refresh the plan.');
    const calendar=(await io.calendars()).find(c=>c.id===calendarId);if(!calendar)throw Error('The selected writable calendar is unavailable.');
    const conflicts=checkedConflicts(await io.events(slot),slot);check(scope);
-   return {slot,source,calendar,scope,created:io.clock(),conflicts};
+   const p:WorkoutPreview={slot:Object.freeze({...slot}),source,calendar:Object.freeze({...calendar}),scope,created:io.clock(),conflicts};
+   Object.freeze(p.conflicts);Object.freeze(p);pending.add(p);return p;
   },
   async save(p:WorkoutPreview){
-   check(p.scope);
+   if(!pending.delete(p))throw Error('Preview already used or unavailable. Check the calendar again.');
+   const guard=()=>{check(p.scope);const now=io.clock();if(now-p.created>=120000||now<p.created||p.slot.start<=now)throw Error('Preview expired. Check the calendar again.');};
+   guard();
    if(p.conflicts.length)throw Error('This preview contains a conflict. Choose another time.');
-   if(io.clock()-p.created>=120000||io.clock()<p.created||p.slot.start<=io.clock())throw Error('Preview expired. Check the calendar again.');
    if(await io.source()!==p.source)throw Error('Training summary or workout-day setting changed. Refresh the plan.');
    const calendar=(await io.calendars()).find(c=>c.id===p.calendar.id);
    if(!calendar||calendar.title!==p.calendar.title)throw Error('Selected calendar changed. Preview again.');
    if(checkedConflicts(await io.events(p.slot),p.slot).length)throw Error('Calendar changed or already contains this workout. Nothing added.');
    check(p.scope);
    if(await io.source()!==p.source)throw Error('Training summary changed. Preview again.');
-   check(p.scope);
-   if(io.clock()-p.created>=120000||p.slot.start<=io.clock())throw Error('Preview expired. Check the calendar again.');
-   await io.create(calendar.id,p.slot);
+   guard();
+   await io.create(calendar.id,p.slot,guard);
   }
  };
 }
