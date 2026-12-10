@@ -13,6 +13,7 @@ import { AssignmentCard } from './AssignmentCard';
 import { WatchtowerCard } from './WatchtowerCard';
 import {PageWatchCard} from './PageWatchCard';
 import {CouncilCard} from './CouncilCard';
+import {CommandCenterCard} from './CommandCenterCard';
 
 const LINK: Record<string, [string, string]> = {
   connected: ['Glasses connected', C.mint], connecting: ['Connecting…', C.amber], scanning: ['Looking for your glasses…', C.amber],
@@ -68,6 +69,7 @@ export default function Home({ go }: { go: (t: Tab) => void }) {
         </Glass>
       </Pressable>
 
+      <CommandCenterCard />
       <TodayCard go={go} />
       <AssignmentCard />
       <WatchtowerCard />

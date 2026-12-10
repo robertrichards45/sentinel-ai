@@ -1,4 +1,5 @@
 import { openaiVoice } from './liveCore';
+import type {DashboardFocus} from './commandCenterCore';
 import { readJson, writeJson } from './storage';
 
 export type Settings = {
@@ -18,6 +19,7 @@ export type Settings = {
   buttonTriggersAssistant: boolean; // EXPERIMENTAL: glasses busy flag starts listening
   lowBatteryAlert: number; // % (heartbeat value is only LIKELY battery)
   activeMode: string;
+  dashboardFocus?:DashboardFocus; // local display filter only; never grants workspace access
   confirmActions: boolean; // always ask before creating reminders/events/emails
   serverUrl: string; // blank = Alice's hosted server
   providerOverride: '' | 'gemini' | 'openai'; // testing only; server must allow it
