@@ -9,8 +9,12 @@ import { appUrl, androidPackage } from './appsCore';
 import { getSettings } from './settings';
 import { runShortcut } from './shortcutsRun';
 import { note } from './diary';
+import {portalId,portalLabel,safePortalUrl} from './portalCore';
 
 export async function openApp(name: string): Promise<string> {
+  const id=portalId(name);
+  if(id){const label=portalLabel(id);if(getSettings().privacyMode)return 'Privacy mode is on. Portal links are disabled.';const url=safePortalUrl(getSettings().companionPortals?.[id]);if(!url)return 'Set a verified HTTPS address for '+label+' in Settings, Companion apps. No connection is configured.';try{await Linking.openURL(url);return 'Opening '+label+' in your browser. Sign in there; Alice has not accessed any records.';}catch{return 'Could not open '+label+'. Check its address in Settings.';}}
+
   if (Platform.OS === 'android') {
     const p = androidPackage(name);
     if (!p) return `I don't know ${name}'s Android app yet. Tell me its exact name as it shows in the Play Store and I'll learn it in the next update.`;

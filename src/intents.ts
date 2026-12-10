@@ -310,7 +310,7 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"health_summary"}   "how did I sleep?", "how many steps today?", "should I train hard today?"
 {"type":"foresight"}   "anything coming up I should know about?", "what deadlines do I have?"
 {"type":"self_check"}   "fix yourself", "run a self-check", "something's wrong with you", "repair yourself"
-{"type":"open_app","name":"Spotify"}   "open Spotify / RepWright / Instagram / my calendar / Uber"
+{"type":"open_app","name":"Spotify"}   "open Spotify / BeyondRep / BeyondRep Coach / PatrolAssist AI / VA Assistance / MCPD Assistance"; portals launch only, no record access
 {"type":"make_file","kind":"word|pdf|excel|powerpoint","request":"exactly what the user wants, with every detail they gave","title":"optional"}
    PREFERRED for any resume, letter, report, form, spreadsheet, budget, tracker or presentation: it researches any official standard (e.g. federal resume rules) and builds a real Word/Excel/PowerPoint/PDF file. Word if they don't say.
 {"type":"document","title":"...","format":"pdf|text","content":"<the COMPLETE document in Markdown: # title, ## headings, - lists, | tables |>"}

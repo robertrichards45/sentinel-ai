@@ -43,16 +43,16 @@ export function Repwright() {
       const asset = result.assets[0];
       picked = new File(asset.uri);
       if (!asset.name.toLowerCase().endsWith('.json')) {
-        setStatus('Choose the .json file exported by RepWright.');
+        setStatus('Choose the .json file exported by BeyondRep.');
         return;
       }
       if (picked.size > 20 * 1024 * 1024) {
-        setStatus('This file is too large. Choose Export for Alice in RepWright for a smaller file.');
+        setStatus('This file is too large. Choose Export for Alice in BeyondRep for a smaller file.');
         return;
       }
       let data: ReturnType<typeof parseRepwright>;
       try { data = parseRepwright(await picked.text()); }
-      catch { setStatus('Choose a RepWright training export or a version 1 RepWright backup.'); return; }
+      catch { setStatus('Choose a BeyondRep training export or a version 1 legacy RepWright backup.'); return; }
       if (summary && isOlderExport(data.summary,summary)) { setStatus('An older export cannot overwrite your newer training summary.'); return; }
       if (summary && JSON.stringify(data.summary)===JSON.stringify(summary)) { setStatus('This training summary is already imported.'); return; }
       await writeAsStringAsync(saved().uri, JSON.stringify(data.training));
@@ -79,7 +79,7 @@ export function Repwright() {
 
   const schedule=summary?repwrightSchedule(summary):null;
   return (
-    <Card title="RepWright">
+    <Card title="BeyondRep">
       <Text style={S.dim}>Import a training export or backup from Files. Alice keeps a training summary on this device.</Text>
       {summary && <View style={{ gap: 5 }}>
         <Text style={S.dim}>Exported {new Date(summary.exported).toLocaleString()} · imported, not live sync</Text>
@@ -103,7 +103,8 @@ export function Repwright() {
       </View>}
       <View style={S.row}>
         <Btn kind="ghost" title="Import training file" onPress={importTraining} disabled={busy} />
-        {Platform.OS === 'ios' && <Btn kind="ghost" title="Open RepWright" onPress={async () => { setStatus(await openApp('RepWright')); }} />}
+        {Platform.OS === 'ios' && <Btn kind="ghost" title="Open BeyondRep" onPress={async () => { setStatus(await openApp('BeyondRep')); }} />}
+        {Platform.OS === 'ios' && <Btn kind="ghost" title="Open Coach check-in" onPress={async()=>setStatus(await openApp('BeyondRep Coach'))}/>}
         {summary && <Btn kind="ghost" title="Clear summary" onPress={clear} disabled={busy} />}
       </View>
       {!!status && <Text style={S.dim} accessibilityLiveRegion="polite">{status}</Text>}

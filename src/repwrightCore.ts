@@ -4,7 +4,7 @@ export const REPWRIGHT_LINK = 'repwright://today';
 export const ALICE_TRAINING_LINK = 'alice://repwright';
 
 export const TRAINING_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const invalid = 'Choose a RepWright training export or a version 1 RepWright backup.';
+const invalid = 'Choose a BeyondRep training export or a version 1 legacy RepWright backup.';
 const record = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const list = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
@@ -14,6 +14,7 @@ const timestamp = (value: unknown) =>
   typeof value === 'number' && Number.isFinite(new Date(value).getTime()) && value > 0 ? value : null;
 
 export function parseRepwright(text: string) {
+  if(typeof text!=='string'||text.length>20*1024*1024)throw Error(invalid);
   const data = record(JSON.parse(text));
   if ((data.app !== 'Repwright' && data.app !== 'Repwright Training') || data.version !== 1 ||
       typeof data.exported !== 'string' || !Number.isFinite(Date.parse(data.exported)) ||
@@ -86,7 +87,7 @@ export function repwrightSchedule(summary:RepwrightSummary,now=new Date()){
 export function repwrightStatus(summary:RepwrightSummary,now=new Date()){
   const exportDate=new Date(summary.exported),age=Math.max(0,Math.floor((now.getTime()-exportDate.getTime())/86400000));
   const schedule=repwrightSchedule(summary,now);
-  const parts=['RepWright imported summary from '+exportDate.toLocaleDateString()+'. Not a live connection.'];
+  const parts=['BeyondRep imported summary from '+exportDate.toLocaleDateString()+'. Not a live connection.'];
   if(age>=2)parts.push('This export is '+age+' days old. Import a fresh export to update it.');
   if(summary.program)parts.push(summary.program.name+'.');
   if(schedule?.today.length)parts.push('Scheduled today: '+schedule.today.join(', ')+'.');

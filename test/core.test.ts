@@ -4,6 +4,7 @@ import { markdownToDocx, sheetsToXlsx, slidesToPptx } from '../src/officeCore';
 import { parseDocReply, parseSheetsReply, parseSlidesReply } from '../src/makeFileCore';
 import { recall, dateRange } from '../src/recallCore';
 import { appUrl, androidPackage } from '../src/appsCore';
+import {portalId,safePortalUrl} from '../src/portalCore';
 import { parseRepwright, repwrightSchedule, isOlderExport, repwrightStatus } from '../src/repwrightCore';
 import { isWide, splitWidths, isCoverShape, isFoldModel } from '../src/layoutCore';
 import { openaiTools, openaiVoice } from '../src/liveCore';
@@ -694,6 +695,16 @@ check('English is not Spanish', !looksSpanish("Sure, what do you want me to do n
   check('automation missing scope cannot activate',denied);
   const active=evaluateWatch(setRuleState(r,'r','active','2027-01-01'),a.items,'2027-01-01');
   check('automation preview does not count duplicate alerts',previewRule(active,a.items,'r','2027-01-01').count===0);
+}
+
+{
+ check('BeyondRep brand opens verified native route',appUrl('BeyondRep')?.url==='repwright://today');
+ check('BeyondRep Coach opens verified check-in route',appUrl('BeyondRep Coach check-in')?.url==='repwright://coach/check-in');
+ check('PatrolAssist verified native identity',appUrl('PatrolAssist AI')?.url==='patrolassist://'&&androidPackage('PatrolAssist AI')?.pkg==='ai.patrolassist.app');
+ check('portal alias is exact',portalId('VA Assistance')==='va'&&portalId('MCPD Assistance')==='mcpd'&&portalId('MCPD report')===null);
+ check('portal address rejects credentials, HTTP, tokens and fragments',['http://example.com','https://name:pass@example.com','https://example.com/?token=abc','https://example.com/#secret','javascript:alert(1)'].every(x=>safePortalUrl(x)===null));
+ check('portal HTTPS address preserves path',safePortalUrl('https://example.com/portal')==='https://example.com/portal');
+ check('companion launch is local narrow command',localCommand('open BeyondRep Coach')?.type==='open_app'&&localCommand('open VA Assistance')?.type==='open_app'&&localCommand('open VA Assistance and send files')===null);
 }
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);
