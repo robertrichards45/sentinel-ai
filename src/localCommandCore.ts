@@ -1,3 +1,4 @@
+import {isUpdateRequest} from './updateStatusCore';
 import type { Action } from './intents';
 import {parseOffline} from './offlineCore';
 import {appUrl} from './appsCore';
@@ -7,6 +8,7 @@ import {portalId} from './portalCore';
 export function localCommand(input:string):Action|null{
   const t=input.trim().replace(/^hey alice[,:]?\s+/i,'').replace(/[.!?]+$/,'');
   if(!t||t.length>240||/[\r\n]/.test(t))return null;
+  if(isUpdateRequest(t))return {type:'whats_new'};
   if(/^(?:show|list|read|what are) (?:my )?(?:open |active )?assignments$/i.test(t)
     ||/^(?:check|show|review) (?:my )?(?:local )?watchtower(?: alerts)?$/i.test(t)
     ||/^(?:show|read|check) (?:my )?(?:rep\s*w(?:right|rite)) (?:status|plan|workout)$/i.test(t)){
