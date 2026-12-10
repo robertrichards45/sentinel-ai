@@ -196,3 +196,18 @@ test('authentication refuses malformed tokens and invalid limits', async () => {
   try { config.secret = ''; assert.equal(verifyToken(token), null); } finally { config.secret = secret; }
   assert.equal(verifyToken(token), 'auth-check-01');
 });
+
+test('reader pins validated IP and revalidates each redirect without making real requests',async()=>{
+ const {readPage,pinnedLookup,privateAddress,htmlToText}=await import('../src/reader.mjs');
+ for(const ip of ['::ffff:7f00:1','::ffff:127.0.0.1','fe90::1','ff02::1','2001:db8::1','2002:7f00:1::','198.18.0.1','192.0.2.1','not an ip'])assert.equal(privateAddress(ip),true,ip);
+ let calls=0;
+ const resolve=async host=>[{address:host==='safe.example'?'8.8.8.8':'10.1.1.1',family:4}];
+ const transport=async(u,a)=>{calls++;assert.equal(a.address,'8.8.8.8');const got=await new Promise((r,j)=>pinnedLookup(a)(u.hostname,{all:true},(e,v)=>e?j(e):r(v)));assert.deepEqual(got,[{address:'8.8.8.8',family:4}]);return {location:'https://internal.example/'};};
+ await assert.rejects(readPage('https://safe.example/',{resolve,transport}),/not allowed/);assert.equal(calls,1);
+ await assert.rejects(readPage('https://user:password@safe.example/',{resolve,transport}),/credentials/);
+ await assert.rejects(readPage('https://safe.example:8443/',{resolve,transport}),/ports/);
+ await assert.rejects(readPage('https://safe.example/',{resolve:async()=>[{address:'8.8.8.8'},{address:'127.0.0.1'}],transport}),/not allowed/);
+ const page=await readPage('https://safe.example/',{resolve,transport:async()=>({type:'text/plain',body:'Public notice.'})});
+ assert.equal(page.text,'Public notice.');assert.equal(page.sourceUrl,'https://safe.example/');
+ assert.doesNotThrow(()=>htmlToText('<title>&#999999999;</title><p>Public notice &#x110000;.</p>'));
+});
