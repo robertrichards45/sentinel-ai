@@ -1,6 +1,6 @@
 import {RepwrightSummary,trainingDay} from './repwrightCore';
 import {localDate,validDue} from './assignmentCore';
-import {calendarConflicts,CalendarCandidate} from './calendarConflictCore';
+import {strictCalendarConflicts,CalendarCandidate} from './calendarConflictCore';
 export type WorkoutSlot={workoutDay:string;name:string;start:number;end:number;title:string};
 export function upcomingWorkouts(summary:RepwrightSummary,now:Date,boundary:number,minute:number,duration:number):WorkoutSlot[]{
  if(![boundary,minute].every(n=>Number.isInteger(n)&&n>=0&&n<1440)||!Number.isInteger(duration)||duration<15||duration>240)throw Error('Use a valid time and duration of 15–240 minutes.');
@@ -22,8 +22,7 @@ export function upcomingWorkouts(summary:RepwrightSummary,now:Date,boundary:numb
  return result;
 }
 export function checkedConflicts(events:CalendarCandidate[],slot:WorkoutSlot){
- if(!Array.isArray(events)||events.some(e=>!e||!Number.isFinite(new Date(e.startDate instanceof Date?e.startDate.getTime():e.startDate).getTime())||!Number.isFinite(new Date(e.endDate instanceof Date?e.endDate.getTime():e.endDate).getTime())||new Date(e.startDate instanceof Date?e.startDate.getTime():e.startDate).getTime()>=new Date(e.endDate instanceof Date?e.endDate.getTime():e.endDate).getTime()))throw Error('Calendar returned an incomplete or invalid event range. No event was added.');
- return calendarConflicts(events,new Date(slot.start),new Date(slot.end),slot.title);
+ return strictCalendarConflicts(events,new Date(slot.start),new Date(slot.end),slot.title);
 }
 export type CalendarTarget={id:string;title:string};
 export type WorkoutPreview={slot:WorkoutSlot;source:string;calendar:CalendarTarget;scope:number;created:number;conflicts:ReturnType<typeof checkedConflicts>};
