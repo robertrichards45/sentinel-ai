@@ -159,4 +159,5 @@ jobs:
           cp app-release.apk Alice.apk
           cp app-release.apk "Alice-$VER.apk"
           [ "$(gh release view latest --json body --jq .body | grep '^Source commit: ' | cut -d' ' -f3)" = "$GITHUB_SHA" ] || { echo 'Release source changed; refusing mismatched Android artifact'; exit 1; }
+          [ "$(gh release view latest --json body --jq .body | grep '^Build run: ' | cut -d' ' -f3)" = "$GITHUB_RUN_NUMBER" ] || { echo 'Release build changed; refusing mismatched Android artifact'; exit 1; }
           gh release upload latest Alice.apk "Alice-$VER.apk" --clobber
