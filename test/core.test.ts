@@ -20,7 +20,7 @@ import { gmailText, buildRaw, mailboxAddress, describeList } from '../src/gmailC
 import { NoiseGate, saysNoMemory, looksSpanish } from '../src/liveCore';
 import { writeFileSync, mkdirSync } from 'fs';
 import { parsePhotoFiling } from '../src/photoCore';
-import { addPersonNote, findPerson, describePerson } from '../src/peopleCore';
+import { addPersonNote, findPerson, describePerson,validatePeople,editPerson,setRelationship,removePerson,personConnections } from '../src/peopleCore';
 import { localCommand } from '../src/localCommandCore';
 import { chunksForReading } from '../src/speechCore';
 import { parseAliceLink } from '../src/triggers';
@@ -764,6 +764,20 @@ import {diagnosticSummary} from '../src/diagnosticCore';
 const safeDiag=diagnosticSummary({t:100,k:'js-error',d:{fatal:true,ms:5,msg:'private',stack:'private',extra:{secret:'private'}}});
 check('diagnostic payload strips raw strings and nested data',JSON.stringify(safeDiag)==='{"t":100,"k":"js-error","d":{"fatal":true,"ms":5}}');
 check('diagnostic payload rejects arbitrary category and malformed measurement',diagnosticSummary({t:100,k:'private text'})===null&&diagnosticSummary({t:100,k:'ai-error',d:{ms:'private',count:Infinity}})?.d===undefined);
+
+
+{
+ const records=[{id:'a',name:'Alice Example',notes:['first'],updated:1},{id:'b',name:'Bob Example',notes:[],updated:1}];
+ const linked=setRelationship(records,'a','b','colleague of',2);
+ check('knowledge graph links explicit identities in both views',personConnections(linked,'a')[0]?.direction==='outgoing'&&personConnections(linked,'b')[0]?.direction==='incoming');
+ check('knowledge graph validates saved links',validatePeople(linked).length===2);
+ check('person correction retains stable identity and relationships',editPerson(linked,'a',{name:'Alice Corrected',group:'Work',notes:['updated']},3)[0].relationships?.[0].targetId==='b');
+ check('person deletion removes incoming links',removePerson(linked,'b')[0].relationships?.length===0);
+ let denied=false;try{setRelationship(records,'a','a','self');}catch{denied=true;}check('self relationships refused',denied);
+ denied=false;try{validatePeople([{...records[0],relationships:[{targetId:'missing',label:'friend'}]}]);}catch{denied=true;}check('dangling links rejected',denied);
+ const many=Array.from({length:300},(_,i)=>({id:String(i),name:'Person '+i,notes:[],updated:1}));
+ denied=false;try{addPersonNote(many,'New record','');}catch{denied=true;}check('person limit protects existing records',denied&&many.length===300);
+}
 
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);

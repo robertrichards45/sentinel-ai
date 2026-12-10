@@ -38,3 +38,7 @@ This is a public-safe engineering checkpoint, not the complete owner directive. 
 - Public Watchtower checks optionally run every 6, 12 or 24 hours while the app is foregrounded; per-page last-attempt persistence, failure status and existing baseline retention. No closed-app polling.
 - Automatic learning and proactive review default off independently of manual memory. New opt-in learning is limited to subsequent user turns, bounded context and conservative sensitive-term filtering (not complete sensitive-data classification). Proactive review explicitly discloses broader data scope.
 - Diagnostic upload defaults off, and both client and gateway allowlist event categories and numeric/boolean fields. Raw local diary remains available for explicit sharing; previous server logs are not removed by this update.
+
+## Batch 11 checkpoint
+- Optional single-server persistent counter store, atomic multi-bucket admission, research quota and operator paid-request brake; no production volume/config change or hard dollar cap. Direct live sessions remain outside gateway usage accounting.
+- Explicit local knowledge graph extends existing people records with editable names/groups/notes and directional links by stable IDs. Deleting a person removes incoming links. Limits reject additions rather than silently evict old people/notes. No inferred relationships or remote graph synchronization.
