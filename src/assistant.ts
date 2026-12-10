@@ -1,4 +1,4 @@
-import { respond, transcribe, transcribeAudio, audioOf, Source, Attachment } from './ai';
+import { respond, transcribe, transcribeAudio, audioOf, Source, Attachment,connectionRevision } from './ai';
 import { parseAssistantTurn, ACTION_SCHEMA_PROMPT } from './intents';
 import { runAction, byVoice } from './actions';
 import { vocabHint } from './vocab';
@@ -32,7 +32,8 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
   const ensureCurrent=()=>{if(opts.isCurrent&&!opts.isCurrent())throw Error('Conversation cancelled.');};
   ensureCurrent();
   const s = getSettings();
-  const startedPrivate=s.privacyMode;
+  const startedPrivate=s.privacyMode,requestRevision=connectionRevision();
+  const ensureRemote=()=>{ensureCurrent();if(connectionRevision()!==requestRevision||getSettings().privacyMode)throw Error('Connection settings changed. Pending AI actions were cancelled.');};
   const memoryRevision=memory.revision();
   const request=advisoryRequest(opts.text?.trim()??'',opts.modeId??s.activeMode,!!(opts.audioUri||opts.audioData||opts.imageBase64||opts.file));
   const mode=allModes().find(m=>m.id===request.mode)??allModes()[0];
@@ -59,7 +60,7 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
 
   if (mode.id === 'translator') {
     const out = await respond(mode.id, `${mode.prompt}\nTarget language: ${s.translateTo}. Return only the translated text.`, [], you);
-    ensureCurrent();await speak(out.text, localeFor(s.translateTo), mode.id);
+    ensureRemote();await speak(out.text, localeFor(s.translateTo), mode.id);
     return { you, alice: out.text, outcomes: [], mode: mode.id, t: Date.now(), via: `${out.provider} · ${out.model}`, ms: out.ms };
   }
 
@@ -67,7 +68,7 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
   const history = s.memoryEnabled && !advisory ? memory.history().map((h) => ({ role: h.role, text: h.text })) : [];
   const question = you || (audio ? '' : opts.file ? `Read "${opts.file.name}" to me and tell me what it is.` : mode.wantsImage ? 'What do you see?' : '');
   const ans = await respond(mode.id, instructions, history, question, opts.imageBase64, opts.file, audio);
-  ensureCurrent();
+  ensureRemote();
   if(getSettings().privacyMode && !startedPrivate)throw Error('Privacy mode was enabled. The pending AI answer was discarded.');
   const turn = parseAssistantTurn(ans.text, allModes().map((m) => m.id));
   const asked = question || turn.heard || ans.heard || '(spoken question)';
@@ -75,13 +76,13 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
   const outcomes: string[] = [];
   if (turn.reply) await speak(mode.speakFull || opts.file ? turn.reply : turn.reply.slice(0, 1200), undefined, mode.id);
   for (const a of advisory?[]:turn.actions) {
-    ensureCurrent();
+    ensureRemote();
     if(getSettings().privacyMode){outcomes.push('Remaining AI actions cancelled because Privacy mode is on.');break;}
     try { outcomes.push(await (audio ? byVoice(() => runAction(a)) : runAction(a))); } catch (e: any) { outcomes.push(`Could not ${a.type}: ${e?.message ?? e}`); }
   }
-  ensureCurrent();
+  ensureRemote();
   if (outcomes.length) await speak(outcomes.join(' '), undefined, mode.id);
-  ensureCurrent();
+  ensureRemote();
   if (!advisory && s.memoryEnabled && getSettings().memoryEnabled && !getSettings().privacyMode && memoryRevision===memory.revision()) { try{await memory.turn('user', asked); if(memoryRevision===memory.revision()&&getSettings().memoryEnabled&&!getSettings().privacyMode)await memory.turn('assistant', turn.reply);}catch{outcomes.push('Conversation could not be saved to memory.');} }
   return { you: asked, alice: turn.reply, outcomes, mode: mode.id, t: Date.now(), via: `${advisory?advisoryLabel(mode.id)+' · ':''}${ans.provider} · ${ans.model}`, ms: ans.ms, sources: ans.sources };
 }

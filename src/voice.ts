@@ -5,7 +5,7 @@ import { AudioRecorder, AudioPlayer, createAudioPlayer, RecordingPresets, reques
 import { File, Paths } from 'expo-file-system';
 import { speechAudio } from './ai';
 import { splitForSpeech } from './speechCore';
-import { getSettings } from './settings';
+import { getSettings,onSettings } from './settings';
 
 /**
  * Recording settings, tried in order. v0.1.0 build 2 used 16 kHz mono @ 64 kbps AAC,
@@ -225,3 +225,6 @@ export function localeFor(lang: string): string {
   };
   return m[lang.trim().toLowerCase()] ?? 'en-US';
 }
+
+let speechOrigin=getSettings().serverUrl;
+onSettings(s=>{const changed=s.serverUrl!==speechOrigin;speechOrigin=s.serverUrl;if(s.privacyMode||changed)stopSpeaking();});

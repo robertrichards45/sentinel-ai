@@ -1,6 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {Alert,AppState,Text,TextInput,View} from 'react-native';
-import {respond} from '../ai';
+import {respond,connectionRevision} from '../ai';
 import {getSettings,onSettings} from '../settings';
 import {useSettings} from '../hooks';
 import {runCouncil,councilCost,CouncilReceipt,CouncilRole} from '../councilCore';
@@ -11,7 +11,8 @@ export function CouncilCard(){
  const alive=useRef(true),locked=useRef(false),epoch=useRef(0);
  useEffect(()=>{alive.current=true;const off=onSettings(v=>{if(v.privacyMode)epoch.current++;});const sub=AppState.addEventListener('change',st=>{if(st!=='active')epoch.current++;});return()=>{alive.current=false;epoch.current++;off();sub.remove();};},[]);
  const start=async(q:string,token:number)=>{
-  const current=()=>alive.current&&epoch.current===token&&AppState.currentState==='active'&&!getSettings().privacyMode;
+  const scope=connectionRevision();
+  const current=()=>scope===connectionRevision()&&alive.current&&epoch.current===token&&AppState.currentState==='active'&&!getSettings().privacyMode;
   if(!current()){locked.current=false;if(alive.current)setBusy(false);return;}
   setReceipts([]);setMessage('Starting review…');
   try{
@@ -22,9 +23,9 @@ export function CouncilCard(){
  };
  const approve=()=>{
   if(locked.current||s.privacyMode||AppState.currentState!=='active'||!question.trim()||question.trim().length>3000)return;
-  const q=question.trim(),token=++epoch.current;locked.current=true;setBusy(true);
+  const q=question.trim(),token=++epoch.current,scope=connectionRevision();locked.current=true;setBusy(true);
   const dismiss=()=>{locked.current=false;if(alive.current)setBusy(false);};
-  Alert.alert('Run a three-request Council review?','The question is sent separately to planning and review specialists, then their outputs and your question are sent for synthesis. Requests may cost more than a normal answer. No saved personal context, tools or paid voice output are used.',[{text:'Cancel',style:'cancel',onPress:dismiss},{text:'Run review',onPress:()=>{void start(q,token);}}],{cancelable:true,onDismiss:dismiss});
+  Alert.alert('Run a three-request Council review?','The question is sent separately to planning and review specialists, then their outputs and your question are sent for synthesis. Requests may cost more than a normal answer. No saved personal context, tools or paid voice output are used.',[{text:'Cancel',style:'cancel',onPress:dismiss},{text:'Run review',onPress:()=>{if(scope===connectionRevision())void start(q,token);else{dismiss();setMessage('Server or Privacy settings changed. Review again.');}}}],{cancelable:true,onDismiss:dismiss});
  };
  const costs=councilCost(receipts);
  return <Card title="AI Council · multi-pass review">

@@ -654,7 +654,8 @@ whenSleeping(() => { if (live.state !== 'off') void live.stop(); });
  */
 // ---- One voice everywhere: announcements are spoken by a voice-only live session in the conversation voice.
 const speaker = new LiveSession('speaker');
-onSettings(s=>{if(s.privacyMode){if(live.state!=='off')void live.stop();if(speaker.state!=='off')void speaker.stop();}});
+let liveOrigin=getSettings().serverUrl;
+onSettings(s=>{const changed=liveOrigin!==s.serverUrl;liveOrigin=s.serverUrl;if(s.privacyMode||changed){if(live.state!=='off')void live.stop();if(speaker.state!=='off')void speaker.stop();}});
 let speakerIdle: ReturnType<typeof setTimeout> | null = null;
 let speakerBusy = false;
 const waitFor = async (ok: () => boolean, ms: number) => { const t = Date.now(); while (!ok() && Date.now() - t < ms) await new Promise((r) => setTimeout(r, 80)); return ok(); };

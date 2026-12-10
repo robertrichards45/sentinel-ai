@@ -798,5 +798,15 @@ check('diagnostic payload rejects arbitrary category and malformed measurement',
  check('phrase records validate on reload',validatePageWatches([d]).length===1);
 }
 
+
+import {serverOrigin,credentialRecord,safeLiveEndpoints,DEFAULT_SERVER} from '../src/serverScopeCore';
+check('gateway accepts only HTTPS origins and explicit default',serverOrigin('')===DEFAULT_SERVER&&serverOrigin('https://example.com/')==='https://example.com'&&['http://example.com','https://u:p@example.com','https://example.com/path','https://example.com/?token=x','https://example.com/#x'].every(x=>serverOrigin(x)===null));
+check('installation credential cannot cross origin',credentialRecord({origin:'https://example.com',id:'example123',token:'example123.mac'},'https://different.example')===null&&credentialRecord({origin:'https://example.com',id:'example123',token:'other123.mac'},'https://example.com')===null);
+const goodLive='wss://api.openai.com/v1/realtime?model=test';
+check('live session permits verified provider endpoint',safeLiveEndpoints([goodLive],'openai','secret','test')[0]===goodLive);
+let badEndpoint=false;try{safeLiveEndpoints(['wss://evil.example/v1/realtime?model=test'],'openai','secret','test');}catch{badEndpoint=true;}check('live session rejects unapproved token destination',badEndpoint);
+const geminiLive='wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained?access_token=auth_tokens%2Fexample';
+check('Gemini endpoint binds exact session token',safeLiveEndpoints([geminiLive],'gemini','auth_tokens/example','test')[0]===geminiLive);
+
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);
