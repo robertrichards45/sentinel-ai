@@ -99,7 +99,7 @@ export default function Memory() {
           <View key={n.id} style={[S.row, { alignItems: 'flex-start', gap: 8 }]}>
             {n.image ? <Image source={{ uri: n.image }} style={{ width: 56, height: 56, borderRadius: 8 }} accessibilityLabel="Photo for this note" /> : null}
             <Text style={[S.body, { flex: 1 }]}>{n.text} <Text style={S.dim}>({new Date(n.created).toLocaleDateString()})</Text></Text>
-            <Btn kind="ghost" title="✕" onPress={() => memory.deleteNote(n.id)} />
+            <Btn kind="ghost" title="✕" onPress={() => {void run(()=>memory.deleteNote(n.id));}} />
           </View>
         ))}
         {!m.notes.length ? <Text style={S.dim}>Say "take a note…", or take a photo of a flyer or appointment card and Alice files it.</Text> : null}
@@ -107,12 +107,12 @@ export default function Memory() {
 
       <Card title="Conversation context">
         <Text style={S.dim}>{m.history.length} recent messages stored. Alice selects a bounded amount of relevant facts and conversation context for questions.</Text>
-        <Btn kind="ghost" title="Clear conversation" onPress={() => memory.clearHistory()} />
+        <Btn kind="ghost" title="Clear conversation" onPress={() => {void run(()=>memory.clearHistory());}} />
       </Card>
 
       <Btn kind="danger" title="Erase all memory" onPress={() => Alert.alert('Erase everything Alice remembers?', 'Facts, notes and conversation history will be deleted from this iPhone.', [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Erase', style: 'destructive', onPress: () => memory.wipeAll() },
+        { text: 'Erase', style: 'destructive', onPress: () => {void run(()=>memory.wipeAll());} },
       ])} />
       <Text style={[S.dim, { color: C.dim }]}>Selected memory may be sent to Alice's server for questions or proactive learning when enabled. Privacy mode blocks new AI requests.</Text>
     </ScrollView>

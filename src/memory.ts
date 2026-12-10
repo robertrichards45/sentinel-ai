@@ -32,11 +32,12 @@ export const memory = {
   cacheForesight(value: unknown, expectedRevision: number) { return queue(async()=>{if(expectedRevision!==revision || !getSettings().memoryEnabled || getSettings().privacyMode)return false;await writeJson('foresight.json',value);return true;}); },
   forget(match: string) { return queue(async()=>{const r=core.forget(state,match);if(r.removed){invalidate();await save(r.state);}return r.removed;}); },
   note(text: string, image?: string) { return queue(async()=>{await save(core.addNote(state,text,Date.now(),image));}); },
-  deleteNote(id: string) { return queue(async()=>{invalidate();await save({...state,notes:state.notes.filter(n=>n.id!==id)});}); },
+  deleteNote(id: string) { return queue(async()=>{invalidate();await save({...state,learnAfter:Date.now(),notes:state.notes.filter(n=>n.id!==id)});}); },
   turn(role: core.Turn['role'], text: string) { return queue(async()=>{if(!getSettings().memoryEnabled)return;await save(core.addTurn(state,role,text));await logTurn(role,text);}); },
-  clearHistory() { return queue(async()=>{invalidate();await save({...state,history:[]});await wipeLog();}); },
+  clearHistory() { return queue(async()=>{invalidate();await save({...state,history:[],learnAfter:Date.now()});await wipeLog();}); },
   /** Privacy: wait for previous writes before clearing so deleted records cannot reappear. */
   wipeAll() { return queue(async()=>{invalidate();await wipeLog();deleteFile('memory.json');state=core.EMPTY;loadError=null;loaded=true;publish();}); },
   prompt: (query='') => core.memoryPrompt(state,new Date(),query),
   history:()=>core.boundedHistory(state),
+  search:(query:string)=>getSettings().memoryEnabled&&!loadError?core.searchSavedMemory(state,query):'',
 };

@@ -305,7 +305,13 @@ async function runActionInner(a: Action): Promise<string> {
     case 'open_app': return openApp(a.name);
     case 'self_check': return selfCheck();
     case 'shop': return shop(a.item, a.store, a.fulfillment, a.brand);
-    case 'recall': return getSettings().memoryEnabled?recallText(a.query, a.last, a.who):'Personal memory is turned off.';
+    case 'recall': {
+      if(!getSettings().memoryEnabled)return 'Personal memory is turned off.';
+      const transcript=await recallText(a.query,a.last,a.who);
+      if(a.last||a.who==='assistant'||/\b(today|yesterday|last|this week|this month|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.test(a.query))return transcript;
+      const saved=memory.search(a.query);
+      return saved?saved+'\n\nConversation search:\n'+transcript:transcript;
+    }
     case 'explain': return recentActions(8);
     case 'coach': return coach(a.on, a.exercise);
     case 'log_set': return logSet(a.exercise, a.reps, a.weight);

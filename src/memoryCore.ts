@@ -3,7 +3,7 @@ export type FactSource = 'user' | 'learned';
 export type Fact = { id: string; text: string; created: number; updated?:number; source?:FactSource };
 export type Turn = { role: 'user' | 'assistant'; text: string; t: number };
 export type Note = { id: string; text: string; created: number; image?: string };
-export type MemoryState = { facts: Fact[]; history: Turn[]; notes: Note[] };
+export type MemoryState = { facts: Fact[]; history: Turn[]; notes: Note[]; learnAfter?:number };
 
 export const EMPTY: MemoryState = { facts: [], history: [], notes: [] };
 export const MAX_FACTS = 200;
@@ -23,12 +23,12 @@ export function editFact(m:MemoryState,factId:string,text:string,now=Date.now())
   text=text.trim();if(!text||text.length>1000)throw Error('Enter a fact between 1 and 1,000 characters.');
   if(!m.facts.some(f=>f.id===factId))throw Error('That memory no longer exists.');
   if(m.facts.some(f=>f.id!==factId&&norm(f.text)===norm(text)))throw Error('That fact is already saved.');
-  return {...m,facts:m.facts.map(f=>f.id===factId?{...f,text,updated:now,source:'user'}:f)};
+  return {...m,learnAfter:now,facts:m.facts.map(f=>f.id===factId?{...f,text,updated:now,source:'user'}:f)};
 }
-export function removeFact(m:MemoryState,factId:string):MemoryState{return {...m,facts:m.facts.filter(f=>f.id!==factId)};}
+export function removeFact(m:MemoryState,factId:string,now=Date.now()):MemoryState{return {...m,learnAfter:now,facts:m.facts.filter(f=>f.id!==factId)};}
 export function validateMemory(value:unknown):MemoryState{
   const m=value as MemoryState;
-  if(!m||!Array.isArray(m.facts)||!Array.isArray(m.history)||!Array.isArray(m.notes)||m.facts.some(f=>!f||typeof f.id!=='string'||typeof f.text!=='string'||!Number.isFinite(f.created))||m.notes.some(n=>!n||typeof n.id!=='string'||typeof n.text!=='string'||!Number.isFinite(n.created))||m.history.some(h=>!h||!['user','assistant'].includes(h.role)||typeof h.text!=='string'||!Number.isFinite(h.t)))throw Error('Saved memory cannot be read safely. The original file has been preserved.');
+  if(!m||(m.learnAfter!==undefined&&!Number.isFinite(m.learnAfter))||!Array.isArray(m.facts)||!Array.isArray(m.history)||!Array.isArray(m.notes)||m.facts.some(f=>!f||typeof f.id!=='string'||typeof f.text!=='string'||!Number.isFinite(f.created))||m.notes.some(n=>!n||typeof n.id!=='string'||typeof n.text!=='string'||!Number.isFinite(n.created))||m.history.some(h=>!h||!['user','assistant'].includes(h.role)||typeof h.text!=='string'||!Number.isFinite(h.t)))throw Error('Saved memory cannot be read safely. The original file has been preserved.');
   return m;
 }
 
@@ -53,7 +53,8 @@ export function forget(m: MemoryState, match: string): { state: MemoryState; rem
     if (best.s >= 0.6 && best.s > (ranked[1]?.s ?? 0)) facts = m.facts.filter((f) => f !== best.f);
   }
   const notes = m.notes.filter((n) => !norm(n.text).includes(k));
-  return { state: { ...m, facts, notes }, removed: m.facts.length - facts.length + m.notes.length - notes.length };
+  const removed=m.facts.length-facts.length+m.notes.length-notes.length;
+  return {state:removed?{...m,facts,notes,learnAfter:Date.now()}:m,removed};
 }
 
 export function addNote(m: MemoryState, text: string, now = Date.now(), image?: string): MemoryState {
@@ -91,6 +92,17 @@ export function memoryPrompt(m:MemoryState,now=new Date(),query=''):string{
   if(data.facts.length)lines.push('Saved facts (selected, not exhaustive):\n'+JSON.stringify(data.facts.map(f=>({text:f.text,source:f.source??'legacy'}))));
   if(data.notes.length)lines.push('Relevant notes:\n'+JSON.stringify(data.notes.map(n=>n.text)));
   return lines.join('\n\n');
+}
+/** Read-only search of saved facts and notes, distinct from transcript recall. */
+export function searchSavedMemory(m:MemoryState,query:string):string{
+  const q=contextWords(query);
+  if(!q.size)return '';
+  const matches=(text:string)=>{const w=contextWords(text);return [...q].filter(x=>w.has(x)).length>=Math.max(1,Math.ceil(q.size/2));};
+  const data=memoryContext(m,query,3500);
+  const facts=data.facts.filter(f=>matches(f.text)).slice(0,8);
+  const notes=data.notes.filter(n=>matches(n.text)).slice(0,4);
+  if(!facts.length&&!notes.length)return '';
+  return 'Matching saved information (not a verbatim transcript):\n'+[...facts.map(f=>'Fact ['+(f.source??'legacy')+']: '+f.text),...notes.map(n=>'Note: '+n.text)].join('\n');
 }
 export function boundedHistory(m:MemoryState,maxChars=10000):Turn[]{
   let budget=Math.max(0,maxChars);const out:Turn[]=[];
