@@ -84,5 +84,5 @@ export function validateWatchStore(v:unknown):WatchStore{
 export function watchText(s:WatchStore){
   const active=s.rules.filter(r=>r.state==='active').length, drafts=s.rules.filter(r=>r.state==='draft').length;
   const alerts=s.alerts.filter(a=>!a.reviewed).sort((a,b)=>b.date.localeCompare(a.date));
-  return 'Local Watchtower: '+active+' enabled rules, '+drafts+' drafts, '+alerts.length+' unreviewed alerts. '+(s.capacityReached?'Alert storage limit reached; some matches were not recorded. ':'')+(s.lastCheck?'Last local review '+s.lastCheck+'. ':'Not checked yet. ')+alerts.slice(0,5).map(a=>a.title+' — '+a.reason+' (as of '+a.date+')').join('; ')+'. Checks occur while Alice is open or when requested; no external monitoring or background delivery.';
+  return 'Local Watchtower: '+active+' enabled rules, '+drafts+' drafts, '+alerts.length+' unreviewed alerts. '+(s.capacityReached?'Alert storage limit reached; some matches were not recorded. ':'')+(s.lastCheck?'Last local review '+s.lastCheck+'. ':'Not checked yet. ')+alerts.slice(0,5).map(a=>a.title+' — '+a.reason+' (as of '+a.date+')').join('; ')+'. Checks occur while Alice is open or when requested; optional daily review notification is separate from checking. No external monitoring.';
 }
