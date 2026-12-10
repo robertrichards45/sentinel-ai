@@ -1,0 +1,15 @@
+/** A model tool proposal is not user consent. Direct parsed local commands retain their existing behavior. */
+import type {Action} from './intents';
+export type ActionContext={isCurrent:()=>boolean};
+export const approvalLifetime=60000;
+export const approvalValid=(accepted:boolean,current:boolean,foreground:boolean,privateMode:boolean,elapsed:number)=>accepted&&current&&foreground&&!privateMode&&Number.isFinite(elapsed)&&elapsed>=0&&elapsed<approvalLifetime;
+export function memoryApproval(a:Action):{title:string;body:string}|null{
+ switch(a.type){
+ case 'remember':return {title:'Save this fact to personal memory?',body:a.fact};
+ case 'forget':return {title:'Remove this remembered fact?',body:a.match};
+ case 'person_note':return {title:'Save a person note?',body:a.name+'\n'+a.note};
+ case 'note':return {title:'Save this note?',body:a.text};
+ case 'undo_last':return {title:'Undo the last calendar or reminder change?',body:'Only approve if you requested this change.'};
+ default:return null;
+ }
+}

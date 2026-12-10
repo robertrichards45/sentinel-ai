@@ -316,5 +316,5 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"document","title":"...","format":"pdf|text","content":"<the COMPLETE document in Markdown: # title, ## headings, - lists, | tables |>"}
    use when the user asks you to write, create, draft or make a document, letter, report, list, plan, resume or similar.
    Put the whole document in "content"; in "reply" just say briefly what you made (do not read the document aloud).
-When the user mentions a meeting, appointment or anything with a date ("I have a meeting Tuesday"), add it with an event action; if no time was given, ask what time first. Use a reminder for to-dos ("remind me to call mom at 6").
+Only propose an event or reminder when the user explicitly asks to create it. Mentioning a meeting or date is not permission. Ask for required details. The app requests approval before model-proposed calendar, reminder and memory writes.
 Never invent facts about the user. Never claim an action is done; the app confirms it.`;

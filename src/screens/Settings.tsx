@@ -1,11 +1,12 @@
 import { wakeWordHealth } from '../wakeWord';
-import React, { useEffect, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import React, { useEffect, useState, useRef } from 'react';
+import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import * as Sharing from 'expo-sharing';
 import { File, Paths } from 'expo-file-system';
 import { useSettings } from '../hooks';
 import { updateSettings } from '../settings';
 import { serverStatus, DEFAULT_SERVER } from '../ai';
+import {serverOrigin} from '../serverScopeCore';
 import { addModePack } from '../modeStore';
 import { glasses, WRITES_ENABLED } from '../ble';
 import { FEATURES, STATUS_LABEL, Status } from '../features';
@@ -34,8 +35,11 @@ export default function Settings() {
   const [showMatrix, setShowMatrix] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const [perMode, setPerMode] = useState(false);
-  const check = () => { setSrv(null); serverStatus().then(setSrv); };
-  useEffect(check, [s.serverUrl]);
+  const [serverDraft,setServerDraft]=useState(s.serverUrl),[serverSaving,setServerSaving]=useState(false);
+  const checkEpoch=useRef(0);
+  const check=()=>{const token=++checkEpoch.current;setSrv(null);void serverStatus().then(v=>{if(checkEpoch.current===token)setSrv(v);});};
+  useEffect(()=>{setServerDraft(s.serverUrl);check();return()=>{checkEpoch.current++;};},[s.serverUrl,s.privacyMode]);
+  const saveServer=()=>{const origin=serverOrigin(serverDraft);if(!origin){setMsg('Enter an HTTPS origin only, without a path, credentials or query.');return;}if(serverSaving)return;Alert.alert('Change Alice’s AI server?', 'New AI requests and personal context will go to '+origin+'. Only use a gateway you own and trust. Current conversations will stop.',[{text:'Cancel',style:'cancel'},{text:'Use server',onPress:()=>{setServerSaving(true);void updateSettings({serverUrl:serverDraft.trim()?origin:''}).then(()=>setMsg('Server address saved.')).catch(()=>setMsg('Server changed for this session, but saving failed. Check the setting after restarting.')).finally(()=>setServerSaving(false));}}]);};
   const [, bump] = useState(0);
   useEffect(() => { const off = glasses.on((e: any) => { if (e.kind === 'command' || e.kind === 'link') bump((x) => x + 1); }); return () => { off(); }; }, []);
 
@@ -71,7 +75,9 @@ export default function Settings() {
         </View>
         {advanced ? (
           <>
-            <Field label="Server address (blank = Alice's server)" value={s.serverUrl} onChange={(v) => updateSettings({ serverUrl: v.trim() })} placeholder={DEFAULT_SERVER} />
+            <Field label="Server address (blank = Alice's server)" value={serverDraft} onChange={setServerDraft} placeholder={DEFAULT_SERVER} />
+            <Text style={S.dim}>Current destination: {serverOrigin(s.serverUrl)??'Invalid server address'}</Text>
+            <Btn kind="ghost" title="Save server address" disabled={serverSaving} onPress={saveServer} />
             <Field label="Force AI for testing: gemini, openai or blank" value={s.providerOverride}
               onChange={(v) => { const t = v.trim().toLowerCase(); if (t === '' || t === 'gemini' || t === 'openai') updateSettings({ providerOverride: t as any }); }} />
           </>
@@ -205,7 +211,8 @@ export default function Settings() {
       </Card>
 
       <Card title="Behaviour">
-        <Toggle label="Confirm before reminders, events, navigation" value={s.confirmActions} onChange={(v) => updateSettings({ confirmActions: v })} />
+        <Text style={S.dim}>AI-proposed calendar, reminder, navigation and memory changes require on-screen approval even during a voice conversation. Direct local commands retain their existing confirmation behavior.</Text>
+        <Toggle label="Confirm local calendar and navigation commands when on screen" value={s.confirmActions} onChange={(v) => updateSettings({ confirmActions: v })} />
         <View style={S.row}>
           <Text style={[S.body, { flex: 1 }]}>Low battery alert at {s.lowBatteryAlert}%</Text>
           <Btn kind="ghost" title="−" onPress={() => updateSettings({ lowBatteryAlert: Math.max(5, s.lowBatteryAlert - 5) })} />

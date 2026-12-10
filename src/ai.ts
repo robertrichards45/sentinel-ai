@@ -1,75 +1,90 @@
 import { vocabHint } from './vocab';
-import { checkNet } from './netState';
+import { checkNet,setHealthUrl } from './netState';
 import { note, setDiarySender } from './diary';
 import { File } from 'expo-file-system';
 import * as Crypto from 'expo-crypto';
 import { secret } from './storage';
 import { getSettings,onSettings } from './settings';
 import {parseInstallUsage} from './usageCore';
+import {DEFAULT_SERVER,serverOrigin,credentialRecord,SingleFlight,safeLiveEndpoints} from './serverScopeCore';
+export {DEFAULT_SERVER} from './serverScopeCore';
 
 /**
  * Alice talks to AI through Alice's own server (server/ in this repo, hosted on Railway).
  * The server holds the Gemini/OpenAI keys; the phone only holds a per-install token
  * in the iOS Keychain. All traffic is HTTPS.
  */
-export const DEFAULT_SERVER = 'https://alice-server-production-4be3ccd5.up.railway.app';
-const TOKEN = 'alice_install_token';
-const INSTALL = 'alice_install_id';
+const INSTALL = 'alice_install_id'; // legacy default-server installation identity only
 
 export class AIError extends Error {}
 export type Source = { title: string; url: string };
 export type AIAnswer = { heard?: string; text: string; provider: string; model: string; ms: number; sources: Source[]; costUsd: number | null };
 
-const server = () => (getSettings().serverUrl || DEFAULT_SERVER).replace(/\/+$/, '');
-export const healthUrl = () => server() + '/health';
+const server=()=>serverOrigin(getSettings().serverUrl);
+export const healthUrl=()=>{const base=server();return base?base+'/health':'';};
 const activeRequests=new Set<AbortController>();
-let privacyRevision=0;
-onSettings(s=>{if(s.privacyMode){privacyRevision++;activeRequests.forEach(c=>c.abort());}});
-function assertOnline(revision:number){if(getSettings().privacyMode||revision!==privacyRevision)throw new AIError('Privacy mode interrupted this request. Nothing further was sent.');}
-
-async function register(revision:number): Promise<string> {
-  assertOnline(revision);
-  let id = await secret.get(INSTALL);
-  if (!id) { id = Crypto.randomUUID().replace(/-/g, ''); await secret.set(INSTALL, id); }
-  assertOnline(revision);
-  const ctl=new AbortController();activeRequests.add(ctl);const timeout=setTimeout(()=>ctl.abort(),15000);
-  let r:Response,j:any;try{r=await fetch(server() + '/v1/register', { method: 'POST',signal:ctl.signal,headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ installId: id }) });j=await r.json().catch(()=>({}));}finally{clearTimeout(timeout);activeRequests.delete(ctl);}
-  assertOnline(revision);
-  if (!r.ok || !j.token) throw new AIError(j.error ?? `Couldn't reach Alice's server (${r.status}).`);
-  assertOnline(revision);
-  await secret.set(TOKEN, j.token);
-  return j.token;
+let revision=0,lastOrigin=server(),lastPrivate=getSettings().privacyMode;
+export const connectionRevision=()=>revision;
+onSettings(s=>{
+ const origin=server();
+ if(origin!==lastOrigin||s.privacyMode!==lastPrivate){revision++;activeRequests.forEach(c=>c.abort());lastOrigin=origin;lastPrivate=s.privacyMode;setHealthUrl(healthUrl());}
+});
+function assertOnline(rev:number,origin:string){
+ if(getSettings().privacyMode||rev!==revision||server()!==origin)throw new AIError('Privacy or server settings changed. The pending request was cancelled; previously submitted data cannot be recalled.');
 }
-
-async function call(path: string, body: unknown, timeoutMs = 60000, retried = false): Promise<any> {
-  if (getSettings().privacyMode) throw new AIError('Privacy mode is on. Alice is offline and nothing leaves this iPhone.');
-  const revision=privacyRevision;
-  const token = (await secret.get(TOKEN)) ?? (await register(revision));
-  assertOnline(revision);
-  const ctl = new AbortController();activeRequests.add(ctl);
-  const t0 = Date.now();
-  const t = setTimeout(() => ctl.abort(), timeoutMs);
-  try {
-    const r = await fetch(server() + path, {
-      method: 'POST', signal: ctl.signal,
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify(body),
-    });
-    const j = await r.json().catch(() => ({}));
-    assertOnline(revision);
-    if (r.status === 401 && !retried) { await secret.del(TOKEN); assertOnline(revision);return call(path, body, timeoutMs, true); }
-    if (!r.ok) throw new AIError(j.error ?? `Alice's server returned ${r.status}.`);
-    return j;
-  } catch (e: any) {
-    assertOnline(revision);
-    if (path !== '/v1/diag') note('ai-error', { path, msg: String(e?.message ?? e), ms: Date.now() - t0 });
-    if (!(e instanceof AIError)) checkNet(); // network-level failure: are we offline?
-    if (e?.name === 'AbortError') throw new AIError('Alice took too long to answer. Check your connection and try again.');
-    if (e instanceof AIError) throw e;
-    throw new AIError("Couldn't reach Alice's server. Check your internet connection.");
-  } finally {
-    clearTimeout(t);activeRequests.delete(ctl);
+const registrations=new SingleFlight<string>();
+async function credential(origin:string,rev:number,rejected?:string):Promise<string>{
+ assertOnline(rev,origin);
+ const key='alice_gateway_'+await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256,origin);
+ assertOnline(rev,origin);
+ return registrations.run(key+':'+rev,async()=>{
+  assertOnline(rev,origin);
+  let record=credentialRecord(await secret.get(key),origin);
+  assertOnline(rev,origin);
+  if(record?.token&&record.token!==rejected)return record.token;
+  if(!record){
+   const legacy=origin===DEFAULT_SERVER?await secret.get(INSTALL):null;
+   assertOnline(rev,origin);
+   const id=legacy&&/^[A-Za-z0-9_-]{8,64}$/.test(legacy)?legacy:Crypto.randomUUID().replace(/-/g,'');
+   record={origin,id};await secret.set(key,JSON.stringify(record));
   }
+  assertOnline(rev,origin);
+  const ctl=new AbortController();activeRequests.add(ctl);const timer=setTimeout(()=>ctl.abort(),15000);
+  try{
+   const r=await fetch(origin+'/v1/register',{method:'POST',signal:ctl.signal,redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({installId:record.id})});
+   const j=await r.json().catch(()=>({}));assertOnline(rev,origin);
+   const valid=credentialRecord({origin,id:j.installId,token:j.token},origin);
+   if(!r.ok||!valid?.token||valid.id!==record.id)throw new AIError('Alice could not register this installation with the configured server.');
+   await secret.set(key,JSON.stringify(valid));assertOnline(rev,origin);return valid.token;
+  }finally{clearTimeout(timer);activeRequests.delete(ctl);}
+ });
+}
+async function call(path:string,body:unknown,timeoutMs=60000):Promise<any>{
+ if(getSettings().privacyMode)throw new AIError('Privacy mode is on. AI network requests are disabled.');
+ const origin=server();if(!origin)throw new AIError('Configure a valid HTTPS server origin in Settings.');
+ const rev=revision,t0=Date.now();
+ let rejected:string|undefined;
+ try{
+  for(let attempt=0;attempt<2;attempt++){
+   const token=await credential(origin,rev,rejected);assertOnline(rev,origin);
+   const ctl=new AbortController();activeRequests.add(ctl);const timer=setTimeout(()=>ctl.abort(),timeoutMs);
+   try{
+    const r=await fetch(origin+path,{method:'POST',signal:ctl.signal,redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body)});
+    const j=await r.json().catch(()=>({}));assertOnline(rev,origin);
+    if(r.status===401&&attempt===0){rejected=token;continue;}
+    if(!r.ok)throw new AIError(typeof j.error==='string'?j.error.slice(0,300):'Alice server request failed ('+r.status+').');
+    return j;
+   }finally{clearTimeout(timer);activeRequests.delete(ctl);}
+  }
+  throw new AIError('Installation authentication failed.');
+ }catch(e:any){
+  assertOnline(rev,origin);
+  if(path!=='/v1/diag')note('ai-error',{path,ms:Date.now()-t0});
+  if(!(e instanceof AIError))void checkNet();
+  if(e?.name==='AbortError')throw new AIError('Alice took too long to answer. Check the result before trying again.');
+  if(e instanceof AIError)throw e;
+  throw new AIError("Couldn't reach Alice's server. Check your internet connection.");
+ }
 }
 
 setDiarySender(async (events) => { await call('/v1/diag', { events }, 20000); });
@@ -118,9 +133,10 @@ export async function fetchInstallUsage(){return parseInstallUsage(await call('/
 /** Settings screen: is the server reachable, which AI is active? */
 export async function serverStatus(): Promise<{ ok: boolean; providers: string[]; detail: string }> {
   if(getSettings().privacyMode)return {ok:false,providers:[],detail:'Privacy mode is on.'};
-  const revision=privacyRevision,ctl=new AbortController();activeRequests.add(ctl);const timeout=setTimeout(()=>ctl.abort(),5000);
+  const origin=server();if(!origin)return {ok:false,providers:[],detail:'Invalid HTTPS server origin.'};
+  const rev=revision,ctl=new AbortController();activeRequests.add(ctl);const timeout=setTimeout(()=>ctl.abort(),5000);
   try {
-    const h = await (await fetch(server() + '/health',{signal:ctl.signal})).json();assertOnline(revision);
+    const h = await (await fetch(origin+'/health',{signal:ctl.signal,redirect:'error'})).json();assertOnline(rev,origin);
     const providers: string[] = h.providers ?? [];
     return { ok: !!h.ok, providers, detail: providers.length ? `Connected · AI: ${providers.join(', ')}` : 'Server is up, but no AI key is set on it yet.' };
   } catch {
@@ -138,6 +154,7 @@ export async function speechAudio(text: string, voice: string, style?: string): 
 /** Short-lived token + endpoints for a real-time conversation (src/live.ts). */
 export async function liveSession(): Promise<{ token: string; model: string; endpoints: string[]; provider: 'gemini' | 'openai'; transcribeModel?: string }> {
   const j = await call('/v1/live', {}, 20000);
-  if (!Array.isArray(j.endpoints) || !j.endpoints.length) throw new AIError("Couldn't start a live conversation.");
-  return { token: j.token, model: j.model, endpoints: j.endpoints, provider: j.provider === 'openai' ? 'openai' : 'gemini', transcribeModel: j.transcribeModel };
+  if((j.provider!=='openai'&&j.provider!=='gemini')||typeof j.token!=='string'||typeof j.model!=='string')throw new AIError('Invalid live session response.');
+  const endpoints=safeLiveEndpoints(j.endpoints,j.provider,j.token,j.model);
+  return {token:j.token,model:j.model,endpoints,provider:j.provider,transcribeModel:typeof j.transcribeModel==='string'?j.transcribeModel:undefined};
 }

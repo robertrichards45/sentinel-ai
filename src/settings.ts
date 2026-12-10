@@ -94,26 +94,30 @@ export const DEFAULTS: Settings = {
 
 let cache: Settings = DEFAULTS;
 const listeners = new Set<(s: Settings) => void>();
+let writeTail:Promise<unknown>=Promise.resolve();
+const publish=()=>listeners.forEach(l=>{try{l(cache);}catch{}});
+function persist(snapshot:Settings){const next=writeTail.then(()=>writeJson('settings.json',snapshot));writeTail=next.catch(()=>undefined);return next;}
 
 export async function loadSettings() {
   cache = { ...DEFAULTS, ...(await readJson('settings.json', DEFAULTS)) };
   // 0.22: Alice should keep listening for "Hey Alice" while you use other apps. Installs from before
   // this had it off by default, so turn it on once (it can still be switched off in Settings).
-  if ((cache.bgSetup ?? 0) < 1) { cache = { ...cache, heyAlice: true, bgSetup: 1 }; await writeJson('settings.json', cache); }
+  if ((cache.bgSetup ?? 0) < 1) { cache = { ...cache, bgSetup: 1 }; await persist(cache); }
   // 0.23: Alice's voice moved to OpenAI. A Gemini voice picked earlier becomes the closest OpenAI voice.
   if ((cache.bgSetup ?? 0) < 2) {
     const mv = (v?: string) => (!v || v === 'iphone' ? v : openaiVoice(v));
     cache = { ...cache, voice: mv(cache.voice) as string, modeVoices: Object.fromEntries(Object.entries(cache.modeVoices ?? {}).map(([k, v]) => [k, mv(v as string) ?? ''])), bgSetup: 2 };
-    await writeJson('settings.json', cache);
+    await persist(cache);
   }
-  listeners.forEach((l) => l(cache));
+  publish();
   return cache;
 }
 export const getSettings = () => cache;
 export async function updateSettings(patch: Partial<Settings>) {
   cache = { ...cache, ...patch };
-  await writeJson('settings.json', cache);
-  listeners.forEach((l) => l(cache));
+  const pending=persist(cache);
+  publish(); // privacy and origin cancellation must not wait for disk IO
+  await pending;
 }
 export function onSettings(fn: (s: Settings) => void) {
   listeners.add(fn);
