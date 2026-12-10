@@ -9,12 +9,13 @@ export function isUpdateRequest(input:string){
 export function parseRelease(raw:unknown,platform:'ios'|'android'):ReleaseInfo|null{
  if(!raw||typeof raw!=='object')return null;
  const j=raw as Record<string,unknown>;
- if(j.draft!==false||j.prerelease!==false||j.tag_name!=='latest'||typeof j.published_at!=='string'||!Number.isFinite(Date.parse(j.published_at))||!Array.isArray(j.assets))return null;
+ if(j.draft!==false||j.prerelease!==false||(typeof j.tag_name!=='string'||!(j.tag_name==='latest'||/^alice-build-[1-9]\d*$/.test(j.tag_name)))||typeof j.published_at!=='string'||!Number.isFinite(Date.parse(j.published_at))||!Array.isArray(j.assets))return null;
  const names=j.assets.filter(a=>a&&typeof a==='object'&&a.state==='uploaded').map(a=>a.name);
  const ready=names.includes(platform==='ios'?'Alice.ipa':'Alice.apk');
  const body=typeof j.body==='string'?j.body:'';
  const sha=body.match(/^Source commit: ([a-f0-9]{40})$/mi)?.[1]??null;
  const runText=body.match(/^Build run: (\d+)$/m)?.[1];const run=runText?Number(runText):null;
+ if(j.tag_name!=='latest'&&(!shaValid(sha)||run===null||!Number.isSafeInteger(run)||j.tag_name!=='alice-build-'+run))return null;
  const version=body.match(/\bVersion (\d+\.\d+\.\d+)\b/i)?.[1]??(typeof j.name==='string'?j.name.match(/^Alice (\d+\.\d+\.\d+)$/)?.[1]:undefined)??null;
  return {sha:shaValid(sha)?sha:null,run:run!==null&&Number.isSafeInteger(run)&&run>0?run:null,version:versionValid(version)?version:null,published:j.published_at,platformReady:ready};
 }
