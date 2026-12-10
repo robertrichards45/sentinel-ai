@@ -42,3 +42,7 @@ This is a public-safe engineering checkpoint, not the complete owner directive. 
 ## Batch 11 checkpoint
 - Optional single-server persistent counter store, atomic multi-bucket admission, research quota and operator paid-request brake; no production volume/config change or hard dollar cap. Direct live sessions remain outside gateway usage accounting.
 - Explicit local knowledge graph extends existing people records with editable names/groups/notes and directional links by stable IDs. Deleting a person removes incoming links. Limits reject additions rather than silently evict old people/notes. No inferred relationships or remote graph synchronization.
+
+## Batch 12 checkpoint
+- Watchtower literal phrase-count criteria, case and whitespace normalization, per-criterion baseline, latest bounded matching excerpt, and preserved existing unreviewed count. No semantic relevance or full-page coverage claimed.
+- Optional foreground Council card with separate planning and review requests, then synthesis (three requests maximum, gateway failover may add provider attempts). Explicit per-run approval, isolated question context, capped specialist outputs, cancellation between calls, partial results on failure, per-response provider/model/cost disclosure, no tools/voice or memory writes. Uses configured routes; distinct providers and autonomous agents are not required or claimed. No real provider calls in the regression suite.

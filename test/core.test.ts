@@ -745,7 +745,7 @@ check('English is not Spanish', !looksSpanish("Sure, what do you want me to do n
 }
 
 
-import {duePageWatches,validInterval} from '../src/pageWatchCore';
+import {duePageWatches,validInterval,configurePhrase,phraseMatches} from '../src/pageWatchCore';
 import type {PageWatch} from '../src/pageWatchCore';
 const watchBase:PageWatch={id:'schedule-test',title:'Page',url:'https://example.com/',created:1000,unreviewed:0};
 const sixHours=6*3600000;
@@ -780,6 +780,22 @@ check('diagnostic payload rejects arbitrary category and malformed measurement',
  denied=false;try{validatePeople([{...records[0],relationships:[{targetId:'missing',label:'friend'}]}]);}catch{denied=true;}check('dangling links rejected',denied);
  const many=Array.from({length:300},(_,i)=>({id:String(i),name:'Person '+i,notes:[],updated:1}));
  denied=false;try{addPersonNote(many,'New record','');}catch{denied=true;}check('person limit protects existing records',denied&&many.length===300);
+}
+
+
+{
+ const w=configurePhrase(watchBase,'  Official   Update ');
+ const a=observePage(w,'a'.repeat(64),2000,'An official update appears.');
+ const b=observePage(a,'b'.repeat(64),3000,'An official update appears. Footer changed.');
+ const c=observePage(b,'c'.repeat(64),4000,'An official update and OFFICIAL UPDATE.');
+ check('phrase watch ignores unrelated changes',a.phraseCount===1&&b.unreviewed===0&&b.digest==='b'.repeat(64));
+ check('phrase watch captures changed count and bounded evidence',c.unreviewed===1&&c.phraseChange?.before===1&&c.phraseChange?.after===2&&!!c.phraseChange.excerpt);
+ const d=observePage(c,'d'.repeat(64),5000,'No matching announcement here.');
+ check('phrase disappearance is reported',d.phraseChange?.after===0&&d.unreviewed===2);
+ const e=configurePhrase(d,'different phrase');
+ check('changing phrase establishes a new baseline without dropping alerts',e.phraseCount===undefined&&e.unreviewed===2&&observePage(e,'e'.repeat(64),6000,'A different phrase appears.').unreviewed===2);
+ check('phrase counts normalized literal matches',phraseMatches('ＡＢＣ abc Abc','abc').count===3);
+ check('phrase records validate on reload',validatePageWatches([d]).length===1);
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
