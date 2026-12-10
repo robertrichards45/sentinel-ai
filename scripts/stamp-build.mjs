@@ -1,0 +1,11 @@
+import {readFileSync,writeFileSync} from 'node:fs';
+const sha=process.env.GITHUB_SHA;
+const run=Number(process.env.GITHUB_RUN_NUMBER);
+if(!/^[a-f0-9]{40}$/.test(sha??'')||!Number.isSafeInteger(run)||run<=0||run>2000000000)throw Error('Missing or invalid GitHub build identity');
+const config=JSON.parse(readFileSync('app.json','utf8'));
+const native=100000+run;
+config.expo.ios.buildNumber=String(native);
+config.expo.android.versionCode=native;
+writeFileSync('app.json',JSON.stringify(config,null,2)+'\n');
+writeFileSync('src/buildIdentity.ts','export const BUILD_IDENTITY:{sha:string;run:number}|null = '+JSON.stringify({sha,run})+';\n');
+console.log('Stamped native build '+native+' from '+sha.slice(0,7));
