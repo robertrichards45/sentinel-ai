@@ -27,7 +27,7 @@ export function TrainingCalendarCard({data,boundary}:{data:TrainingImport;bounda
  {slots.length>28?<Text style={S.dim}>First 28 candidates shown.</Text>:null}
  {preview?<View style={{gap:4}}><Text style={S.body}>Calendar preview: {preview.slot.title}</Text><Text style={S.dim}>{preview.calendar.title} · {new Date(preview.slot.start).toLocaleString()} – {new Date(preview.slot.end).toLocaleString()}</Text>
  {preview.conflicts.length?<Text style={S.dim}>Blocked by {preview.conflicts.slice(0,5).map(c=>c.title+(c.duplicate?' (duplicate)':'')).join('; ')}. Choose a different time.</Text>:<Text style={S.dim}>No conflict found in accessible calendars at preview time. Rechecked before saving. No alarm is added by this planner.</Text>}
- <Btn title="Confirm add workout event" disabled={disabled||preview.conflicts.length>0||preview.source!==source||preview.calendar.id!==id} onPress={()=>{void run(async()=>{await saveWorkout(preview);setPreview(null);setMessage('Workout calendar event added. BeyondRep was not changed.');});}}/><Btn kind="ghost" title="Discard preview" onPress={reset} disabled={busy}/></View>:null}
+ <Btn title="Confirm add workout event" disabled={disabled||preview.conflicts.length>0||preview.source!==source||preview.calendar.id!==id} onPress={()=>{void run(async()=>{setPreview(null);await saveWorkout(preview);setMessage('Workout calendar event added. BeyondRep was not changed.');});}}/><Btn kind="ghost" title="Discard preview" onPress={reset} disabled={busy}/></View>:null}
  {message?<Text style={S.dim} accessibilityLiveRegion="polite">{message}</Text>:null}</>:null}
  </Card>;
 }
