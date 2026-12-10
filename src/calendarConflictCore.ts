@@ -18,3 +18,10 @@ export function calendarConflicts(events: CalendarCandidate[], start: Date, end:
   }
   return overlaps.sort((x, y) => x.start - y.start || x.title.localeCompare(y.title));
 }
+
+/** Write paths fail closed if the calendar provider returns malformed event coverage. */
+export function strictCalendarConflicts(events:CalendarCandidate[],start:Date,end:Date,title:string){
+ const time=(v:unknown)=>v instanceof Date?v.getTime():typeof v==='string'||typeof v==='number'?new Date(v).getTime():NaN;
+ if(!Array.isArray(events)||events.some(e=>!e||!Number.isFinite(time(e.startDate))||!Number.isFinite(time(e.endDate))||time(e.startDate)>=time(e.endDate)))throw Error('Calendar returned incomplete or invalid event coverage.');
+ return calendarConflicts(events,start,end,title);
+}
