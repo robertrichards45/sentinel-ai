@@ -963,3 +963,24 @@ import {installedBuildKey,installationNews} from '../src/updateStatusCore';
  check('new marketing version announces only newer changes',installationNews({v:'0.24.2',told:true},b,v,releases,true).join(',')==='New update feature');
  check('unknown native version never guesses bundled release',installationNews({v:'',told:true},b,'unknown',releases,true).length===0);
 }
+
+import {resolveContact,safePhone,timerSeconds,futureAlarm,selectCancellation,sameCancellation} from '../src/commsCore';
+{
+ const jane={fullName:'Jane Smith',phones:[{number:'(229) 555-0101',label:'mobile'},{number:'2295550102',label:'home'}]};
+ const other={fullName:'Jane Doe',phones:[{number:'2295550103',label:'mobile'}]};
+ check('contact exact name and mobile priority',resolveContact('Jane Smith',[jane,other]).kind==='found'&&resolveContact('Jane',[jane,other]).kind==='ambiguous');
+ check('contact aliases cannot accidentally match arbitrary names',resolveContact('mom',[{...jane,fullName:'Mom Friend'}]).kind==='missing');
+ check('contact two mobiles require disambiguation',resolveContact('Jane Smith',[{...jane,phones:[{number:'2295550101',label:'mobile'},{number:'2295550102',label:'cell'}]}]).kind==='ambiguous');
+ check('phone number rejects extensions and malformed input',safePhone('2295550101 ext 3')===null&&safePhone('++2295550101')===null&&safePhone('+1 (229) 555-0101')==='+12295550101');
+ check('timer validates native duration boundaries',timerSeconds(1)===1&&timerSeconds(86400)===86400&&timerSeconds(86401)===null&&timerSeconds(NaN)===null);
+ const now=Date.parse('2026-12-10T10:00:00Z');
+ check('past explicit alarm date is never silently moved',futureAlarm('2026-12-10T09:00:00Z',now)===null&&futureAlarm('2026-12-11T09:00:00Z',now)!==null);
+ const t={identifier:'t',title:'Timer',data:{alice:true,aliceKind:'timer'}},a={identifier:'a',title:'Alarm',data:{alice:true,aliceKind:'alarm'}},r={identifier:'r',data:{alice:true,recap:true}};
+ const selected=selectCancellation([t,a,r],'timer',false);
+ check('cancel timer excludes alarm and recap',selected.kind==='found'&&selected.value.length===1&&selected.value[0].identifier==='t');
+ check('cancel singular does not clear multiple alarms',selectCancellation([a,{...a,identifier:'a2'}],'alarm',false).kind==='ambiguous');
+ const all=selectCancellation([t,a,r],'all',true);
+ check('explicit bulk cancels Alice timer and alarm only',all.kind==='found'&&all.value.length===2);
+ check('changed notification target invalidates approval',!sameCancellation(t,{...t,title:'Changed'}));
+ check('offline cancellation preserves alarm scope',(parseOffline('cancel all alarms') as any)?.action?.kind==='alarm'&&(parseOffline('cancel all alarms') as any)?.action?.all===true&&(parseOffline('cancel my timer') as any)?.action?.all===false);
+}
