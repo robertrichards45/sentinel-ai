@@ -1,7 +1,7 @@
 import { readJsonStrict,writeJson } from './storage';
 import { assignments } from './assignments';
 import { localDate } from './assignmentCore';
-import { WatchStore,WatchKind,WatchState,emptyWatch,validateWatchStore,addRule,editRule,setRuleState,evaluateWatch,markReviewed,removeRule,watchText } from './watchCore';
+import { WatchStore,WatchKind,WatchState,emptyWatch,validateWatchStore,addRule,editRule,setRuleState,evaluateWatch,previewRule,ruleFingerprint,markReviewed,removeRule,watchText } from './watchCore';
 const FILE='watchtower-v1.json';
 let tail:Promise<unknown>=Promise.resolve();
 const listeners=new Set<(s:WatchStore)=>void>();
@@ -18,7 +18,8 @@ export const watchtower={
   });},
   editFromScreen(id:string,patch:Parameters<typeof editRule>[2]){return queue(async()=>{if(patch.assignmentId&&!(await assignments.list()).some(a=>a.id===patch.assignmentId))throw Error('Assignment not found.');return save(editRule(await load(),id,patch));});},
   // Activation is deliberately exposed only to the review UI, never to model tools.
-  stateFromScreen(id:string,state:WatchState){return queue(async()=>save(setRuleState(await load(),id,state,localDate(new Date()))));},
+  preview(id:string){return queue(async()=>previewRule(await load(),await assignments.list(),id));},
+  stateFromScreen(id:string,state:WatchState,expected?:string){return queue(async()=>{const s=await load();if(state==='active'){const r=s.rules.find(x=>x.id===id);if(!r||!expected||ruleFingerprint(r)!==expected)throw Error('Rule changed. Review the current preview before enabling.');previewRule(s,await assignments.list(),id);}return save(setRuleState(s,id,state,localDate(new Date())));});},
   reviewAll(){return queue(async()=>{const s=await load();return save({...s,alerts:s.alerts.map(a=>({...a,reviewed:true}))});});},
   review(id:string){return queue(async()=>save(markReviewed(await load(),id)));},
   removeFromScreen(id:string){return queue(async()=>save(removeRule(await load(),id)));},

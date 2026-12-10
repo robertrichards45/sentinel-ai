@@ -2,7 +2,9 @@
 import { REPWRIGHT_LINK } from './repwrightCore';
 
 const APPS: [RegExp, string, string][] = [
-  [/^rep ?wrigh?t$/, REPWRIGHT_LINK, 'RepWright'],
+  [/^(?:rep ?wrigh?t|beyond ?rep)$/, REPWRIGHT_LINK, 'BeyondRep'],
+  [/^(?:beyond ?rep|rep ?wrigh?t) coach(?: check[ -]?in)?$/, 'repwright://coach/check-in', 'BeyondRep Coach'],
+  [/^patrol ?assist(?: ai)?$/, 'patrolassist://', 'PatrolAssist AI'],
   [/^(apple )?maps?$/, 'maps://', 'Maps'], [/^google maps$/, 'comgooglemaps://', 'Google Maps'], [/^waze$/, 'waze://', 'Waze'],
   [/^(apple )?music$/, 'music://', 'Music'], [/^spotify$/, 'spotify://', 'Spotify'], [/^(youtube|you tube)$/, 'youtube://', 'YouTube'], [/^youtube music$/, 'youtubemusic://', 'YouTube Music'], [/^pandora$/, 'pandora://', 'Pandora'], [/^podcasts?$/, 'podcasts://', 'Podcasts'], [/^audible$/, 'audible://', 'Audible'],
   [/^netflix$/, 'nflx://', 'Netflix'], [/^hulu$/, 'hulu://', 'Hulu'], [/^(disney ?plus|disney\+)$/, 'disneyplus://', 'Disney+'], [/^(prime video|amazon prime video)$/, 'aiv://', 'Prime Video'], [/^(hbo ?max|max)$/, 'hbomax://', 'Max'],
@@ -21,6 +23,7 @@ export function appUrl(name: string): { url: string; label: string } | null {
 
 /** The same apps on Android, by package name (opened with an Android launch intent). */
 const ANDROID: Record<string, string> = {
+  'PatrolAssist AI':'ai.patrolassist.app',
   'Maps': 'com.google.android.apps.maps', 'Google Maps': 'com.google.android.apps.maps', 'Waze': 'com.waze',
   'Music': 'com.google.android.apps.youtube.music', 'Spotify': 'com.spotify.music', 'YouTube': 'com.google.android.youtube', 'YouTube Music': 'com.google.android.apps.youtube.music', 'Pandora': 'com.pandora.android', 'Podcasts': 'com.google.android.apps.podcasts', 'Audible': 'com.audible.application',
   'Netflix': 'com.netflix.mediaclient', 'Hulu': 'com.hulu.plus', 'Disney+': 'com.disney.disneyplus', 'Prime Video': 'com.amazon.avod.thirdpartyclient', 'Max': 'com.wbd.stream',

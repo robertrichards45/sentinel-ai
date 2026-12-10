@@ -4,6 +4,8 @@ import { markdownToDocx, sheetsToXlsx, slidesToPptx } from '../src/officeCore';
 import { parseDocReply, parseSheetsReply, parseSlidesReply } from '../src/makeFileCore';
 import { recall, dateRange } from '../src/recallCore';
 import { appUrl, androidPackage } from '../src/appsCore';
+import {portalId,safePortalUrl} from '../src/portalCore';
+import {exactHook,secureConnectionUrl,validEvent,connectionApprovalCurrent} from '../src/connectionCore';
 import { parseRepwright, repwrightSchedule, isOlderExport, repwrightStatus } from '../src/repwrightCore';
 import { isWide, splitWidths, isCoverShape, isFoldModel } from '../src/layoutCore';
 import { openaiTools, openaiVoice } from '../src/liveCore';
@@ -11,7 +13,7 @@ import { planOrder, storeLink } from '../src/shopCore';
 import { parseForesight } from '../src/foresightCore';
 import { calendarConflicts } from '../src/calendarConflictCore';
 import { newAssignment, changeAssignment, assignmentSummary, validDue,dependencyProblems,sortAssignments } from '../src/assignmentCore';
-import { addRule, emptyWatch, evaluateWatch, setRuleState, markReviewed, removeRule, validateWatchStore,editRule } from '../src/watchCore';
+import { addRule, emptyWatch, evaluateWatch, setRuleState, markReviewed, removeRule, validateWatchStore,editRule,previewRule,ruleFingerprint } from '../src/watchCore';
 import { ToolCallLedger,currentLiveWork } from '../src/liveCore';
 import { parseMusicRequest } from '../src/musicCore';
 import { gmailText, buildRaw, mailboxAddress, describeList } from '../src/gmailCore';
@@ -682,6 +684,37 @@ check('English is not Spanish', !looksSpanish("Sure, what do you want me to do n
   check('watch once rule dedupes across days',evaluateWatch(first,two.items,'2027-01-04').alerts.length===1);
   check('watch retains unreviewed history beyond month',evaluateWatch(first,two.items,'2027-03-01').alerts.length===1);
   check('watch editing forces draft and preserves identity',editRule(first,'r',{title:'Edited',kind:'waiting',days:2}).rules[0].state==='draft'&&editRule(first,'r',{title:'Edited',kind:'waiting',days:2}).rules[0].id==='r');
+}
+
+{
+  const a=newAssignment([],{title:'Office',followUp:'2027-01-01'},'a',1);
+  const r=addRule(emptyWatch(),{title:'Review',kind:'follow_up',assignmentId:'a'},'r',1).store;
+  const original=JSON.stringify(r),p=previewRule(r,a.items,'r','2027-01-01');
+  check('automation preview is read-only and counts matches',p.count===1&&p.scope==='Office'&&JSON.stringify(r)===original);
+  check('automation preview fingerprint changes after edit',ruleFingerprint(editRule(r,'r',{title:'Changed',kind:'overdue',days:2}).rules[0])!==p.fingerprint);
+  let denied=false;try{previewRule(r,[],'r','2027-01-01');}catch{denied=true;}
+  check('automation missing scope cannot activate',denied);
+  const active=evaluateWatch(setRuleState(r,'r','active','2027-01-01'),a.items,'2027-01-01');
+  check('automation preview does not count duplicate alerts',previewRule(active,a.items,'r','2027-01-01').count===0);
+}
+
+{
+ check('BeyondRep brand opens verified native route',appUrl('BeyondRep')?.url==='repwright://today');
+ check('BeyondRep Coach opens verified check-in route',appUrl('BeyondRep Coach check-in')?.url==='repwright://coach/check-in');
+ check('PatrolAssist verified native identity',appUrl('PatrolAssist AI')?.url==='patrolassist://'&&androidPackage('PatrolAssist AI')?.pkg==='ai.patrolassist.app');
+ check('portal alias is exact',portalId('VA Assistance')==='va'&&portalId('MCPD Assistance')==='mcpd'&&portalId('MCPD report')===null);
+ check('portal address rejects credentials, HTTP, tokens and fragments',['http://example.com','https://name:pass@example.com','https://example.com/?token=abc','https://example.com/#secret','javascript:alert(1)'].every(x=>safePortalUrl(x)===null));
+ check('portal HTTPS address preserves path',safePortalUrl('https://example.com/portal')==='https://example.com/portal');
+ check('companion launch is local narrow command',localCommand('open BeyondRep Coach')?.type==='open_app'&&localCommand('open VA Assistance')?.type==='open_app'&&localCommand('open VA Assistance and send files')===null);
+}
+
+{
+ const hooks=[{name:'Morning routine',url:'https://example.com/1'},{name:'Morning',url:'https://example.com/2'}];
+ check('external connection exact name only',exactHook(hooks,'Morning')?.url===hooks[1].url&&exactHook(hooks,'routine')===null);
+ check('duplicate connection names fail closed',exactHook([...hooks,{...hooks[0],name:' morning  routine '}],'Morning routine')===null);
+ check('external connection rejects HTTP and embedded credentials',secureConnectionUrl('http://example.com')===null&&secureConnectionUrl('https://u:p@example.com')===null);
+ check('external connection approval expires or rejects changed settings',connectionApprovalCurrent(true,true,false,true,1)&&!connectionApprovalCurrent(true,true,false,true,60000)&&!connectionApprovalCurrent(true,true,false,false,1)&&!connectionApprovalCurrent(true,true,true,true,1)&&!connectionApprovalCurrent(true,false,false,true,1));
+ check('IFTTT exact event identifier is not rewritten',validEvent('Start_Car')&&!validEvent('start car')&&!validEvent('../start_car'));
 }
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);

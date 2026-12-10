@@ -16,9 +16,11 @@ import { Btn, C, Card, F, Field, Glass, Pill, S, Toggle, Title } from '../ui';
 import { VOICES, VOICE_STYLES, speak } from '../voice';
 import { allModes } from '../modeStore';
 import { connSecret, homeControl } from '../connections';
+import {normalizeHook,secureConnectionUrl} from '../connectionCore';
 import { connectGmail, disconnectGmail, gmailConnected, gmailConfigured } from '../gmail';
 import { showTour } from '../triggers';
 import { Repwright } from './Repwright';
+import {CompanionPortals} from './CompanionPortals';
 
 const STATUS_COLOR: Record<Status, string> = { tested: C.mint, built: C.violet, partial: C.amber, blocked: C.red, unsupported: C.sub, proposed: C.sub };
 
@@ -57,6 +59,7 @@ export default function Settings() {
     <ScrollView style={S.screen} contentContainerStyle={S.pad} keyboardShouldPersistTaps="handled">
       <Title>Settings</Title>
       <Repwright />
+      <CompanionPortals />
 
       <Card title="Alice's AI" right={<Pill dot text={srv ? (srv.ok ? 'Online' : 'Offline') : 'Checking'} color={srv ? (srv.ok ? C.mint : C.red) : C.amber} />}>
         <Text style={S.dim}>{srv?.detail ?? 'Checking the connection…'}</Text>
@@ -292,7 +295,7 @@ function Connections() {
       <Text style={S.dim}>IFTTT: your Webhooks key (ifttt.com/maker_webhooks, Documentation). Then "Alice, trigger start car" fires the applet named start_car.</Text>
       <Field label={hasKey ? 'IFTTT key (saved — paste to replace)' : 'IFTTT Webhooks key'} value={key} onChange={setKey} placeholder="key" secure />
       <Btn kind="ghost" title="Save IFTTT key" disabled={!key.trim()} onPress={async () => { await connSecret.set('ifttt-key', key); setKey(''); setHasKey(true); setMsg('IFTTT key saved in the Keychain.'); }} />
-      <Text style={S.dim}>Custom connections (Zapier, Make, any https webhook): give it a name you'll say, like "Morning routine".</Text>
+      <Text style={S.dim}>Custom connections (Zapier, Make, HTTPS webhooks): use an exact unique name, like "Morning routine". External actions require on-screen approval and are disabled in Privacy mode.</Text>
       {(s.webhooks ?? []).map((w) => (
         <View key={w.name} style={[S.row, { justifyContent: 'space-between' }]}>
           <Text style={[S.body, { flex: 1 }]}>{w.name}</Text>
@@ -301,7 +304,7 @@ function Connections() {
       ))}
       <Field label="Name" value={hookName} onChange={setHookName} placeholder="Morning routine" />
       <Field label="Webhook address" value={hookUrl} onChange={setHookUrl} placeholder="https://hooks.zapier.com/…" />
-      <Btn kind="ghost" title="Add connection" disabled={!hookName.trim() || !/^https:\/\//i.test(hookUrl.trim())} onPress={() => { updateSettings({ webhooks: [...(s.webhooks ?? []), { name: hookName.trim(), url: hookUrl.trim() }].slice(0, 30) }); setHookName(''); setHookUrl(''); }} />
+      <Btn kind="ghost" title="Add connection" disabled={!hookName.trim() || !secureConnectionUrl(hookUrl.trim())} onPress={async()=>{if((s.webhooks??[]).some(w=>normalizeHook(w.name)===normalizeHook(hookName))){setMsg('Use a unique connection name.');return;}if((s.webhooks??[]).length>=30){setMsg('Connection limit reached. Remove an old connection first.');return;}await updateSettings({webhooks:[...(s.webhooks??[]),{name:hookName.trim(),url:hookUrl.trim()}]});setHookName('');setHookUrl('');setMsg('Connection saved.');}} />
       {msg ? <Text style={S.dim}>{msg}</Text> : null}
     </Card>
   );

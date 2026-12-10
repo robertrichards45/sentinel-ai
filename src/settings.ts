@@ -26,6 +26,7 @@ export type Settings = {
   catchUp: boolean; // 'welcome back' summary when the glasses reconnect after 2+ hours
   eveningRecap: boolean; // daily recap notification
   recapHour: number; // 0-23
+  companionPortals?:Partial<Record<'va'|'mcpd',string>>; // launch-only HTTPS addresses; never credentials
   homeAssistantUrl: string; // e.g. https://xyz.ui.nabu.casa (token is in the Keychain)
   webhooks: { name: string; url: string }[]; // custom connections
   toured: boolean; // has seen the 'what Alice can do' tour
@@ -69,6 +70,7 @@ export const DEFAULTS: Settings = {
   catchUp: true,
   eveningRecap: false,
   recapHour: 21,
+  companionPortals:{},
   homeAssistantUrl: '',
   webhooks: [],
   toured: false,
