@@ -808,5 +808,11 @@ let badEndpoint=false;try{safeLiveEndpoints(['wss://evil.example/v1/realtime?mod
 const geminiLive='wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained?access_token=auth_tokens%2Fexample';
 check('Gemini endpoint binds exact session token',safeLiveEndpoints([geminiLive],'gemini','auth_tokens/example','test')[0]===geminiLive);
 
+
+import {approvalValid,memoryApproval} from '../src/actionApprovalCore';
+check('model approvals require current foreground explicit consent',approvalValid(true,true,true,false,100)&&!approvalValid(false,true,true,false,100)&&!approvalValid(true,false,true,false,100)&&!approvalValid(true,true,false,false,100)&&!approvalValid(true,true,true,true,100)&&!approvalValid(true,true,true,false,60000));
+check('model memory proposal shows exact fact',memoryApproval({type:'remember',fact:'Likes fishing'})?.body==='Likes fishing');
+check('ordinary read-only actions need no memory approval',memoryApproval({type:'what_you_know'})===null);
+
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);

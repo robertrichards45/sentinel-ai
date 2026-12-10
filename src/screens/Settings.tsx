@@ -211,7 +211,8 @@ export default function Settings() {
       </Card>
 
       <Card title="Behaviour">
-        <Toggle label="Confirm before reminders, events, navigation" value={s.confirmActions} onChange={(v) => updateSettings({ confirmActions: v })} />
+        <Text style={S.dim}>AI-proposed calendar, reminder, navigation and memory changes require on-screen approval even during a voice conversation. Direct local commands retain their existing confirmation behavior.</Text>
+        <Toggle label="Confirm local calendar and navigation commands when on screen" value={s.confirmActions} onChange={(v) => updateSettings({ confirmActions: v })} />
         <View style={S.row}>
           <Text style={[S.body, { flex: 1 }]}>Low battery alert at {s.lowBatteryAlert}%</Text>
           <Btn kind="ghost" title="−" onPress={() => updateSettings({ lowBatteryAlert: Math.max(5, s.lowBatteryAlert - 5) })} />

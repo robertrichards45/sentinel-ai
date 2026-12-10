@@ -28,3 +28,14 @@ test('specialist outputs are capped and invalid estimates are unknown',async()=>
  const result=await runCouncil('Question',async role=>({...answer(role),text:'x'.repeat(10000),costUsd:-1}),()=>true);
  assert.ok(result.receipts.every(r=>r.answer.text.length===2000));assert.equal(councilCost(result.receipts).unknown,3);
 });
+
+import {SingleFlight} from '../src/serverScopeCore';
+test('gateway registration coalesces only same scope and clears failed flights',async()=>{
+ const flight=new SingleFlight<string>();let calls=0,resolve!:(s:string)=>void;
+ const a=flight.run('origin:1',()=>{calls++;return new Promise(r=>{resolve=r;});});
+ const b=flight.run('origin:1',()=>{calls++;return Promise.resolve('wrong');});
+ const c=flight.run('origin:2',async()=>{calls++;return 'other';});
+ assert.equal(a,b);assert.equal(await c,'other');resolve('first');assert.equal(await a,'first');assert.equal(calls,2);
+ await assert.rejects(flight.run('fail',async()=>{throw Error('expected');}));
+ assert.equal(await flight.run('fail',async()=> 'retry'),'retry');
+});

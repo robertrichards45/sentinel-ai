@@ -42,9 +42,9 @@ const NATURAL = ['Sulafat', 'Aoede', 'Laomedeia', 'Achernar', 'Vindemiatrix', 'D
 
 /** Function declarations: what Alice may do during a live conversation. */
 const TOOLS = [
-  { name: 'remember', description: 'Save a lasting fact about the user: ALWAYS call it when they tell you something about themselves worth knowing later (their car, family, job, home, likes, plans, preferences) or say remember. Write it as a short standalone sentence, e.g. "Drives a 2021 Dodge Charger".', parameters: { type: 'OBJECT', properties: { fact: { type: 'STRING' } }, required: ['fact'] } },
+  { name: 'remember', description: 'Propose saving a lasting fact only when the user explicitly asks to remember it. The app requires on-screen approval; ordinary conversation is not authorization. Write it as a short standalone sentence, e.g. "Drives a 2021 Dodge Charger".', parameters: { type: 'OBJECT', properties: { fact: { type: 'STRING' } }, required: ['fact'] } },
   { name: 'reminder', description: 'Create an iPhone reminder. due is ISO 8601 with the user UTC offset.', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, due: { type: 'STRING' } }, required: ['title'] } },
-  { name: 'event', description: 'Add an event to the iPhone Calendar right away (no need to ask first; it can be undone). start: ISO 8601 with the local UTC offset, worked out from today\'s date. place (optional): where it is; adds a time-to-leave alert. Read back the title, day and time from the result.', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, start: { type: 'STRING' }, durationMin: { type: 'NUMBER' }, place: { type: 'STRING' } }, required: ['title', 'start'] } },
+  { name: 'event', description: 'Propose an iPhone Calendar event only when explicitly requested; the user must approve the actual event on screen. start: ISO 8601 with the local UTC offset, worked out from today\'s date. place (optional): where it is; adds a time-to-leave alert. Read back the title, day and time from the result.', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, start: { type: 'STRING' }, durationMin: { type: 'NUMBER' }, place: { type: 'STRING' } }, required: ['title', 'start'] } },
   { name: 'email', description: 'Open an email draft for the user to send.', parameters: { type: 'OBJECT', properties: { to: { type: 'STRING' }, subject: { type: 'STRING' }, body: { type: 'STRING' } }, required: ['subject', 'body'] } },
   { name: 'navigate', description: 'Start Apple Maps directions.', parameters: { type: 'OBJECT', properties: { destination: { type: 'STRING' }, mode: { type: 'STRING', enum: ['walking', 'driving', 'transit'] } }, required: ['destination'] } },
   { name: 'save_spot', description: 'Remember the user\'s current location, e.g. where they parked. label defaults to car.', parameters: { type: 'OBJECT', properties: { label: { type: 'STRING' } } } },
@@ -56,7 +56,7 @@ const TOOLS = [
   { name: 'directions', description: 'Spoken turn-by-turn directions through the glasses from where the user is now (the app knows their location). to: address, business or place; mode: driving or walking. If the result lists options and asks which one, read them, let the user pick, then call again with the same to and choice 1-3. Otherwise read back the overview.', parameters: { type: 'OBJECT', properties: { to: { type: 'STRING' }, mode: { type: 'STRING', enum: ['driving', 'walking'] }, choice: { type: 'NUMBER' } }, required: ['to'] } },
   { name: 'stop_directions', description: 'Stop turn-by-turn directions.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'catch_up', description: 'What did I miss: rest of today, next events, timers, weather. Say the result.', parameters: { type: 'OBJECT', properties: {} } },
-  { name: 'person_note', description: 'Remember something about a person the user introduces or describes ("this is Mike from work", "Sarah\'s birthday is May 3").', parameters: { type: 'OBJECT', properties: { name: { type: 'STRING' }, note: { type: 'STRING' } }, required: ['name', 'note'] } },
+  { name: 'person_note', description: 'Propose a person note only if the user explicitly asks to save it ("this is Mike from work", "Sarah\'s birthday is May 3").', parameters: { type: 'OBJECT', properties: { name: { type: 'STRING' }, note: { type: 'STRING' } }, required: ['name', 'note'] } },
   { name: 'person_info', description: 'What Alice knows about a person ("who is Mike?", "what do I know about Sarah?").', parameters: { type: 'OBJECT', properties: { name: { type: 'STRING' } }, required: ['name'] } },
   { name: 'read_this', description: 'Read an article or text aloud: what the user copied, or url. summarize true to sum it up instead. If it says it is reading, just say okay.', parameters: { type: 'OBJECT', properties: { url: { type: 'STRING' }, summarize: { type: 'BOOLEAN' } } } },
   { name: 'daily_recap', description: 'Recap the user\'s day (calendar, finished reminders, notes, meetings). Say the result.', parameters: { type: 'OBJECT', properties: {} } },
@@ -460,8 +460,10 @@ class LiveSession {
         return;
       case 'conversation.item.input_audio_transcription.delta':
       case 'conversation.item.input_audio_transcription.completed': {
-        const t = m.type.endsWith('delta') ? String(m.delta ?? '') : (this.youBuf ? '' : String(m.transcript ?? ''));
-        if (!t) return;
+        const completed=m.type.endsWith('completed');
+        if(completed&&this.youBuf){this.flushYou();return;}
+        const t=completed?String(m.transcript??''):String(m.delta??'');
+        if(!t)return;
         this.youBuf += t;
         if (this.state === 'listening') this.set('thinking');
         if (this.role === 'chat' && STOP_WORDS.test(this.youBuf)) { const deep = DEEP_STOP_WORDS.test(this.youBuf); note('stop-words', { deep }); this.flushYou(); goToSleep(deep); this.stop(); }
@@ -553,7 +555,7 @@ class LiveSession {
       const args=c.args??{};
       const a = typeof args==='object'&&!Array.isArray(args)&&!Object.prototype.hasOwnProperty.call(args,'type')?validateAction({...args,type:c.name},modes) as Action|null:null;
       let result: string;
-      try { result = (isAdvisoryMode(this.sessionMode)||isAdvisoryMode(getSettings().activeMode))?'Advisory mode does not execute tools. Switch to General to request an action.':a ? await byVoice(() => runAction(a)) : `Could not do ${c.name}: missing or invalid details.`; }
+      try { result = (isAdvisoryMode(this.sessionMode)||isAdvisoryMode(getSettings().activeMode))?'Advisory mode does not execute tools. Switch to General to request an action.':a ? await byVoice(() => runAction(a,{isCurrent:current})) : `Could not do ${c.name}: missing or invalid details.`; }
       catch (e: any) { result = `Could not do ${c.name}: ${e?.message ?? e}`; }
       ledger.finish(c.id,result);
       if(!current())return;

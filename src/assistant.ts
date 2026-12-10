@@ -33,6 +33,7 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
   ensureCurrent();
   const s = getSettings();
   const startedPrivate=s.privacyMode,requestRevision=connectionRevision();
+  const context={isCurrent:()=>connectionRevision()===requestRevision&&!getSettings().privacyMode&&(!opts.isCurrent||opts.isCurrent())};
   const ensureRemote=()=>{ensureCurrent();if(connectionRevision()!==requestRevision||getSettings().privacyMode)throw Error('Connection settings changed. Pending AI actions were cancelled.');};
   const memoryRevision=memory.revision();
   const request=advisoryRequest(opts.text?.trim()??'',opts.modeId??s.activeMode,!!(opts.audioUri||opts.audioData||opts.imageBase64||opts.file));
@@ -74,15 +75,17 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
   const asked = question || turn.heard || ans.heard || '(spoken question)';
 
   const outcomes: string[] = [];
-  if (turn.reply) await speak(mode.speakFull || opts.file ? turn.reply : turn.reply.slice(0, 1200), undefined, mode.id);
-  for (const a of advisory?[]:turn.actions) {
+  const proposed=advisory?[]:turn.actions;
+  if(!proposed.length&&turn.reply)await speak(mode.speakFull||opts.file?turn.reply:turn.reply.slice(0,1200),undefined,mode.id);
+  for (const a of proposed) {
     ensureRemote();
     if(getSettings().privacyMode){outcomes.push('Remaining AI actions cancelled because Privacy mode is on.');break;}
-    try { outcomes.push(await (audio ? byVoice(() => runAction(a)) : runAction(a))); } catch (e: any) { outcomes.push(`Could not ${a.type}: ${e?.message ?? e}`); }
+    try { outcomes.push(await (audio ? byVoice(() => runAction(a,context)) : runAction(a,context))); } catch (e: any) { outcomes.push(`Could not ${a.type}: ${e?.message ?? e}`); }
   }
   ensureRemote();
-  if (outcomes.length) await speak(outcomes.join(' '), undefined, mode.id);
+  const reply=proposed.length?outcomes.join(' '):turn.reply;
+  if(outcomes.length)await speak(reply,undefined,mode.id);
   ensureRemote();
-  if (!advisory && s.memoryEnabled && getSettings().memoryEnabled && !getSettings().privacyMode && memoryRevision===memory.revision()) { try{await memory.turn('user', asked); if(memoryRevision===memory.revision()&&getSettings().memoryEnabled&&!getSettings().privacyMode)await memory.turn('assistant', turn.reply);}catch{outcomes.push('Conversation could not be saved to memory.');} }
-  return { you: asked, alice: turn.reply, outcomes, mode: mode.id, t: Date.now(), via: `${advisory?advisoryLabel(mode.id)+' · ':''}${ans.provider} · ${ans.model}`, ms: ans.ms, sources: ans.sources };
+  if (!advisory && s.memoryEnabled && getSettings().memoryEnabled && !getSettings().privacyMode && memoryRevision===memory.revision()) { try{await memory.turn('user', asked); if(memoryRevision===memory.revision()&&getSettings().memoryEnabled&&!getSettings().privacyMode)await memory.turn('assistant',reply);}catch{outcomes.push('Conversation could not be saved to memory.');} }
+  return { you: asked, alice: reply, outcomes, mode: mode.id, t: Date.now(), via: `${advisory?advisoryLabel(mode.id)+' · ':''}${ans.provider} · ${ans.model}`, ms: ans.ms, sources: ans.sources };
 }
