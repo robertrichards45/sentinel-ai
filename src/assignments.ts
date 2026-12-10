@@ -1,5 +1,5 @@
 import { readJsonStrict, writeJson } from './storage';
-import { Assignment, AssignmentInput, AssignmentPatch, newAssignment, changeAssignment, assignmentText, sortAssignments, validDue } from './assignmentCore';
+import { Assignment, AssignmentInput, AssignmentPatch, newAssignment, changeAssignment, assignmentText, sortAssignments, validDue, assignmentPriorities,validateDependencies } from './assignmentCore';
 const FILE='assignments-v1.json';
 const listeners=new Set<(items:Assignment[])=>void>();
 let tail:Promise<unknown>=Promise.resolve();
@@ -8,7 +8,8 @@ function queue<T>(work:()=>Promise<T>):Promise<T>{
 }
 async function load():Promise<Assignment[]>{
   const data=await readJsonStrict<unknown>(FILE,[]);
-  if(!Array.isArray(data)||data.length>500||!data.every(x=>x&&typeof x.id==='string'&&typeof x.title==='string'&&x.title.trim()&&['open','waiting','done'].includes(x.status)&&Number.isFinite(x.created)&&Number.isFinite(x.updated)&&(x.due===undefined||validDue(x.due))&&(x.nextStep===undefined||typeof x.nextStep==='string'))||new Set(data.map(x=>x.id)).size!==data.length)throw new Error('Assignment data could not be read safely. Nothing was overwritten.');
+  if(!Array.isArray(data)||data.length>500||!data.every(x=>x&&typeof x.id==='string'&&typeof x.title==='string'&&x.title.trim()&&['open','waiting','done'].includes(x.status)&&Number.isFinite(x.created)&&Number.isFinite(x.updated)&&(x.due===undefined||validDue(x.due))&&(x.nextStep===undefined||typeof x.nextStep==='string')&&(x.priority===undefined||assignmentPriorities.includes(x.priority))&&(x.statusSince===undefined||Number.isFinite(x.statusSince))&&(x.dependencyIds===undefined||(Array.isArray(x.dependencyIds)&&x.dependencyIds.length<=20&&x.dependencyIds.every((d:unknown)=>typeof d==='string'))))||new Set(data.map(x=>x.id)).size!==data.length)throw new Error('Assignment data could not be read safely. Nothing was overwritten.');
+  validateDependencies(data as Assignment[]);
   return data as Assignment[];
 }
 async function save(items:Assignment[]){
@@ -28,6 +29,7 @@ export const assignments={
   removeCompleted(id:string){return queue(async()=>{
     const items=await load(),x=items.find(a=>a.id===id);
     if(!x||x.status!=='done')throw new Error('Only completed assignments can be removed.');
+    if(items.some(a=>a.dependencyIds?.includes(id)))throw Error('This assignment is a prerequisite for another assignment. Remove that dependency first.');
     await save(items.filter(a=>a.id!==id));
   });},
   async describe():Promise<string>{return assignmentText(await assignments.list());},

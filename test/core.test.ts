@@ -10,7 +10,7 @@ import { openaiTools, openaiVoice } from '../src/liveCore';
 import { planOrder, storeLink } from '../src/shopCore';
 import { parseForesight } from '../src/foresightCore';
 import { calendarConflicts } from '../src/calendarConflictCore';
-import { newAssignment, changeAssignment, assignmentSummary, validDue } from '../src/assignmentCore';
+import { newAssignment, changeAssignment, assignmentSummary, validDue,dependencyProblems,sortAssignments } from '../src/assignmentCore';
 import { addRule, emptyWatch, evaluateWatch, setRuleState, markReviewed, removeRule, validateWatchStore } from '../src/watchCore';
 import { ToolCallLedger,currentLiveWork } from '../src/liveCore';
 import { parseMusicRequest } from '../src/musicCore';
@@ -599,5 +599,25 @@ check('English is not Spanish', !looksSpanish("Sure, what do you want me to do n
   check('watch capacity disclosed without evicting alerts',full.capacityReached===true&&full.alerts.length===10000);
 }
 
+
+{
+  const first=newAssignment([],{title:'Collect documents',priority:'low'},'a',1);
+  const second=newAssignment(first.items,{title:'Submit request',priority:'high',dependsOn:['Collect documents']},'b',2);
+  check('assignment prerequisite persisted as stable ID',second.assignment.dependencyIds?.[0]==='a');
+  check('assignment blocked until prerequisite completed',assignmentSummary(second.items).blocked===1&&dependencyProblems(second.items,second.assignment)[0]==='Collect documents');
+  check('assignment user priority breaks equal due date ties',sortAssignments(second.items)[0].id==='b');
+  let refused=false;try{changeAssignment(second.items,'b',{status:'done'},3);}catch{refused=true;}check('assignment cannot finish with open prerequisite',refused);
+  refused=false;try{changeAssignment(second.items,'a',{dependsOn:['b']},3);}catch{refused=true;}check('assignment rejects dependency cycle',refused);
+  refused=false;try{changeAssignment(second.items,'a',{dependsOn:['a']},3);}catch{refused=true;}check('assignment rejects self dependency',refused);
+  const ready=changeAssignment(second.items,'a',{status:'done'},3);
+  check('assignment prerequisite completion unblocks dependent',assignmentSummary(ready.items).blocked===0);
+  const finished=changeAssignment(ready.items,'b',{status:'done'},4);
+  refused=false;try{changeAssignment(finished.items,'a',{status:'open'},5);}catch{refused=true;}check('assignment cannot invalidate completed dependent',refused);
+  const waiting=changeAssignment(first.items,'a',{status:'waiting'},100);
+  const edited=changeAssignment(waiting.items,'a',{nextStep:'Check again'},200);
+  check('assignment waiting age survives metadata edit',edited.assignment.statusSince===100);
+  check('assignment validation rejects malformed dependencies and priority',validateAction({type:'assignment_create',title:'x',dependsOn:[1]},[])===null&&validateAction({type:'assignment_update',ref:'x',priority:'urgent'},[])===null);
+  check('assignment validated priority and explicit dependency clearing',validateAction({type:'assignment_update',ref:'x',priority:'high',dependsOn:[]},[])?.type==='assignment_update');
+}
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);

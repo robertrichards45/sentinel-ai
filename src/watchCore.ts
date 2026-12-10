@@ -37,7 +37,7 @@ export function evaluateWatch(s:WatchStore,items:Assignment[],today=localDate(ne
     for(const a of items){
       if(a.status==='done')continue;
       const distance=a.due&&validDue(a.due)?day(a.due)-day(today):null;
-      const waitingDays=Math.max(0,day(today)-day(localDate(new Date(a.updated))));
+      const waitingDays=Math.max(0,day(today)-day(localDate(new Date(a.statusSince??a.updated))));
       const match=r.kind==='overdue'?distance!==null&&distance<0:r.kind==='due_soon'?distance!==null&&distance>=0&&distance<=r.days:a.status==='waiting'&&waitingDays>=r.days;
       if(!match)continue;
       const id=JSON.stringify([r.id,a.id,today]);
