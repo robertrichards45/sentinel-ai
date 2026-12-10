@@ -13,6 +13,9 @@ import { FEATURES, STATUS_LABEL, Status } from '../features';
 import { diaryEvents } from '../diary';
 import { previewLiveVoice } from '../live';
 import { glassesInfo } from '../glasses/catalog';
+import {QuietHoursCard} from './QuietHoursCard';
+import {setEveningRecap,speakRecap} from '../recap';
+import {quietAtMinute} from '../quietHoursCore';
 import { Btn, C, Card, F, Field, Glass, Pill, S, Toggle, Title } from '../ui';
 import { VOICES, VOICE_STYLES, speak } from '../voice';
 import { allModes } from '../modeStore';
@@ -179,9 +182,12 @@ export default function Settings() {
         <Toggle label="Ignore background noise" hint="Alice learns your room's normal noise (TV, fan, people nearby) and only listens when someone is clearly talking to her. Turn off if she misses you when you speak quietly." value={s.noiseFilter} onChange={(v) => updateSettings({ noiseFilter: v })} />
       </Card>
 
+      <QuietHoursCard />
       <Card title="Catch-ups and recaps">
         <Toggle label="Catch me up" hint="When your glasses reconnect after 2+ hours away, Alice tells you what's left today, your timers and anything coming up." value={s.catchUp} onChange={(v) => updateSettings({ catchUp: v })} />
-        <Toggle label="Evening recap" hint="A notification each evening. Tap it and Alice recaps your day: calendar, finished reminders, notes and meetings." value={s.eveningRecap} onChange={(v) => updateSettings({ eveningRecap: v })} />
+        <Toggle label="Evening recap" hint="A generic daily review notification. Open Alice to read the local recap when ready." value={s.eveningRecap} onChange={(v) => {void setEveningRecap(v).catch(e=>Alert.alert('Recap notification',String(e?.message??e)));}} />
+        <Btn kind="ghost" title="Read daily review aloud" onPress={()=>{void speakRecap();}} />
+        {s.eveningRecap&&quietAtMinute(s.quietHours,s.recapHour*60)?<Text style={S.dim}>Recap notification paused: choose a time outside quiet hours.</Text>:null}
         {s.eveningRecap ? (
           <View style={S.row}>
             <Text style={[S.body, { flex: 1 }]}>Recap at {((s.recapHour + 11) % 12) + 1} {s.recapHour < 12 ? 'AM' : 'PM'}</Text>

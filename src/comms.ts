@@ -6,6 +6,8 @@ import * as Notifications from 'expo-notifications';
 import { Contact, ContactField, requestPermissionsAsync as contactsPermission } from 'expo-contacts';
 import { speak } from './voice';
 import { note } from './diary';
+import {getSettings} from './settings';
+import {quietNow,optionalReviewNotice} from './quietHoursCore';
 
 // ---------- Contacts ----------
 const RELATION: Record<string, string[]> = { mom: ['mom', 'mother', 'mama', 'mommy'], dad: ['dad', 'father', 'papa', 'daddy'], wife: ['wife', 'wifey'], husband: ['husband', 'hubby'] };
@@ -44,7 +46,7 @@ export async function textContact(who: string, body: string): Promise<string> {
 
 // ---------- Timers & alarms (local notifications; they sound through the glasses when connected) ----------
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
+  handleNotification: async n=>{const quiet=optionalReviewNotice(n.request.content.data)&&quietNow(getSettings().quietHours);return {shouldShowBanner:!quiet,shouldShowList:true,shouldPlaySound:!quiet,shouldSetBadge:false};},
 });
 // If Alice is open when it goes off, she says it too.
 Notifications.addNotificationReceivedListener((n) => {
