@@ -20,7 +20,7 @@ import { gmailText, buildRaw, mailboxAddress, describeList } from '../src/gmailC
 import { NoiseGate, saysNoMemory, looksSpanish } from '../src/liveCore';
 import { writeFileSync, mkdirSync } from 'fs';
 import { parsePhotoFiling } from '../src/photoCore';
-import { addPersonNote, findPerson, describePerson,validatePeople,editPerson,setRelationship,removePerson,personConnections } from '../src/peopleCore';
+import { addPersonNote, findPerson, describePerson,validatePeople,createPerson,editPerson,setRelationship,removePerson,personConnections } from '../src/peopleCore';
 import { localCommand } from '../src/localCommandCore';
 import { chunksForReading } from '../src/speechCore';
 import { parseAliceLink } from '../src/triggers';
@@ -769,6 +769,9 @@ check('diagnostic payload rejects arbitrary category and malformed measurement',
 {
  const records=[{id:'a',name:'Alice Example',notes:['first'],updated:1},{id:'b',name:'Bob Example',notes:[],updated:1}];
  const linked=setRelationship(records,'a','b','colleague of',2);
+ check('explicit person creation does not merge similar names',createPerson(records,'Alice Example Jr','c',2).length===3);
+ let stale=false;try{editPerson(linked,'a',{name:'Alice Example',group:'',notes:[],expectedUpdated:1},3);}catch{stale=true;}check('stale graph editor refuses overwrite',stale);
+ let duplicate=false;try{createPerson(records,'Alice Example','c',2);}catch{duplicate=true;}check('explicit creation refuses exact duplicate',duplicate);
  check('knowledge graph links explicit identities in both views',personConnections(linked,'a')[0]?.direction==='outgoing'&&personConnections(linked,'b')[0]?.direction==='incoming');
  check('knowledge graph validates saved links',validatePeople(linked).length===2);
  check('person correction retains stable identity and relationships',editPerson(linked,'a',{name:'Alice Corrected',group:'Work',notes:['updated']},3)[0].relationships?.[0].targetId==='b');

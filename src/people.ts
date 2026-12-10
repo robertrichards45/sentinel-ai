@@ -1,6 +1,7 @@
 import { readJsonStrict, writeJson } from './storage';
+import {randomUUID} from 'expo-crypto';
 import {getSettings} from './settings';
-import { Person, addPersonNote, findPerson, describePerson,validatePeople,editPerson,setRelationship,removePerson,personConnections } from './peopleCore';
+import { Person, addPersonNote, findPerson, describePerson,validatePeople,createPerson,editPerson,setRelationship,removePerson,personConnections } from './peopleCore';
 
 let people: Person[] = [];
 let loaded = false;
@@ -29,3 +30,5 @@ void listPeople().catch(()=>{});
 
 export function updatePerson(id:string,input:Parameters<typeof editPerson>[2]){return queue(async()=>{if(!getSettings().memoryEnabled)throw Error('Personal memory is turned off.');await listPeople();if(!getSettings().memoryEnabled)throw Error('Personal memory is turned off.');await save(editPerson(people,id,input));});}
 export function linkPerson(from:string,to:string,label:string|null){return queue(async()=>{await listPeople();if(label!==null&&!getSettings().memoryEnabled)throw Error('Personal memory is turned off.');await save(setRelationship(people,from,to,label));});}
+
+export function createPersonFromScreen(name:string){return queue(async()=>{await listPeople();if(!getSettings().memoryEnabled)throw Error('Personal memory is turned off.');await save(createPerson(people,name,randomUUID()));});}

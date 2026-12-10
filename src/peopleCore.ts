@@ -62,8 +62,16 @@ export function validatePeople(raw:unknown):Person[]{
  }
  return raw;
 }
-export function editPerson(people:Person[],id:string,input:{name:string;group:string;notes:string[]},now=Date.now()){
+export function createPerson(people:Person[],name:string,id:string,now=Date.now()):Person[]{
+ name=name.trim().replace(/\s+/g,' ');
+ if(!norm(name)||name.length>60||!id||people.some(p=>p.id===id))throw Error('Enter a valid distinguishing name.');
+ if(people.some(p=>norm(p.name)===norm(name)))throw Error('That exact name already exists. Select the existing person or use a distinguishing name.');
+ if(people.length>=300)throw Error('People limit reached. Review existing records first.');
+ return [...people,{id,name,notes:[],updated:now}];
+}
+export function editPerson(people:Person[],id:string,input:{name:string;group:string;notes:string[];expectedUpdated?:number},now=Date.now()){
  const p=people.find(x=>x.id===id);if(!p)throw Error('Person not found.');
+ if(input.expectedUpdated!==undefined&&p.updated!==input.expectedUpdated)throw Error('This person changed since you opened the editor. Reopen the record before saving.');
  const name=input.name.trim().replace(/\s+/g,' '),group=input.group.trim();
  if(!norm(name)||name.length>60||group.length>60||input.notes.length>30||input.notes.some(n=>typeof n!=='string'||n.trim().length>300))throw Error('Use a valid name, group and up to 30 notes of 300 characters each.');
  if(people.some(x=>x.id!==id&&norm(x.name)===norm(name)))throw Error('Another person has that name. Use a distinguishing name.');
