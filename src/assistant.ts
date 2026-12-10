@@ -9,6 +9,8 @@ import { allModes } from './modeStore';
 import { speak, localeFor } from './voice';
 import { glassesStatusText } from './glassesState';
 import { localCommand } from './localCommandCore';
+import {isCommandCenterRequest} from './commandCenterCore';
+import {localReviewText} from './commandCenter';
 import {advisoryRequest,isAdvisoryMode,ADVISORY_GUARD,advisoryLabel} from './agentCore';
 
 export type Exchange = { you: string; alice: string; outcomes: string[]; mode: string; t: number; via?: string; ms?: number; sources?: Source[] };
@@ -47,6 +49,9 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
   ensureCurrent();
   if (!you && !audio && !opts.imageBase64 && !opts.file) return { you: '', alice: "I didn't catch that.", outcomes: [], mode: mode.id, t: Date.now() };
 
+  if(!raw&&!opts.imageBase64&&!opts.file&&mode.id==='general'&&isCommandCenterRequest(you)){
+    const result=await localReviewText();ensureCurrent();await speak(result,undefined,mode.id,true);return {you,alice:result,outcomes:[],mode:mode.id,t:Date.now(),via:'On-device review'};
+  }
   const local = !raw && !opts.imageBase64 && !opts.file && mode.id === 'general' ? localCommand(you) : null;
   if(local){
     const result=await runAction(local).catch(e=>'Could not complete that local request: '+String(e?.message??e));

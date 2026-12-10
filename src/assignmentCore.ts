@@ -1,10 +1,13 @@
 /** Persistent local assignments; tracking is not external execution. */
+export const assignmentAreas=['personal','work','home','gym'] as const;
+export type AssignmentArea=typeof assignmentAreas[number];
+export const validArea=(v:unknown):v is AssignmentArea=>typeof v==='string'&&(assignmentAreas as readonly string[]).includes(v);
 export type AssignmentStatus = 'open' | 'waiting' | 'done';
 export type AssignmentPriority='low'|'normal'|'high';
 export const assignmentPriorities:AssignmentPriority[]=['low','normal','high'];
-export type Assignment = { id:string; title:string; due?:string; followUp?:string; nextStep?:string; status:AssignmentStatus; created:number; updated:number; priority?:AssignmentPriority; dependencyIds?:string[]; statusSince?:number };
-export type AssignmentInput = { title:string; due?:string; followUp?:string; nextStep?:string; priority?:AssignmentPriority; dependsOn?:string[] };
-export type AssignmentPatch = { status?:AssignmentStatus; due?:string|null; followUp?:string|null; nextStep?:string; priority?:AssignmentPriority; dependsOn?:string[] };
+export type Assignment = { id:string; title:string; due?:string; followUp?:string; nextStep?:string; status:AssignmentStatus; created:number; updated:number; priority?:AssignmentPriority; dependencyIds?:string[]; statusSince?:number; area?:AssignmentArea };
+export type AssignmentInput = { title:string; due?:string; followUp?:string; nextStep?:string; priority?:AssignmentPriority; dependsOn?:string[]; area?:AssignmentArea };
+export type AssignmentPatch = { expectedUpdated?:number; area?:AssignmentArea; status?:AssignmentStatus; due?:string|null; followUp?:string|null; nextStep?:string; priority?:AssignmentPriority; dependsOn?:string[] };
 const clean=(v:unknown,max:number)=>typeof v==='string'?v.trim().replace(/\s+/g,' ').slice(0,max):'';
 const norm=(s:string)=>clean(s,160).toLowerCase();
 export const localDate=(d:Date)=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
@@ -30,13 +33,14 @@ export function newAssignment(items:Assignment[],input:AssignmentInput,id:string
   if(!title)throw new Error('Give the assignment a title.');
   if(input.due!==undefined&&!validDue(input.due))throw new Error('Use a real due date (YYYY-MM-DD).');
   if(input.followUp!==undefined&&!validDue(input.followUp))throw Error('Use a real follow-up date (YYYY-MM-DD).');
+  if(input.area!==undefined&&!validArea(input.area))throw Error('Invalid assignment area.');
   const same=items.find(x=>x.status!=='done'&&norm(x.title)===norm(title));
   if(same)return {items,assignment:same,created:false};
   if(items.length>=500)throw new Error('Assignment storage is full. Remove a completed assignment first.');
   if(!id||items.some(x=>x.id===id))throw new Error('Assignment identifier collision. Try again.');
   if(input.priority!==undefined&&!assignmentPriorities.includes(input.priority))throw Error('Invalid assignment priority.');
   const dependencyIds=resolveDependencies(items,input.dependsOn??[]);
-  const assignment:Assignment={id,title,...(input.due?{due:input.due}:{}),...(input.followUp?{followUp:input.followUp}:{}),...(nextStep?{nextStep}:{}),priority:input.priority??'normal',dependencyIds,status:'open',statusSince:now,created:now,updated:now};
+  const assignment:Assignment={id,title,...(input.due?{due:input.due}:{}),...(input.followUp?{followUp:input.followUp}:{}),...(nextStep?{nextStep}:{}),priority:input.priority??'normal',...(input.area?{area:input.area}:{}),dependencyIds,status:'open',statusSince:now,created:now,updated:now};
   return {items:[...items,assignment],assignment,created:true};
 }
 export function changeAssignment(items:Assignment[],ref:string,patch:AssignmentPatch,now:number){
@@ -46,12 +50,14 @@ export function changeAssignment(items:Assignment[],ref:string,patch:AssignmentP
   if(patch.followUp!==undefined&&patch.followUp!==null&&!validDue(patch.followUp))throw Error('Use a real follow-up date (YYYY-MM-DD).');
   if(patch.due!==undefined&&patch.due!==null&&!validDue(patch.due))throw new Error('Use a real due date (YYYY-MM-DD).');
   const x=matches[0];
+  if(patch.expectedUpdated!==undefined&&patch.expectedUpdated!==x.updated)throw Error('Assignment changed since editing began. Reopen it before saving.');
+  if(patch.area!==undefined&&!validArea(patch.area))throw Error('Invalid assignment area.');
   if(patch.priority!==undefined&&!assignmentPriorities.includes(patch.priority))throw Error('Invalid assignment priority.');
   const dependencyIds=patch.dependsOn!==undefined?resolveDependencies(items,patch.dependsOn):(x.dependencyIds??[]);
   if(patch.status&&patch.status!=='done'&&items.some(y=>y.id!==x.id&&y.status!=='done'&&norm(y.title)===norm(x.title)))throw new Error('Another active assignment already has that title.');
-  const assignment:Assignment={...x,...(patch.status?{status:patch.status}:{}),...(patch.due!==undefined?{due:patch.due??undefined}:{}),...(patch.followUp!==undefined?{followUp:patch.followUp??undefined}:{}),...(patch.nextStep!==undefined?{nextStep:clean(patch.nextStep,240)||undefined}:{}),priority:patch.priority??x.priority??'normal',dependencyIds,statusSince:patch.status&&patch.status!==x.status?now:x.statusSince??x.updated,updated:now};
+  const assignment:Assignment={...x,...(patch.status?{status:patch.status}:{}),...(patch.due!==undefined?{due:patch.due??undefined}:{}),...(patch.followUp!==undefined?{followUp:patch.followUp??undefined}:{}),...(patch.nextStep!==undefined?{nextStep:clean(patch.nextStep,240)||undefined}:{}),priority:patch.priority??x.priority??'normal',...(patch.area?{area:patch.area}:{}),dependencyIds,statusSince:patch.status&&patch.status!==x.status?now:x.statusSince??x.updated,updated:now};
   const next=items.map(y=>y.id===x.id?assignment:y);validateDependencies(next);
-  if(assignment.status==='done'&&dependencyProblems(next,assignment).length)throw Error('Complete the prerequisites first.');
+  if(next.some(y=>y.status==='done'&&dependencyProblems(next,y).length))throw Error('Complete the prerequisites first.');
   if(x.status==='done'&&assignment.status!=='done'&&next.some(y=>y.status==='done'&&y.dependencyIds?.includes(x.id)))throw Error('Reopen the completed dependent assignment first.');
   return {items:next,assignment};
 }
