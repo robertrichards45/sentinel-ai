@@ -27,13 +27,17 @@ export function commandCenter(input:ReviewInputs,now=new Date(),focus:FocusArea=
  const unavailable=[!all?'assignments':'',!input.watch?'local Watchtower':'',!input.pages?'public page watches':''].filter(Boolean);
  const localAlerts=input.watch?.alerts.filter(a=>!a.reviewed).length??null;
  const pageAlerts=input.pages?.reduce((sum,p)=>sum+p.unreviewed,0)??null;
- return {focus,today,unavailable,total:all?open.length:null,focused:all?chosen.length:null,overdue:all?open.filter(a=>a.due&&a.due<today).length:null,followUps:all?open.filter(a=>a.followUp&&a.followUp<=today).length:null,localAlerts,pageAlerts,priorities:candidates.slice(0,5)};
+ const pageFailures=input.pages?.filter(p=>p.lastFailure===true).length??null;
+ const uncheckedPages=input.pages?.filter(p=>!p.checked).length??null;
+ return {focus,today,unavailable,total:all?open.length:null,focused:all?chosen.length:null,overdue:all?open.filter(a=>a.due&&a.due<today).length:null,blocked:all?open.filter(a=>dependencyProblems(all,a).length>0).length:null,followUps:all?open.filter(a=>a.followUp&&a.followUp<=today).length:null,localAlerts,pageAlerts,pageFailures,uncheckedPages,priorities:candidates.slice(0,5)};
 }
 export function commandCenterText(s:ReturnType<typeof commandCenter>){
  const out=['Local command center for '+s.today+'.'];
- if(s.total!==null)out.push(s.total+' active assignments across all areas, '+s.overdue+' overdue and '+s.followUps+' follow-ups due.');
+ if(s.total!==null)out.push(s.total+' active assignments across all areas, '+s.overdue+' overdue and '+s.followUps+' follow-ups due, '+s.blocked+' blocked.');
  if(s.localAlerts!==null)out.push(s.localAlerts+' unreviewed local Watchtower alerts.');
  if(s.pageAlerts!==null)out.push(s.pageAlerts+' unreviewed public-page change observations.');
+ if(s.pageFailures)out.push(s.pageFailures+' page watches have a failed last attempt.');
+ if(s.uncheckedPages)out.push(s.uncheckedPages+' page watches have no successful baseline.');
  if(s.priorities.length)out.push('Priority items'+(s.focus==='all'?'':' in '+s.focus)+': '+s.priorities.slice(0,3).map(a=>a.title+(a.reasons.length?' ('+a.reasons.join(', ')+')':'')+(a.nextStep?'; next: '+a.nextStep:'')).join('; ')+'.');
  if(s.unavailable.length)out.push('Unavailable sources: '+s.unavailable.join(', ')+'.');
  out.push('Saved local data only. No live external check performed.');

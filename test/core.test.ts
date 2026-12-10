@@ -824,11 +824,14 @@ import {commandCenter,commandCenterText,effectiveFocus,focusChoice,isCommandCent
  const overview=commandCenter({assignments:c,watch:null,pages:[]},now,'gym');
  check('focus preserves global obligations and reports unavailable sources',overview.total===3&&overview.overdue===1&&overview.focused===1&&overview.localAlerts===null&&overview.priorities[0].id==='g'&&commandCenterText(overview).includes('Unavailable sources'));
  check('command center prioritizes overdue and due-today before follow-up',commandCenter({assignments:c,watch:null,pages:null},now).priorities.map(x=>x.id).join(',')==='w,g,p');
+ check('command center reports global blockers despite focus',overview.blocked===1);
  check('command center distinguishes no data from no assignments',commandCenter({assignments:null,watch:null,pages:null},now).total===null);
  const focus=focusChoice('work',4,at);
  check('manual focus expires without inference',effectiveFocus(focus,at)==='work'&&effectiveFocus(focus,focus.expiresAt)==='all'&&effectiveFocus({area:'work',expiresAt:at+999999999},at)==='all');
  let stale=false;try{changeAssignment(c,'w',{expectedUpdated:at-1,area:'home'},at+1);}catch{stale=true;}check('assignment stale edit cannot overwrite newer data',stale);
  check('assignment edit retains identity and area',changeAssignment(c,'g',{expectedUpdated:at,area:'home'},at+1).assignment.area==='home');
+ const page=commandCenter({assignments:[],watch:null,pages:[{id:'test',title:'Page',url:'https://example.com/',created:1,unreviewed:0,lastFailure:true}]},now);
+ check('monitoring failure and missing baseline are not treated as current data',page.pageFailures===1&&page.uncheckedPages===1&&commandCenterText(page).includes('failed last attempt'));
  check('local review command narrow routing',isCommandCenterRequest('Hey Alice, review my command center')&&!isCommandCenterRequest('email my command center'));
 }
 
