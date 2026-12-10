@@ -153,6 +153,7 @@ async function runActionInner(a: Action): Promise<string> {
       return `Done. I'll remind you to ${a.title.charAt(0).toLowerCase() + a.title.slice(1)} when you ${a.when === 'leave' ? 'leave' : 'get to'} ${a.place}. iPhone handles it, even when I'm closed.`;
     }
     case 'what_you_know': {
+      if(!getSettings().memoryEnabled)return 'Personal memory is turned off.';
       const m = memory.get();
       if (!m.facts.length) return "I don't know much about you yet. Tell me things, like what you drive or who's in your family, and I'll keep them.";
       return `Here's what I know: ${m.facts.slice(-15).map((f) => f.text.replace(/\.$/, '')).join('; ')}.${m.facts.length > 15 ? ` And ${m.facts.length - 15} more on the Memory tab.` : ''}`;
@@ -305,7 +306,7 @@ async function runActionInner(a: Action): Promise<string> {
     case 'open_app': return openApp(a.name);
     case 'self_check': return selfCheck();
     case 'shop': return shop(a.item, a.store, a.fulfillment, a.brand);
-    case 'recall': return recallText(a.query, a.last, a.who);
+    case 'recall': return getSettings().memoryEnabled?recallText(a.query, a.last, a.who):'Personal memory is turned off.';
     case 'explain': return recentActions(8);
     case 'coach': return coach(a.on, a.exercise);
     case 'log_set': return logSet(a.exercise, a.reps, a.weight);

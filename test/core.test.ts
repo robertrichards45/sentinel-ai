@@ -19,6 +19,7 @@ import { NoiseGate, saysNoMemory, looksSpanish } from '../src/liveCore';
 import { writeFileSync, mkdirSync } from 'fs';
 import { parsePhotoFiling } from '../src/photoCore';
 import { addPersonNote, findPerson, describePerson } from '../src/peopleCore';
+import { localCommand } from '../src/localCommandCore';
 import { chunksForReading } from '../src/speechCore';
 import { parseAliceLink } from '../src/triggers';
 import { parseOffline, parseDuration, parseClock } from '../src/offlineCore';
@@ -618,6 +619,20 @@ check('English is not Spanish', !looksSpanish("Sure, what do you want me to do n
   check('assignment waiting age survives metadata edit',edited.assignment.statusSince===100);
   check('assignment validation rejects malformed dependencies and priority',validateAction({type:'assignment_create',title:'x',dependsOn:[1]},[])===null&&validateAction({type:'assignment_update',ref:'x',priority:'urgent'},[])===null);
   check('assignment validated priority and explicit dependency clearing',validateAction({type:'assignment_update',ref:'x',priority:'high',dependsOn:[]},[])?.type==='assignment_update');
+}
+
+{
+  check('typed local assignment list bypasses model',localCommand('Hey Alice, show my assignments')?.type==='assignment_list');
+  check('typed local Watchtower review bypasses model',localCommand('check my Watchtower')?.type==='watch_review');
+  check('BeyondRep brand resolves existing read-only adapter',localCommand('show my BeyondRep status')?.type==='repwright_status');
+  const tracked=localCommand('track assignment: Call office');
+  check('explicit local create preserves title',tracked?.type==='assignment_create'&&tracked.title==='Call office');
+  check('local router does not intercept ambiguous or external actions',['what does assignment mean','do not complete assignment: Call office','call Mom','send an email','track assignment Call office','show my assignments then email them'].every(x=>localCommand(x)===null));
+  const two=addPersonNote(addPersonNote([],'Sarah Lee','neighbor').people,'Sarah Kim','dentist').people;
+  check('unrecognized full name does not resolve unrelated person',findPerson(two,'Sarah Jones')===null);
+  check('one known full name does not imply a different full name',findPerson([two[0]],'Sarah Jones')===null);
+  let blocked=false;try{addPersonNote(two,'Sarah','new note');}catch{blocked=true;}
+  check('ambiguous person write asks for specific name',blocked);
 }
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);

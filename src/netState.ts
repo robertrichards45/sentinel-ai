@@ -1,4 +1,5 @@
 /** Is Alice's server reachable? Checked every 45 s while the app runs and right after any network failure. */
+import {getSettings} from './settings';
 let offline = false;
 let checking = false;
 let url = '';
@@ -7,6 +8,7 @@ export const offlineNow = () => offline;
 export const onOffline = (fn: (off: boolean) => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
 export function setHealthUrl(u: string) { url = u; }
 export async function checkNet(): Promise<boolean> {
+  if(getSettings().privacyMode)return false;
   if (!url || checking) return !offline;
   checking = true;
   try {

@@ -627,7 +627,7 @@ class LiveSession {
 }
 
 export const live = new LiveSession();
-onSettings(s=>{if(s.privacyMode&&live.state!=='off')void live.stop();});
+
 
 /** Wait until the live conversation is connected (or failed). */
 export async function liveReady(ms = 10000): Promise<boolean> {
@@ -650,6 +650,7 @@ whenSleeping(() => { if (live.state !== 'off') setTimeout(() => live.stop(), liv
  */
 // ---- One voice everywhere: announcements are spoken by a voice-only live session in the conversation voice.
 const speaker = new LiveSession('speaker');
+onSettings(s=>{if(s.privacyMode){if(live.state!=='off')void live.stop();if(speaker.state!=='off')void speaker.stop();}});
 let speakerIdle: ReturnType<typeof setTimeout> | null = null;
 let speakerBusy = false;
 const waitFor = async (ok: () => boolean, ms: number) => { const t = Date.now(); while (!ok() && Date.now() - t < ms) await new Promise((r) => setTimeout(r, 80)); return ok(); };
@@ -661,6 +662,7 @@ setLiveSpeaker({
   stop() { if (speakerBusy) { try { speaker.cutOff(); } catch {} } },
 });
 async function sayImpl(text: string, isCurrent: () => boolean): Promise<boolean> {
+  if(getSettings().privacyMode)return false;
   {
     // In a conversation that's waiting for you, say it in that same session; otherwise use the speaker session.
     // During a conversation the regular voice says it (injecting text into the chat makes the AI reply to it).
@@ -673,6 +675,7 @@ async function sayImpl(text: string, isCurrent: () => boolean): Promise<boolean>
       if (!(await waitFor(() => speaker.state === 'listening', 6000))) { await speaker.stop(); return false; }
     }
     if (!isCurrent()) return true;
+    if(getSettings().privacyMode)return false;
     speakerBusy = true;
     try {
       target.sendText(`Script line: "${text.replace(/"/g, "'")}"`);
