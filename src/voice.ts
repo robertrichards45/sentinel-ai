@@ -147,7 +147,7 @@ async function playWav(base64: string, gen: number): Promise<void> {
   if (f.exists) f.delete();
   f.create();
   await f.write(base64, { encoding: 'base64' });
-  if (gen !== generation) return;
+  if (gen !== generation) {try{f.delete();}catch{}return;}
   await new Promise<void>((resolve) => {
     const p = createAudioPlayer(f.uri);
     player = p;
@@ -169,7 +169,7 @@ type LiveSpeaker = { say: (text: string, isCurrent: () => boolean) => Promise<bo
 let liveSpeaker: LiveSpeaker | null = null;
 export const setLiveSpeaker = (s: LiveSpeaker) => { liveSpeaker = s; };
 
-export function speak(text: string, language?: string, modeId?: string): Promise<void> {
+export function speak(text: string, language?: string, modeId?: string, localOnly=false): Promise<void> {
   const s = getSettings();
   const voice = (modeId && s.modeVoices[modeId]) || s.voice;
   const gen = ++generation;
@@ -179,12 +179,12 @@ export function speak(text: string, language?: string, modeId?: string): Promise
   const run = async () => {
     await enablePlaybackSession();
     if (gen !== generation) return;
-    if (voice !== 'iphone' && !s.privacyMode && !offlineNow() && liveSpeaker && (!language || language === s.voiceLanguage)) {
+    if (!localOnly && voice !== 'iphone' && !getSettings().privacyMode && !offlineNow() && liveSpeaker && (!language || language === s.voiceLanguage)) {
       try { if (await liveSpeaker.say(text.slice(0, 3000), () => gen === generation)) return; } catch {}
       note('voice-fallback', { chars: text.length }); // spoke with the other (text-to-speech) voice
       if (gen !== generation) return;
     }
-    if (voice !== 'iphone' && !s.privacyMode && !offlineNow()) {
+    if (!localOnly && voice !== 'iphone' && !getSettings().privacyMode && !offlineNow()) {
       const style = styleFor(s.voiceStyle, s.speechRate, s.voicePitch);
       const [first, rest] = splitForSpeech(text.slice(0, 3000));
       // Voice both parts at once; play the first as soon as it's ready.

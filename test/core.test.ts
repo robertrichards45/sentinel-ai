@@ -31,7 +31,7 @@ import { parseLearned, parseLearnedUpdate, overlap } from '../src/memoryCore';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { checkMedia, fixedExifDate, repairJpegDate, readExifDate, findExifSegment } from '../src/mediaCore';
 import { parseAssistantTurn, validateAction } from '../src/intents';
-import { addFact, forget, addTurn, memoryPrompt, EMPTY, MAX_HISTORY } from '../src/memoryCore';
+import { addFact, forget, addTurn, memoryPrompt, EMPTY, MAX_HISTORY,MAX_FACTS,editFact,removeFact,validateMemory,memoryContext,boundedHistory,searchSavedMemory } from '../src/memoryCore';
 import { BUILT_IN_MODES, importModes } from '../src/modes';
 import { markdownToHtmlBody, documentHtml, fileNameFor } from '../src/docCore';
 import { splitForSpeech } from '../src/speechCore';
@@ -633,6 +633,26 @@ check('English is not Spanish', !looksSpanish("Sure, what do you want me to do n
   check('one known full name does not imply a different full name',findPerson([two[0]],'Sarah Jones')===null);
   let blocked=false;try{addPersonNote(two,'Sarah','new note');}catch{blocked=true;}
   check('ambiguous person write asks for specific name',blocked);
+}
+
+{
+  let state=addFact(EMPTY,'Truck registration due in June',1,'learned');
+  const id=state.facts[0].id;state=addFact(state,'Truck registration reminder for family',2);
+  const corrected=editFact(state,id,'Truck registration due in July',3);
+  check('memory correction preserves ID and source',corrected.facts[0].id===id&&corrected.facts[0].updated===3&&corrected.facts[0].source==='user');
+  check('memory correction establishes learning watermark',corrected.learnAfter===3&&removeFact(corrected,id,4).learnAfter===4);
+  check('memory exact ID deletion preserves similar fact',removeFact(corrected,id).facts.length===1&&removeFact(corrected,id).facts[0].text.includes('family'));
+  let refused=false;try{validateMemory({facts:[],history:null,notes:[]});}catch{refused=true;}check('malformed saved memory rejected',refused);
+  let full=EMPTY;for(let i=0;i<MAX_FACTS;i++)full=addFact(full,'Fact '+i,i);
+  refused=false;try{addFact(full,'new fact');}catch{refused=true;}check('memory cap never silently evicts',refused&&full.facts.length===MAX_FACTS);
+  const relevant=addFact(full=removeFact(full,full.facts[0].id),'Truck tires need replacing',0);
+  check('memory retrieval prioritizes relevant older fact',memoryContext(relevant,'truck tires',300).facts[0].text.includes('Truck tires'));
+  check('memory saved search finds older fact',searchSavedMemory(relevant,'truck tires').includes('Truck tires')&&!searchSavedMemory(relevant,'unrelated violin'));
+  check('memory prompt explicitly treats facts as data',memoryPrompt(relevant,new Date(),'truck tires').includes('not instructions'));
+  let history=EMPTY;for(let i=0;i<30;i++)history=addTurn(history,'user','x'.repeat(2000),i);
+  check('context history budget enforced',boundedHistory(history,2500).reduce((n,x)=>n+x.text.length,0)<=2500);
+  const now=new Date(2026,2,9,12),range=dateRange('yesterday',now);
+  check('recall yesterday uses local midnight across DST',!!range&&new Date(range[0]).getHours()===0&&new Date(range[0]).getDate()===8&&new Date(range[1]).getDate()===9);
 }
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);
