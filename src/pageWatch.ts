@@ -3,7 +3,7 @@ import * as Crypto from 'expo-crypto';
 import {readUrl} from './ai';
 import {getSettings,onSettings} from './settings';
 import {readJsonStrict,writeJson} from './storage';
-import {PageWatch,addPageWatch,observePage,readableSnapshot,validatePageWatches,duePageWatches,validInterval} from './pageWatchCore';
+import {PageWatch,addPageWatch,observePage,readableSnapshot,validatePageWatches,duePageWatches,validInterval,configurePhrase} from './pageWatchCore';
 const FILE='public-page-watches-v1.json';
 let tail:Promise<unknown>=Promise.resolve(),privacyRevision=0;
 onSettings(s=>{if(s.privacyMode)privacyRevision++;});
@@ -15,6 +15,7 @@ export const pageWatch={
  list:()=>queue(load),
  on:(fn:(items:PageWatch[])=>void)=>{listeners.add(fn);return()=>{listeners.delete(fn);};},
  schedule:(id:string,hours:number)=>queue(async()=>{if(!validInterval(hours))throw Error('Invalid check interval.');const items=await load();if(!items.some(w=>w.id===id))throw Error('Page watch not found.');return save(items.map(w=>w.id===id?{...w,intervalHours:hours}:w));}),
+ setPhrase:(id:string,phrase:string)=>queue(async()=>{const items=await load();if(!items.some(w=>w.id===id))throw Error('Page watch not found.');return save(items.map(w=>w.id===id?configurePhrase(w,phrase):w));}),
  add:(title:string,url:string)=>queue(async()=>save(addPageWatch(await load(),{title,url},Crypto.randomUUID(),Date.now()))),
  remove:(id:string)=>queue(async()=>save((await load()).filter(w=>w.id!==id))),
  review:(id:string)=>queue(async()=>save((await load()).map(w=>w.id===id?{...w,unreviewed:0}:w))),
@@ -33,10 +34,11 @@ export const pageWatch={
   if(!allowed())throw Error('Page check cancelled.');
   const page=await readUrl(w.url);
   if(!allowed())throw Error('Page check cancelled; baseline unchanged.');
-  const digest=await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256,readableSnapshot(w.url,page.sourceUrl,page.text));
+  const snapshot=readableSnapshot(w.url,page.sourceUrl,page.text);
+  const digest=await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256,snapshot);
   if(!allowed())throw Error('Page check cancelled; baseline unchanged.');
-  const result={...observePage(w,digest,Date.now()),lastAttempt:attempt,lastFailure:false};
-  return {items:await save(items.map(x=>x.id===id?result:x)),status:!w.digest?'Baseline saved. No change comparison yet.':w.digest===digest?'No readable-text change detected.':'Readable text changed. Open the source to verify what changed.'};
+  const result={...observePage(w,digest,Date.now(),snapshot),lastAttempt:attempt,lastFailure:false};
+  return {items:await save(items.map(x=>x.id===id?result:x)),status:w.phrase?(w.phraseCount===undefined?'Phrase baseline saved ('+result.phraseCount+' matches).':result.phraseCount===w.phraseCount?'No change in phrase count. Other text may have changed.':'Phrase count changed from '+w.phraseCount+' to '+result.phraseCount+'. Verify the source.'):!w.digest?'Baseline saved. No change comparison yet.':w.digest===digest?'No readable-text change detected.':'Readable text changed. Open the source to verify what changed.'};
   }catch(e){await save(attempted.map(x=>x.id===id?{...x,lastFailure:true}:x));throw e;}
  }),
 };
