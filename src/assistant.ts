@@ -10,6 +10,7 @@ import { allModes } from './modeStore';
 import { speak, localeFor } from './voice';
 import { glassesStatusText } from './glassesState';
 import { localCommand } from './localCommandCore';
+import {isUpdateRequest} from './updateStatusCore';
 import {isCommandCenterRequest} from './commandCenterCore';
 import {localReviewText} from './commandCenter';
 import {advisoryRequest,isAdvisoryMode,ADVISORY_GUARD,advisoryLabel} from './agentCore';
@@ -95,7 +96,7 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
   const asked = question || turn.heard || ans.heard || '(spoken question)';
 
   const outcomes: string[] = [];
-  const proposed=advisory?[]:turn.actions;
+  const proposed=advisory?[]:mode.id==='general'&&!opts.file&&!opts.imageBase64&&isUpdateRequest(asked)?[{type:'whats_new' as const}]:turn.actions;
   if(!proposed.length&&turn.reply)await speak(mode.speakFull||opts.file?turn.reply:turn.reply.slice(0,1200),undefined,mode.id);
   for (const a of proposed) {
     ensureRemote();
