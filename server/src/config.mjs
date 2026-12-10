@@ -5,6 +5,9 @@ const json = (s, d) => { try { return s ? JSON.parse(s) : d; } catch { return d;
 
 export const config = {
   port: Number(env.PORT ?? 8080),
+  usageFile:env.USAGE_STORE_FILE??'', // optional mounted persistent volume, single gateway replica only
+  paidEnabled:env.PAID_AI_ENABLED!=='false',
+  researchDailyLimit:Number(env.RESEARCH_DAILY_LIMIT??30),
   secret: env.SERVER_SECRET ?? '',                 // signs install tokens (Railway: ${{secret(48)}})
   keys: { gemini: env.GEMINI_API_KEY ?? '', openai: env.OPENAI_API_KEY ?? '' },
   // Which provider answers each mode. "default" covers modes not listed.
