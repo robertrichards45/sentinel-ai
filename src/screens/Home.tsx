@@ -12,6 +12,7 @@ import { TodayCard } from './TodayCard';
 import { AssignmentCard } from './AssignmentCard';
 import { WatchtowerCard } from './WatchtowerCard';
 import {PageWatchCard} from './PageWatchCard';
+import {CouncilCard} from './CouncilCard';
 
 const LINK: Record<string, [string, string]> = {
   connected: ['Glasses connected', C.mint], connecting: ['Connecting…', C.amber], scanning: ['Looking for your glasses…', C.amber],
@@ -71,6 +72,7 @@ export default function Home({ go }: { go: (t: Tab) => void }) {
       <AssignmentCard />
       <WatchtowerCard />
       <PageWatchCard />
+      <CouncilCard />
 
       {own && g.busy && !g.aiListening && !micExplainsBusy() && busySec >= 15 ? (
         <Card tone="alert">
