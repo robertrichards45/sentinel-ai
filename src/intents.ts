@@ -305,7 +305,7 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"email_reply","body":"..."}   reply to the email just read — ONLY after reading the reply back to the user and they say send
 {"type":"email_send","to":"Kylee","subject":"...","body":"..."}   new email — ONLY after the user confirms the exact text
 {"type":"email_archive","which":"that"}
-{"type":"whats_new"}   "what's new?", "what did they update?", "what can you do now?"
+{"type":"whats_new"}   Required for "any updates?", "are you up to date?", "what build/version are you running?", "what is new?", "what can you do now?". Always check fresh release evidence; never rely on conversation history.
 {"type":"capabilities"}   "what can you do?", "what are your features?"
 {"type":"health_summary"}   "how did I sleep?", "how many steps today?", "should I train hard today?"
 {"type":"foresight"}   "anything coming up I should know about?", "what deadlines do I have?"
