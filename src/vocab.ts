@@ -5,6 +5,7 @@
  */
 import { Contact, ContactField, getPermissionsAsync } from 'expo-contacts';
 import { getSettings, updateSettings } from './settings';
+import {isolated} from './contextScopeCore';
 import { peopleNames } from './people';
 import { readJson } from './storage';
 
@@ -29,6 +30,7 @@ async function refreshSpots() { try { const j = await readJson<any>('spots.json'
 /** Unique list, the words you taught first, capped so prompts stay small. */
 export function vocabList(max = 300): string[] {
   const s = getSettings();
+  if(isolated(s))return [];
   const seen = new Set<string>(); const out: string[] = [];
   for (const w of [...(s.customWords ?? []), ...peopleNames(), ...contactNames, ...(s.shortcuts ?? []), ...spots]) {
     const k = w.toLowerCase(); if (!seen.has(k)) { seen.add(k); out.push(w); }

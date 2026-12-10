@@ -4,7 +4,7 @@ import { note, setDiarySender } from './diary';
 import { File } from 'expo-file-system';
 import * as Crypto from 'expo-crypto';
 import { secret } from './storage';
-import { getSettings,onSettings } from './settings';
+import { getSettings,onSettings,contextRevision } from './settings';
 import {parseInstallUsage} from './usageCore';
 import {DEFAULT_SERVER,serverOrigin,credentialRecord,SingleFlight,safeLiveEndpoints} from './serverScopeCore';
 export {DEFAULT_SERVER} from './serverScopeCore';
@@ -23,11 +23,11 @@ export type AIAnswer = { heard?: string; text: string; provider: string; model: 
 const server=()=>serverOrigin(getSettings().serverUrl);
 export const healthUrl=()=>{const base=server();return base?base+'/health':'';};
 const activeRequests=new Set<AbortController>();
-let revision=0,lastOrigin=server(),lastPrivate=getSettings().privacyMode;
+let revision=0,lastOrigin=server(),lastPrivate=getSettings().privacyMode,lastScope=contextRevision();
 export const connectionRevision=()=>revision;
 onSettings(s=>{
  const origin=server();
- if(origin!==lastOrigin||s.privacyMode!==lastPrivate){revision++;activeRequests.forEach(c=>c.abort());lastOrigin=origin;lastPrivate=s.privacyMode;setHealthUrl(healthUrl());}
+ if(origin!==lastOrigin||s.privacyMode!==lastPrivate||lastScope!==contextRevision()){revision++;activeRequests.forEach(c=>c.abort());lastOrigin=origin;lastPrivate=s.privacyMode;lastScope=contextRevision();setHealthUrl(healthUrl());}
 });
 function assertOnline(rev:number,origin:string){
  if(getSettings().privacyMode||rev!==revision||server()!==origin)throw new AIError('Privacy or server settings changed. The pending request was cancelled; previously submitted data cannot be recalled.');

@@ -21,6 +21,7 @@ import type { AudioBufferQueueSourceNode } from 'react-native-audio-api';
 import { Buffer } from 'buffer';
 import { liveSession } from './ai';
 import { validateAction, Action } from './intents';
+import {isolated} from './contextScopeCore';
 import { peopleNames } from './people';
 import { vocabHint } from './vocab';
 import { selfKnowledge, markNewsTold, pendingNews } from './whatsNew';
@@ -28,7 +29,7 @@ import { CAPABILITIES_SPOKEN } from './capabilities';
 import { runAction, byVoice } from './actions';
 import { allModes } from './modeStore';
 import {isAdvisoryMode,ADVISORY_GUARD} from './agentCore';
-import { getSettings,onSettings } from './settings';
+import { getSettings,onSettings,contextRevision } from './settings';
 import { memory } from './memory';
 import { floatToPcm16, resampleLinear, frameText, NoiseGate, saysNoMemory, looksSpanish, openaiTools, openaiVoice, ToolCallLedger, currentLiveWork } from './liveCore';
 import { VOICE_STYLES, setLiveSpeaker } from './voice';
@@ -125,7 +126,7 @@ const BARGE_RMS = 0.045; // phone-mic loudness of a close voice; Alice's echo fr
 let blockedUntil = 0;
 export const liveBlocked = () => Date.now() < blockedUntil;
 /** Whether Alice should use live (real-time) conversation right now. */
-export const liveWanted = () => getSettings().liveConversation && !liveBlocked();
+export const liveWanted = () => getSettings().liveConversation && !isolated(getSettings()) && !liveBlocked();
 
 class LiveSession {
   /** 'speaker' = a voice-only session that reads text aloud word for word (no tools, no memory). */
@@ -140,6 +141,7 @@ class LiveSession {
   private endpoints: string[] = [];
   private model = '';
   private sessionMode='general';
+  private sessionScope=-1;
   /** Which AI runs this conversation: OpenAI Realtime or Gemini Live (the server decides). */
   provider: 'gemini' | 'openai' = 'gemini';
   private token = '';
@@ -182,9 +184,9 @@ class LiveSession {
   /** mic:false = no phone microphone; the words come from the glasses' own mic via sendText (glasses button). */
   useMic = true;
   async start(opts: { mic?: boolean } = {}) {
-    if (this.closing || getSettings().privacyMode || (this.state !== 'off' && this.state !== 'error')) return;
+    if (this.closing || getSettings().privacyMode || isolated(getSettings()) || (this.state !== 'off' && this.state !== 'error')) return;
     const epoch=++this.epoch;
-    this.sessionMode=getSettings().activeMode;
+    this.sessionMode=getSettings().activeMode;this.sessionScope=contextRevision();
     this.toolEpoch++;this.toolLedger=new ToolCallLedger();
     this.toolsThisTurn={};this.muted=false;this.turnDone=true;this.youBuf='';this.aliceBuf='';
     this.useMic = opts.mic !== false;
@@ -500,7 +502,7 @@ class LiveSession {
     }
   }
 
-  private flushYou() { const t = this.youBuf.trim(); this.youBuf = ''; if (t && this.role === 'chat') { this.ev.line({ who: 'you', text: t, t: Date.now() }); if (!isAdvisoryMode(this.sessionMode)&&getSettings().memoryEnabled) void memory.turn('user', t).catch(()=>{}); } }
+  private flushYou() { const t = this.youBuf.trim(); this.youBuf = ''; if (t && this.role === 'chat') { this.ev.line({ who: 'you', text: t, t: Date.now() }); if (this.sessionScope===contextRevision()&&!isolated(getSettings())&&!isAdvisoryMode(this.sessionMode)&&getSettings().memoryEnabled) void memory.turn('user', t).catch(()=>{}); } }
   /**
    * Self-correction while she talks (both seen in real use):
    *  - she says she can't see past conversations → stop, and tell her to use her memory and the recall tool
@@ -524,7 +526,7 @@ class LiveSession {
       : '(Correction from the app: reply in English only. Repeat your last answer in English. Do not mention this correction.)');}, 300);
   }
 
-  private flushAlice() { const t = this.aliceBuf.trim(); this.aliceBuf = ''; if (t && this.role === 'chat' && pendingNews()) markNewsTold(); if (t && this.role === 'chat') { this.ev.line({ who: 'alice', text: t, t: Date.now() }); if (!isAdvisoryMode(this.sessionMode)&&getSettings().memoryEnabled) void memory.turn('assistant', t).catch(()=>{}); } }
+  private flushAlice() { const t = this.aliceBuf.trim(); this.aliceBuf = ''; if (t && this.role === 'chat' && pendingNews()) markNewsTold(); if (t && this.role === 'chat') { this.ev.line({ who: 'alice', text: t, t: Date.now() }); if (this.sessionScope===contextRevision()&&!isolated(getSettings())&&!isAdvisoryMode(this.sessionMode)&&getSettings().memoryEnabled) void memory.turn('assistant', t).catch(()=>{}); } }
 
   private async handleTools(calls: { id: string; name: string; args?: any }[]) {
     const ws=this.ws,epoch=this.epoch,toolEpoch=this.toolEpoch,ledger=this.toolLedger,provider=this.provider;
@@ -582,7 +584,7 @@ class LiveSession {
   /** Type to Alice during a live conversation. */
   sendText(text: string, log = false) {
     if (this.ws?.readyState !== 1 || !text.trim() || this.stopping || getSettings().privacyMode) return false;
-    if (log && this.role === 'chat' && !isAdvisoryMode(this.sessionMode)&&getSettings().memoryEnabled) { void memory.turn('user', text.trim()).catch(()=>{}); this.ev.line({ who: 'you', text: text.trim(), t: Date.now() }); }
+    if (log && this.role === 'chat' && this.sessionScope===contextRevision()&&!isolated(getSettings())&&!isAdvisoryMode(this.sessionMode)&&getSettings().memoryEnabled) { void memory.turn('user', text.trim()).catch(()=>{}); this.ev.line({ who: 'you', text: text.trim(), t: Date.now() }); }
     if (this.provider === 'openai') {
       this.ws.send(JSON.stringify({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: text.trim() }] } }));
       this.ws.send(JSON.stringify({ type: 'response.create' }));
@@ -656,8 +658,8 @@ whenSleeping(() => { if (live.state !== 'off') void live.stop(); });
  */
 // ---- One voice everywhere: announcements are spoken by a voice-only live session in the conversation voice.
 const speaker = new LiveSession('speaker');
-let liveOrigin=getSettings().serverUrl;
-onSettings(s=>{const changed=liveOrigin!==s.serverUrl;liveOrigin=s.serverUrl;if(s.privacyMode||changed){if(live.state!=='off')void live.stop();if(speaker.state!=='off')void speaker.stop();}});
+let liveOrigin=getSettings().serverUrl,liveScope=contextRevision();
+onSettings(s=>{const changed=liveOrigin!==s.serverUrl||liveScope!==contextRevision();liveOrigin=s.serverUrl;liveScope=contextRevision();if(s.privacyMode||changed){if(live.state!=='off')void live.stop();if(speaker.state!=='off')void speaker.stop();}});
 let speakerIdle: ReturnType<typeof setTimeout> | null = null;
 let speakerBusy = false;
 const waitFor = async (ok: () => boolean, ms: number) => { const t = Date.now(); while (!ok() && Date.now() - t < ms) await new Promise((r) => setTimeout(r, 80)); return ok(); };

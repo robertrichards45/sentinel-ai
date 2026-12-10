@@ -43,6 +43,7 @@ import { Alert, Linking } from 'react-native';
 import * as Calendar from 'expo-calendar';
 import * as Location from 'expo-location';
 import * as MailComposer from 'expo-mail-composer';
+import {isolated} from './contextScopeCore';
 import { Action, validateAction } from './intents';
 import {ActionContext,approvalValid,approvalLifetime,memoryApproval} from './actionApprovalCore';
 import { memory } from './memory';
@@ -112,6 +113,7 @@ function executeAction(a: Action,ctx?:ActionContext): Promise<string> {
   const next=eventTail.then(()=>runActionInner(a,ctx),()=>runActionInner(a,ctx));eventTail=next.catch(()=>undefined);return next;
 }
 export async function runAction(a: Action,ctx?:ActionContext): Promise<string> {
+  if(isolated(getSettings()))return 'Actions are disabled in isolated conversation. Switch to personal conversation to use assistant tools.';
   if(!current(ctx))return 'Request cancelled; no action started.';
   let out: string;
   try { out = await executeAction(a,ctx); }
@@ -120,13 +122,14 @@ export async function runAction(a: Action,ctx?:ActionContext): Promise<string> {
   return out;
 }
 function logAction(a: Action, result: string) {
-  if (!getSettings().memoryEnabled||getSettings().privacyMode||memoryApproval(a)) return;
+  if (isolated(getSettings())||!getSettings().memoryEnabled||getSettings().privacyMode||memoryApproval(a)) return;
   const { type, ...rest } = a as any;
   const args = Object.entries(rest).filter(([k]) => k !== 'content').map(([k, v]) => `${k}: ${String(v).slice(0, 60)}`).join(', ');
   logTurn('assistant', `[action] ${type}${args ? ` (${args})` : ''} -> ${result.slice(0, 200)}`).catch(() => {});
 }
 
 async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
+  if(isolated(getSettings()))return 'Actions are disabled in isolated conversation.';
   if(!current(ctx))return 'Request cancelled; no action started.';
   const proposal=ctx?memoryApproval(a):null;
   if(proposal&&(!await confirm(proposal.title,proposal.body,ctx)||!current(ctx)))return 'Memory or undo action not approved. Nothing was changed.';

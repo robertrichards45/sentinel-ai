@@ -4,7 +4,8 @@ import { runAction, byVoice } from './actions';
 import { vocabHint } from './vocab';
 import { selfKnowledge } from './whatsNew';
 import { memory } from './memory';
-import { getSettings } from './settings';
+import { getSettings,contextRevision } from './settings';
+import {isolated,scopePrompt,scopedReply} from './contextScopeCore';
 import { allModes } from './modeStore';
 import { speak, localeFor } from './voice';
 import { glassesStatusText } from './glassesState';
@@ -31,11 +32,23 @@ export function offlineAnswer(text: string): string | null {
 
 /** One full turn: optional speech file → text → AI (+image) → actions → spoken reply. */
 export async function ask(opts: { text?: string; audioUri?: string; audioData?: { mime: string; base64: string }; imageBase64?: string; file?: Attachment; modeId?: string; isCurrent?:()=>boolean }): Promise<Exchange> {
-  const ensureCurrent=()=>{if(opts.isCurrent&&!opts.isCurrent())throw Error('Conversation cancelled.');};
+  const scope=contextRevision();
+  const ensureCurrent=()=>{if(scope!==contextRevision()||(opts.isCurrent&&!opts.isCurrent()))throw Error('Conversation cancelled.');};
   ensureCurrent();
   const s = getSettings();
   const startedPrivate=s.privacyMode,requestRevision=connectionRevision();
-  const context={isCurrent:()=>connectionRevision()===requestRevision&&!getSettings().privacyMode&&(!opts.isCurrent||opts.isCurrent())};
+  if(isolated(s)){
+    if(s.privacyMode)throw Error('Isolated conversation needs an online AI request. Privacy mode is on.');
+    if(opts.file||opts.imageBase64)throw Error('Attachments and camera input are disabled in isolated conversation.');
+    const audio=opts.audioData??(opts.audioUri?await audioOf(opts.audioUri):undefined);ensureCurrent();
+    const question=opts.text?.trim()??'';
+    if(!question&&!audio)return {you:'',alice:'Enter a question or speak.',outcomes:[],mode:'isolated',t:Date.now()};
+    const ans=await respond('isolated',scopePrompt,[],question,undefined,undefined,audio);ensureCurrent();
+    if(connectionRevision()!==requestRevision||getSettings().privacyMode)throw Error('Connection settings changed.');
+    const reply=scopedReply(ans.text);await speak(reply.slice(0,3000),undefined,undefined,true);ensureCurrent();
+    return {you:question||ans.heard||'(spoken question)',alice:reply,outcomes:[],mode:'isolated',t:Date.now(),via:ans.provider+' · '+ans.model,ms:ans.ms,sources:ans.sources};
+  }
+  const context={isCurrent:()=>scope===contextRevision()&&connectionRevision()===requestRevision&&!getSettings().privacyMode&&(!opts.isCurrent||opts.isCurrent())};
   const ensureRemote=()=>{ensureCurrent();if(connectionRevision()!==requestRevision||getSettings().privacyMode)throw Error('Connection settings changed. Pending AI actions were cancelled.');};
   const memoryRevision=memory.revision();
   const request=advisoryRequest(opts.text?.trim()??'',opts.modeId??s.activeMode,!!(opts.audioUri||opts.audioData||opts.imageBase64||opts.file));

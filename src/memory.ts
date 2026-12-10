@@ -1,7 +1,8 @@
 import { readJsonStrict, writeJson, deleteFile } from './storage';
+import {isolated} from './contextScopeCore';
 import * as core from './memoryCore';
 import { logTurn, wipeLog } from './convoLog';
-import { getSettings } from './settings';
+import { getSettings,contextRevision } from './settings';
 
 let state: core.MemoryState = core.EMPTY;
 let revision = 0;
@@ -26,14 +27,14 @@ export const memory = {
   get: () => state,
   revision: () => revision,
   on(fn: (m: core.MemoryState) => void) { listeners.add(fn); return () => listeners.delete(fn); },
-  remember(text: string, expectedRevision?: number) { return queue(async()=>{if(!getSettings().memoryEnabled || (expectedRevision!==undefined && (expectedRevision!==revision || getSettings().privacyMode || !getSettings().autoLearn)))return false;const next=core.addFact(state,text,Date.now(),expectedRevision===undefined?'user':'learned');if(next!==state)await save(next);return next!==state;}); },
+  remember(text: string, expectedRevision?: number) { return queue(async()=>{if(!getSettings().memoryEnabled || (expectedRevision!==undefined && (expectedRevision!==revision || getSettings().privacyMode || isolated(getSettings()) || !getSettings().autoLearn)))return false;const next=core.addFact(state,text,Date.now(),expectedRevision===undefined?'user':'learned');if(next!==state)await save(next);return next!==state;}); },
   editFact(id:string,text:string){return queue(async()=>{invalidate();await save(core.editFact(state,id,text));});},
   deleteFact(id:string){return queue(async()=>{invalidate();await save(core.removeFact(state,id));});},
-  cacheForesight(value: unknown, expectedRevision: number) { return queue(async()=>{if(expectedRevision!==revision || !getSettings().memoryEnabled || getSettings().privacyMode || !getSettings().proactiveMemory)return false;await writeJson('foresight.json',value);return true;}); },
+  cacheForesight(value: unknown, expectedRevision: number) { return queue(async()=>{if(expectedRevision!==revision || !getSettings().memoryEnabled || getSettings().privacyMode || !getSettings().proactiveMemory||isolated(getSettings()))return false;await writeJson('foresight.json',value);return true;}); },
   forget(match: string) { return queue(async()=>{const r=core.forget(state,match);if(r.removed){invalidate();await save(r.state);}return r.removed;}); },
   note(text: string, image?: string) { return queue(async()=>{await save(core.addNote(state,text,Date.now(),image));}); },
   deleteNote(id: string) { return queue(async()=>{invalidate();await save({...state,learnAfter:Date.now(),notes:state.notes.filter(n=>n.id!==id)});}); },
-  turn(role: core.Turn['role'], text: string) { return queue(async()=>{if(!getSettings().memoryEnabled)return;await save(core.addTurn(state,role,text));await logTurn(role,text);}); },
+  turn(role: core.Turn['role'], text: string) { const scope=contextRevision();return queue(async()=>{if(scope!==contextRevision()||isolated(getSettings())||!getSettings().memoryEnabled||getSettings().privacyMode)return;await save(core.addTurn(state,role,text));if(scope===contextRevision()&&!isolated(getSettings()))await logTurn(role,text);}); },
   clearHistory() { return queue(async()=>{invalidate();await save({...state,history:[],learnAfter:Date.now()});await wipeLog();}); },
   /** Privacy: wait for previous writes before clearing so deleted records cannot reappear. */
   wipeAll() { return queue(async()=>{invalidate();await wipeLog();deleteFile('memory.json');state=core.EMPTY;loadError=null;loaded=true;publish();}); },
