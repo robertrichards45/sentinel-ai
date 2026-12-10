@@ -62,7 +62,14 @@ export type RepwrightSummary = ReturnType<typeof parseRepwright>['summary'];
 
 /** Import freshness compares source export times, not file timestamps or time zones. */
 export const isOlderExport = (incoming: RepwrightSummary,current: RepwrightSummary) => Date.parse(incoming.exported)<Date.parse(current.exported);
-export function repwrightSchedule(summary:RepwrightSummary,now=new Date()){
+/** Alice's local display boundary, not a setting synced from BeyondRep. Civil dates avoid DST elapsed-hour errors. */
+export function trainingDay(now:Date,boundaryMinute=0){
+ const d=new Date(now);const minute=Number.isInteger(boundaryMinute)&&boundaryMinute>=0&&boundaryMinute<1440?boundaryMinute:0;
+ if(d.getHours()*60+d.getMinutes()<minute)d.setDate(d.getDate()-1);
+ return d;
+}
+export function repwrightSchedule(summary:RepwrightSummary,now=new Date(),boundaryMinute=0){
+  now=trainingDay(now,boundaryMinute);
   const today=localDate(now),program=summary.program,start=summary.startDate;
   const weeksTotal=program?.weeksTotal;
   if(!program||!start||!weeksTotal)return null;
@@ -84,14 +91,42 @@ export function repwrightSchedule(summary:RepwrightSummary,now=new Date()){
   }
   return {today:names,next:null,week};
 }
-export function repwrightStatus(summary:RepwrightSummary,now=new Date()){
+export function repwrightStatus(summary:RepwrightSummary,now=new Date(),boundaryMinute=0){
   const exportDate=new Date(summary.exported),age=Math.max(0,Math.floor((now.getTime()-exportDate.getTime())/86400000));
-  const schedule=repwrightSchedule(summary,now);
+  const schedule=repwrightSchedule(summary,now,boundaryMinute);
   const parts=['BeyondRep imported summary from '+exportDate.toLocaleDateString()+'. Not a live connection.'];
   if(age>=2)parts.push('This export is '+age+' days old. Import a fresh export to update it.');
   if(summary.program)parts.push(summary.program.name+'.');
-  if(schedule?.today.length)parts.push('Scheduled today: '+schedule.today.join(', ')+'.');
+  if(schedule?.today.length)parts.push('Scheduled for local workout day '+localDate(trainingDay(now,boundaryMinute))+': '+schedule.today.join(', ')+'.');
   if(schedule?.next)parts.push('Next scheduled session: '+schedule.next.names.join(', ')+' on '+schedule.next.date+'.');
   if(summary.latest)parts.push('Last imported workout: '+summary.latest.name+' on '+new Date(summary.latest.start).toLocaleDateString()+'.');
   return parts.join(' ');
+}
+
+export type TrainingImport=ReturnType<typeof parseRepwright>;
+export type ImportDecision='new'|'replace'|'duplicate'|'older'|'conflict'|'future';
+/** Compare the entire minimized payload, not just the last session/count shown in the UI. */
+export function importDecision(incoming:TrainingImport,current:TrainingImport|null,now=Date.now()):ImportDecision{
+ const stamp=Date.parse(incoming.summary.exported);
+ if(stamp>now+5*60_000)return 'future';
+ if(!current)return 'new';
+ const old=Date.parse(current.summary.exported);
+ if(stamp<old)return 'older';
+ const canonical=(v:TrainingImport)=>JSON.stringify({...v.training,sessions:[...v.training.sessions].sort((a,b)=>a.start-b.start||a.name.localeCompare(b.name)||(a.setCount??-1)-(b.setCount??-1))});
+ if(stamp===old)return canonical(incoming)===canonical(current)?'duplicate':'conflict';
+ return 'replace';
+}
+export function importDecisionText(d:ImportDecision){
+ return ({new:'Ready to import a training summary.',replace:'Ready to replace the saved summary.',duplicate:'This export is already imported.',older:'An older export cannot overwrite a newer summary.',conflict:'Two different exports have the same timestamp. Export a fresh summary from BeyondRep.',future:'Export time is unexpectedly in the future. Check the device clock and export again.'})[d];
+}
+export function trainingActivity(data:TrainingImport,boundaryMinute=0){
+ const end=trainingDay(new Date(data.summary.exported),boundaryMinute),start=new Date(end);start.setDate(start.getDate()-6);
+ const from=localDate(start),to=localDate(end),days=new Set<string>();
+ const workouts=data.training.sessions.filter(s=>{
+  const day=localDate(trainingDay(new Date(s.start),boundaryMinute));
+  if(day<from||day>to||s.start>Date.parse(data.summary.exported))return false;
+  days.add(day);return true;
+ });
+ const sets=workouts.filter(s=>s.setCount!==null);
+ return {from,to,workouts:workouts.length,days:days.size,knownSets:sets.reduce((n,s)=>n+(s.setCount??0),0),unknownSets:workouts.length-sets.length};
 }

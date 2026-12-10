@@ -6,7 +6,7 @@ import { recall, dateRange } from '../src/recallCore';
 import { appUrl, androidPackage } from '../src/appsCore';
 import {portalId,safePortalUrl} from '../src/portalCore';
 import {exactHook,secureConnectionUrl,validEvent,connectionApprovalCurrent} from '../src/connectionCore';
-import { parseRepwright, repwrightSchedule, isOlderExport, repwrightStatus } from '../src/repwrightCore';
+import { parseRepwright, repwrightSchedule, isOlderExport, repwrightStatus,trainingDay,importDecision,trainingActivity } from '../src/repwrightCore';
 import { isWide, splitWidths, isCoverShape, isFoldModel } from '../src/layoutCore';
 import { openaiTools, openaiVoice } from '../src/liveCore';
 import { planOrder, storeLink } from '../src/shopCore';
@@ -79,6 +79,22 @@ const workoutDay=repwrightSchedule(summary,new Date(2026,10,30,12));
 check('RepWright scheduled workout uses local civil date',workoutDay?.today[0]==='Legs'&&workoutDay?.week===1&&workoutDay?.next?.date==='2026-12-07',workoutDay);
 check('RepWright stale export detection',isOlderExport({...summary,exported:'2026-12-04T17:00:00Z'},summary));
 check('RepWright status explicitly not live',repwrightStatus(summary,new Date(2026,11,8)).includes('Not a live connection'));
+{
+ const now=Date.parse('2026-12-05T18:00:00Z'),current=parseRepwright(JSON.stringify(repwrightBackup));
+ const reordered=parseRepwright(JSON.stringify({...repwrightBackup,sessions:[...repwrightBackup.sessions].reverse()}));
+ check('training duplicate comparison ignores record order',importDecision(reordered,current,now)==='duplicate');
+ const conflict=parseRepwright(JSON.stringify({...repwrightBackup,sessions:[repwrightBackup.sessions[0],{...repwrightBackup.sessions[1],name:'Changed'}]}));
+ check('training same-time conflict detected even with same newest workout and count',importDecision(conflict,current,now)==='conflict');
+ const fresh=parseRepwright(JSON.stringify({...repwrightBackup,exported:'2026-12-05T17:30:00Z'}));
+ check('training import chronology and future clock guard',importDecision(fresh,current,now)==='replace'&&importDecision(current,fresh,now)==='older'&&importDecision(fresh,null,Date.parse('2026-12-05T16:00:00Z'))==='future');
+ const early=new Date(2026,11,1,2,59),cut=new Date(2026,11,1,3,0);
+ check('training day uses configured local cutoff',trainingDay(early,180).getDate()===30&&trainingDay(cut,180).getDate()===1&&trainingDay(early).getDate()===1);
+ check('training schedule follows shifted day at midnight',repwrightSchedule(current.summary,early,180)?.today[0]==='Legs');
+ const dst=new Date(2026,2,8,1,30);check('training day crosses DST by civil date',trainingDay(dst,180).getDate()===7);
+ const end=new Date(2026,11,5,15),one=new Date(2026,11,4,12),two=new Date(2026,11,3,12);
+ const activity=trainingActivity(parseRepwright(JSON.stringify({...repwrightBackup,exported:end.toISOString(),sessions:[{start:one.getTime(),name:'Legs',setCount:8},{start:two.getTime(),name:'Chest'},{start:end.getTime()+1,name:'Future',setCount:100}]})));
+ check('training activity reports bounded export window and missing sets',activity.workouts===2&&activity.days===2&&activity.knownSets===8&&activity.unknownSets===1);
+}
 check('RepWright voice status validation',validateAction({type:'repwright_status'},[])?.type==='repwright_status');
 
 // ---- EXIF month repair (pure) ----
