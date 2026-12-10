@@ -11,7 +11,7 @@ import * as SecureStore from 'expo-secure-store';
 import { getSettings,onSettings } from './settings';
 import { isolated } from './contextScopeCore';
 import {Alert,AppState} from 'react-native';
-import {exactHook,secureConnectionUrl,validEvent,connectionApprovalCurrent} from './connectionCore';
+import {exactHook,secureConnectionUrl,validEvent,connectionApprovalCurrent,connectionContextCurrent} from './connectionCore';
 import { note } from './diary';
 
 const opts = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY };
@@ -27,7 +27,7 @@ function invalidate(){revision++;activeRequests.forEach(c=>c.abort());}
 onSettings(()=>invalidate());
 AppState.addEventListener('change',state=>{if(state!=='active')invalidate();});
 async function approve(title:string,preview:string,sameTarget:()=>Promise<boolean>,current:()=>boolean,originRevision:number){
-  if(approvalBusy||AppState.currentState!=='active'||!permitted()||!current()||revision!==originRevision)return null;
+  if(approvalBusy||AppState.currentState!=='active'||!connectionContextCurrent(originRevision,revision,permitted(),current()))return null;
   approvalBusy=true;
   const start=Date.now(),version=revision;
   try{
@@ -38,7 +38,7 @@ async function approve(title:string,preview:string,sameTarget:()=>Promise<boolea
     });
     if(!accepted)return null;
     const same=await sameTarget();
-    const guard=()=>connectionApprovalCurrent(accepted,AppState.currentState==='active',!permitted(),same&&revision===version&&current(),Date.now()-start);
+    const guard=()=>connectionApprovalCurrent(accepted,AppState.currentState==='active',!permitted(),same&&connectionContextCurrent(version,revision,permitted(),current()),Date.now()-start);
     return guard()?guard:null;
   }finally{approvalBusy=false;}
 }
@@ -71,7 +71,8 @@ export async function homeControl(command: string,current:()=>boolean=()=>true):
     const said = j?.response?.speech?.plain?.speech;
     note('home-control', { ok: r.ok, type: j?.response?.response_type });
     if (j?.response?.response_type === 'error') return `Home Assistant says: ${said || 'it couldn\'t do that'}.`;
-    return said ? String(said) : r.ok ? 'Done.' : `Home Assistant answered with an error (${r.status}).`;
+    if(!r.ok)return `Home Assistant answered with an error (${r.status}). Check the device before retrying.`;
+    return said ? String(said) : 'Home Assistant accepted the request but did not confirm the device state. Check the device before retrying.';
   } catch { return 'Home Assistant did not confirm the result. Check the target before retrying; the command may already have run.'; }
 }
 
