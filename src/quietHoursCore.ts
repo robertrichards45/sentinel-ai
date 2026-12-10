@@ -10,7 +10,7 @@ export function quietAtMinute(q:unknown,m:number){
  return q.startMinute<q.endMinute?m>=q.startMinute&&m<q.endMinute:m>=q.startMinute||m<q.endMinute;
 }
 export function quietNow(q:unknown,now=new Date()){return quietAtMinute(q,now.getHours()*60+now.getMinutes());}
-export function parseClock(raw:string):number|null{
+export function parseQuietClock(raw:string):number|null{
  const m=raw.trim().match(/^([01]?\d|2[0-3]):([0-5]\d)$/);return m?Number(m[1])*60+Number(m[2]):null;
 }
 export const clockText=(n:number)=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
