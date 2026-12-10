@@ -269,11 +269,11 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
       const ago = Math.round((Date.now() - s.at) / 60000);
       return `Your ${a.label || 'car'} is ${s.near ? 'near ' + s.near : 'where you saved it'}, saved ${ago < 60 ? ago + ' minutes' : Math.round(ago / 60) + ' hours'} ago. Walking directions are in Apple Maps.`;
     }
-    case 'call': return callContact(a.who);
-    case 'text': return textContact(a.who, a.body);
-    case 'timer': return setTimer(a.seconds, a.label);
-    case 'alarm': return setAlarm(a.at, a.label);
-    case 'cancel_timers': return cancelTimers();
+    case 'call': return callContact(a.who,(title,body)=>confirm(title,body,ctx));
+    case 'text': return textContact(a.who,a.body,(title,body)=>confirm(title,body,ctx));
+    case 'timer': return setTimer(a.seconds,a.label,(title,body)=>confirm(title,body,ctx));
+    case 'alarm': return setAlarm(a.at,a.label,(title,body)=>confirm(title,body,ctx));
+    case 'cancel_timers': return cancelTimers(a.kind??'all',a.all??false,(title,body)=>confirm(title,body,ctx));
     case 'show_camera':
       setLook(a.on);
       return a.on ? 'Camera is on. Point your phone at it and I will tell you what I see.' : 'Camera off.';
