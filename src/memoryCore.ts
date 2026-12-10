@@ -10,14 +10,19 @@ export const MAX_FACTS = 200;
 export const MAX_HISTORY = 40; // turns kept for conversational context
 
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
-const id = (now: number) => now.toString(36) + Math.random().toString(36).slice(2, 6);
+const id = (now: number, existing: {id:string}[]) => {
+  const base=now.toString(36)+'-'+Math.random().toString(36).slice(2,10);
+  let candidate=base, suffix=0;
+  while(existing.some(x=>x.id===candidate))candidate=base+'-'+(++suffix);
+  return candidate;
+};
 
 export function addFact(m: MemoryState, text: string, now = Date.now(),source:FactSource='user'): MemoryState {
   text=text.trim();
   if (!norm(text) || m.facts.some((f) => norm(f.text) === norm(text))) return m;
   if(m.facts.length>=MAX_FACTS)throw Error('Memory is full. Review existing facts before adding another.');
   if(text.length>1000)throw Error('Keep individual memory facts under 1,000 characters.');
-  return { ...m, facts: [...m.facts, { id: id(now), text, created: now,source }] };
+  return { ...m, facts: [...m.facts, { id: id(now,m.facts), text, created: now,source }] };
 }
 export function editFact(m:MemoryState,factId:string,text:string,now=Date.now()):MemoryState{
   text=text.trim();if(!text||text.length>1000)throw Error('Enter a fact between 1 and 1,000 characters.');
@@ -29,6 +34,8 @@ export function removeFact(m:MemoryState,factId:string,now=Date.now()):MemorySta
 export function validateMemory(value:unknown):MemoryState{
   const m=value as MemoryState;
   if(!m||(m.learnAfter!==undefined&&!Number.isFinite(m.learnAfter))||!Array.isArray(m.facts)||!Array.isArray(m.history)||!Array.isArray(m.notes)||m.facts.some(f=>!f||typeof f.id!=='string'||typeof f.text!=='string'||!Number.isFinite(f.created))||m.notes.some(n=>!n||typeof n.id!=='string'||typeof n.text!=='string'||!Number.isFinite(n.created))||m.history.some(h=>!h||!['user','assistant'].includes(h.role)||typeof h.text!=='string'||!Number.isFinite(h.t)))throw Error('Saved memory cannot be read safely. The original file has been preserved.');
+  const unique=(xs:{id:string}[])=>xs.every(x=>x.id.trim())&&new Set(xs.map(x=>x.id)).size===xs.length;
+  if(!unique(m.facts)||!unique(m.notes)||m.facts.some(f=>(f.updated!==undefined&&!Number.isFinite(f.updated))||(f.source!==undefined&&!['user','learned'].includes(f.source)))||m.notes.some(n=>n.image!==undefined&&typeof n.image!=='string'))throw Error('Saved memory contains invalid identifiers or metadata. The original file has been preserved.');
   return m;
 }
 
@@ -58,7 +65,9 @@ export function forget(m: MemoryState, match: string): { state: MemoryState; rem
 }
 
 export function addNote(m: MemoryState, text: string, now = Date.now(), image?: string): MemoryState {
-  return { ...m, notes: [...m.notes, { id: id(now), text, created: now, ...(image ? { image } : {}) }].slice(-500) };
+  if(!text.trim()&&!image)throw Error('Enter a note or attach an image.');
+  if(m.notes.length>=500)throw Error('Notes are full. Review existing notes before adding another.');
+  return { ...m, notes: [...m.notes, { id: id(now,m.notes), text, created: now, ...(image ? { image } : {}) }] };
 }
 
 export function addTurn(m: MemoryState, role: Turn['role'], text: string, now = Date.now()): MemoryState {

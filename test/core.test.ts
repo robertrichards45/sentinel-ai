@@ -33,7 +33,7 @@ import { parseLearned, parseLearnedUpdate, overlap } from '../src/memoryCore';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { checkMedia, fixedExifDate, repairJpegDate, readExifDate, findExifSegment } from '../src/mediaCore';
 import { parseAssistantTurn, validateAction } from '../src/intents';
-import { addFact, forget, addTurn, memoryPrompt, EMPTY, MAX_HISTORY,MAX_FACTS,editFact,removeFact,validateMemory,memoryContext,boundedHistory,searchSavedMemory } from '../src/memoryCore';
+import { addNote, addFact, forget, addTurn, memoryPrompt, EMPTY, MAX_HISTORY,MAX_FACTS,editFact,removeFact,validateMemory,memoryContext,boundedHistory,searchSavedMemory } from '../src/memoryCore';
 import { BUILT_IN_MODES, importModes } from '../src/modes';
 import {advisoryRequest,isAdvisoryMode,advisoryLabel} from '../src/agentCore';
 import {watchUrl,addPageWatch,readableSnapshot,observePage,validatePageWatches} from '../src/pageWatchCore';
@@ -881,6 +881,30 @@ check('isolated provider reply discards structured tool proposals',scopedReply('
 check('isolated context never exposes fenced tool payloads',scopedReply('```json\n{"reply":"Review","actions":[{"type":"remember"}]}\n```')==='Review');
 check('isolated context suppresses automatic learning and proactive review',!mayLearn({...consent,conversationScope:'isolated'})&&!maySuggest({...consent,proactiveMemory:true,conversationScope:'isolated'}));
 
+// Memory and automation integrity regressions.
+{
+ const throws=(fn:()=>unknown)=>{try{fn();return false;}catch{return true;}};
+ const note=addNote(EMPTY,'First',1);
+ const full={...note,notes:Array.from({length:500},(_,i)=>({id:String(i),text:'Saved',created:i}))};
+ check('full notes refuse additions instead of deleting existing notes',throws(()=>addNote(full,'New',2))&&full.notes.length===500);
+ check('empty notes rejected but image notes allowed',throws(()=>addNote(EMPTY,'  '))&&addNote(EMPTY,'',1,'image.jpg').notes.length===1);
+ check('duplicate saved note identity rejected',throws(()=>validateMemory({...note,notes:[note.notes[0],note.notes[0]]})));
+ const fact=addFact(EMPTY,'First',1);
+ check('duplicate saved fact identity rejected',throws(()=>validateMemory({...fact,facts:[fact.facts[0],fact.facts[0]]})));
+ check('legacy fact metadata remains readable',validateMemory({...fact,facts:[{id:'old',text:'Legacy',created:1}]}).facts.length===1);
+ const r=addRule(emptyWatch(),{title:'Deadline',kind:'overdue'},'r',1);
+ check('identical Watchtower draft is idempotent',!addRule(r.store,{title:' deadline ',kind:'overdue'},'r2',2).created);
+ check('conflicting same-name Watchtower draft is rejected',throws(()=>addRule(r.store,{title:'Deadline',kind:'waiting'},'r2',2)));
+ check('duplicate stored Watchtower names rejected',throws(()=>validateWatchStore({...r.store,rules:[r.rule,{...r.rule,id:'r2',title:' deadline '}]})));
+ const spacedRule = { ...r.rule, title: '  Project   Deadline  ' };
+ const legacyStore = validateWatchStore({ ...r.store, rules: [spacedRule] });
+ const repeated = addRule(legacyStore, { title: 'project deadline', kind: 'overdue' }, 'r2', 2);
+ check('legacy Watchtower names are matched with the same normalization used on read', !repeated.created && repeated.rule.id === spacedRule.id);
+ check('conflicting drafts cannot duplicate a legacy Watchtower title', throws(() => addRule(legacyStore, { title: 'project deadline', kind: 'waiting' }, 'r2', 2)));
+ const longTitle = 'a'.repeat(119) + ' extra';
+ const capped = addRule(emptyWatch(), { title: longTitle, kind: 'overdue' }, 'r', 1);
+ check('truncating a Watchtower title does not leave a second spelling', !addRule(capped.store, { title: 'a'.repeat(119), kind: 'overdue' }, 'r2', 2).created);
+}
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);
 
