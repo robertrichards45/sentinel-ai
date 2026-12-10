@@ -37,6 +37,7 @@ import { onTour } from './src/triggers';
 import { startGlasses, activeGlasses as glassesInfoActive } from './src/glasses/connector';
 import { maybeHeadsUp } from './src/headsUp';
 import {startWatchReviews} from './src/watchSchedule';
+import {startPageWatchScheduler} from './src/pageWatch';
 import { getSettings, onSettings, updateSettings } from './src/settings';
 import './src/headsUp';
 import './src/learn';
@@ -140,6 +141,7 @@ function Shell() {
   // Folding phones: remember this phone folds once it has been seen open, and go back to the cover
   // screen's own "glance" each time it's closed.
   const [coverFull, setCoverFull] = useState(false);
+  useEffect(()=>{if(!ready)return;return startPageWatchScheduler();},[ready]);
   useEffect(()=>{if(!ready)return;return startWatchReviews(()=>{setTab('home');setCoverFull(true);});},[ready]);
   useEffect(() => {
     if (!ready) return;

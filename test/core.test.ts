@@ -745,3 +745,11 @@ check('English is not Spanish', !looksSpanish("Sure, what do you want me to do n
 }
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);
+
+import {duePageWatches,validInterval} from '../src/pageWatchCore';
+import type {PageWatch} from '../src/pageWatchCore';
+const watchBase:PageWatch={id:'schedule-test',title:'Page',url:'https://example.com/',created:1000,unreviewed:0};
+const sixHours=6*3600000;
+check('watch schedule is opt-in and restricted',duePageWatches([watchBase],sixHours).length===0&&validInterval(6)&&!validInterval(1));
+check('watch schedule honors attempt cooldown including failure',duePageWatches([{...watchBase,intervalHours:6,lastAttempt:1000,lastFailure:true}],sixHours).length===0&&duePageWatches([{...watchBase,intervalHours:6,lastAttempt:1000,lastFailure:true}],sixHours+1000).length===1);
+check('watch schedule prioritizes overdue pages',duePageWatches([{...watchBase,id:'b',intervalHours:6,lastAttempt:2000},{...watchBase,id:'a',intervalHours:6,lastAttempt:1000}],sixHours+2000)[0].id==='a');
