@@ -1,4 +1,5 @@
 /** Pure offline command parser (unit-tested on the PC): what Alice can still do with no internet. */
+import {isUpdateRequest} from './updateStatusCore';
 import type { Action } from './intents';
 
 export type OfflineResult = { action: Action } | { say: string } | null;
@@ -44,6 +45,7 @@ export function parseOffline(raw: string, shortcuts: string[] = [], now = new Da
   const t = raw.trim().replace(/^(hey|hi|okay|ok)?[\s,]*(alice|alyce|alis|elise)[\s,]*/i, '').replace(/[.?!]+$/, '');
   const low = t.toLowerCase();
   if (!low) return null;
+  if(isUpdateRequest(low))return {action:{type:'whats_new'}};
   if(/^(?:do not|don't|never|please don't)\b/i.test(low))return null;
   if (/^(?:show|read|check) (?:my )?beyondrep(?: status| plan| workout)?$/.test(low)) return {action:{type:'repwright_status'}};
   if (/^(?:check|show|review) (?:my )?(?:local )?watchtower(?: alerts)?$/.test(low)) return {action:{type:'watch_review'}};
