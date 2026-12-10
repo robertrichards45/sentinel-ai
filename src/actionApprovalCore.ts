@@ -13,3 +13,6 @@ export function memoryApproval(a:Action):{title:string;body:string}|null{
  default:return null;
  }
 }
+
+/** Recheck the original foreground approval at final dispatch, not only when the dialog closes. */
+export const nativeApprovalCurrent=(accepted:boolean,current:boolean,foreground:boolean,privateMode:boolean,elapsed:number,originalRevision:number,revision:number)=>originalRevision===revision&&approvalValid(accepted,current,foreground,privateMode,elapsed);

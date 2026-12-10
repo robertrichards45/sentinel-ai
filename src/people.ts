@@ -14,8 +14,8 @@ export async function listPeople():Promise<Person[]> {if(loaded)return people;if
 export const peopleNames = () => getSettings().memoryEnabled?people.map((p) => p.name):[];
 const save = async (next:Person[]) => { await writeJson('people.json', next);people=next;listeners.forEach(l=>{try{l();}catch{}}); };
 
-export async function personNote(name: string, note: string): Promise<string> {
-  return queue(async()=>{if(!getSettings().memoryEnabled)return 'Personal memory is turned off. Nothing was saved.';await listPeople();if(!getSettings().memoryEnabled)return 'Personal memory is turned off. Nothing was saved.';const r=addPersonNote(people,name,note);await save(r.people);return `Got it, I'll remember that about ${r.person.name}.`;});
+export async function personNote(name: string, note: string,guard?:()=>boolean): Promise<string> {
+  return queue(async()=>{if(!getSettings().memoryEnabled)return 'Personal memory is turned off. Nothing was saved.';await listPeople();if(!getSettings().memoryEnabled)return 'Personal memory is turned off. Nothing was saved.';if(guard&&!guard())return 'Person note approval expired. Nothing was saved.';const r=addPersonNote(people,name,note);await save(r.people);return `Got it, I'll remember that about ${r.person.name}.`;});
 }
 export async function personInfo(name: string): Promise<string> {
   if(!getSettings().memoryEnabled)return 'Personal memory is turned off.';
