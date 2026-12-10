@@ -34,6 +34,17 @@ export function editRule(s:WatchStore,id:string,patch:{title:string;kind:WatchKi
   return {...s,rules:s.rules.map(r=>r.id===id?result.rule:r)};
 }
 const day=(s:string)=>Date.parse(s+'T00:00:00Z')/86400000;
+export function ruleFingerprint(r:WatchRule){return JSON.stringify([r.id,r.title,r.kind,r.days,r.state,r.expires??null,r.assignmentId??null,r.cadence??'daily']);}
+export function previewRule(s:WatchStore,items:Assignment[],id:string,today=localDate(new Date())){
+  const rule=s.rules.find(r=>r.id===id);if(!rule)throw Error('Rule not found.');
+  if(rule.assignmentId&&!items.some(a=>a.id===rule.assignmentId))throw Error('The scoped assignment no longer exists. Edit the rule first.');
+  const enabled=setRuleState(s,id,'active',today);
+  const isolated={...enabled,rules:enabled.rules.filter(r=>r.id===id),alerts:enabled.alerts.filter(a=>a.ruleId===id)};
+  const before=new Set(isolated.alerts.map(a=>a.id));
+  const result=evaluateWatch(isolated,items,today);
+  const fresh=result.alerts.filter(a=>!before.has(a.id));
+  return {fingerprint:ruleFingerprint(rule),title:rule.title,condition:kindLabel(rule.kind)+(rule.kind==='due_soon'||rule.kind==='waiting'?' ('+rule.days+' days)':''),scope:rule.assignmentId?items.find(a=>a.id===rule.assignmentId)!.title:'All assignments',cadence:rule.cadence==='once'?'Once per assignment':'Daily',expires:rule.expires??'No expiration',count:fresh.length,examples:fresh.slice(0,5).map(a=>a.title+' — '+a.reason)};
+}
 export function evaluateWatch(s:WatchStore,items:Assignment[],today=localDate(new Date())):WatchStore{
   if(!validDue(today))throw Error('Invalid review date.');
   const cutoff=day(today)-30;

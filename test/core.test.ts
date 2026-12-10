@@ -11,7 +11,7 @@ import { planOrder, storeLink } from '../src/shopCore';
 import { parseForesight } from '../src/foresightCore';
 import { calendarConflicts } from '../src/calendarConflictCore';
 import { newAssignment, changeAssignment, assignmentSummary, validDue,dependencyProblems,sortAssignments } from '../src/assignmentCore';
-import { addRule, emptyWatch, evaluateWatch, setRuleState, markReviewed, removeRule, validateWatchStore,editRule } from '../src/watchCore';
+import { addRule, emptyWatch, evaluateWatch, setRuleState, markReviewed, removeRule, validateWatchStore,editRule,previewRule,ruleFingerprint } from '../src/watchCore';
 import { ToolCallLedger,currentLiveWork } from '../src/liveCore';
 import { parseMusicRequest } from '../src/musicCore';
 import { gmailText, buildRaw, mailboxAddress, describeList } from '../src/gmailCore';
@@ -682,6 +682,18 @@ check('English is not Spanish', !looksSpanish("Sure, what do you want me to do n
   check('watch once rule dedupes across days',evaluateWatch(first,two.items,'2027-01-04').alerts.length===1);
   check('watch retains unreviewed history beyond month',evaluateWatch(first,two.items,'2027-03-01').alerts.length===1);
   check('watch editing forces draft and preserves identity',editRule(first,'r',{title:'Edited',kind:'waiting',days:2}).rules[0].state==='draft'&&editRule(first,'r',{title:'Edited',kind:'waiting',days:2}).rules[0].id==='r');
+}
+
+{
+  const a=newAssignment([],{title:'Office',followUp:'2027-01-01'},'a',1);
+  const r=addRule(emptyWatch(),{title:'Review',kind:'follow_up',assignmentId:'a'},'r',1).store;
+  const original=JSON.stringify(r),p=previewRule(r,a.items,'r','2027-01-01');
+  check('automation preview is read-only and counts matches',p.count===1&&p.scope==='Office'&&JSON.stringify(r)===original);
+  check('automation preview fingerprint changes after edit',ruleFingerprint(editRule(r,'r',{title:'Changed',kind:'overdue',days:2}).rules[0])!==p.fingerprint);
+  let denied=false;try{previewRule(r,[],'r','2027-01-01');}catch{denied=true;}
+  check('automation missing scope cannot activate',denied);
+  const active=evaluateWatch(setRuleState(r,'r','active','2027-01-01'),a.items,'2027-01-01');
+  check('automation preview does not count duplicate alerts',previewRule(active,a.items,'r','2027-01-01').count===0);
 }
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);
