@@ -355,6 +355,10 @@ check('mode pack: 1 added, 2 rejected', imp.added.length === 1 && imp.added[0].i
   check('offline help', o('I need help')?.action?.type === 'emergency');
   check('offline shortcut by name', o('lights off')?.action?.name === 'Lights Off');
   check('offline unknown', o('who won the game last night') === null);
+  check('offline negated command is not executed',o("don't call Mom")===null);
+  check('offline shortcut mention not executed',o('what does lights off mean')===null);
+  check('offline BeyondRep alias',o('show my BeyondRep workout')?.action?.type==='repwright_status');
+  check('duration does not match word suffix',parseDuration('someone minute')===null);
 }
 
 // --- 0.13.0: people, reading, catch-up, recap ---

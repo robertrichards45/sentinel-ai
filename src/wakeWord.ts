@@ -18,6 +18,7 @@ import { wake } from './triggers';
 import { note } from './diary';
 import { wakeUp } from './quiet';
 import { cannotInterruptOthers } from './wakeWordCore';
+import {VoiceGeneration,canWake} from './voiceLifecycleCore';
 
 const WAKE = /\b(hey|hi|hay|okay|ok)[\s,.!]*(alice|alyce|alis|allis|elise|alys)\b/i;
 export const heardWakeWord = (t: string) => WAKE.test(t);
@@ -31,12 +32,18 @@ let startedAt = 0;
 let quickFails = 0;
 let pauseUntil = 0;
 let waitForForeground = false;
+let requested=false;
+let permissionPending=false;
+let wakePending=false;
+let wakeHandoff:ReturnType<typeof setTimeout>|null=null;
+const generation=new VoiceGeneration();
+function cancelHandoff(){generation.invalidate();wakePending=false;if(wakeHandoff){clearTimeout(wakeHandoff);wakeHandoff=null;}}
 onSpeaking((on) => { speaking = on; });
 
 const aliceBusy = () => isDeepAsleep() || speaking || appMicBusy() || glassesVoiceActive() || (live.state !== 'off' && live.state !== 'error');
 
 function start() {
-  if (running || !enabled || aliceBusy() || waitForForeground || Date.now() < pauseUntil) return;
+  if (running || !enabled || !requested || wakePending || aliceBusy() || waitForForeground || Date.now() < pauseUntil) return;
   running = true; startedAt = Date.now();
   if (AppState.currentState !== 'active') note('wake-start-bg', {});
   try {
@@ -50,7 +57,7 @@ function start() {
       // Keep Bluetooth glasses in music-quality mode and don't stop other audio.
       iosCategory: { category: 'playAndRecord', categoryOptions: ['defaultToSpeaker', 'allowBluetoothA2DP', 'mixWithOthers'], mode: 'default' },
     });
-  } catch { running = false; }
+  } catch { running = false;quickFails++;if(quickFails>=3){pauseUntil=Date.now()+60000;quickFails=0;} }
 }
 function stop() {
   if (!running) return;
@@ -60,16 +67,16 @@ function stop() {
 
 ExpoSpeechRecognitionModule.addListener('result', (ev: any) => {
   const text = (ev?.results ?? []).map((r: any) => r?.transcript ?? '').join(' ');
-  if (!heardWakeWord(text) || Date.now() - lastWake < 4000) return;
-  lastWake = Date.now();
+  if (!heardWakeWord(text)||!canWake({enabled:enabled&&requested,running,busy:aliceBusy(),pending:wakePending,deep:isDeepAsleep(),elapsed:Date.now()-lastWake}))return;
+  lastWake=Date.now();wakePending=true;const token=generation.begin();
   note('wake-word');
-  wakeUp();
   stop();
-  setTimeout(wake, 500); // let iOS release the microphone before Alice opens it
+  wakeHandoff=setTimeout(()=>{wakeHandoff=null;if(!generation.current(token))return;wakePending=false;if(!enabled||!requested||aliceBusy()||isDeepAsleep())return;wakeUp();wake();},500); // let iOS release the microphone before Alice opens it
 });
 // If recognition keeps ending straight away, back off instead of restarting every second (each restart
 // reconfigures the iPhone's audio, which can upset Bluetooth audio devices).
 function ended() {
+  if(!running)return; // deliberate abort or duplicate native end/error event
   running = false;
   // The matching native `end` event follows an audio-session error. Do not let it schedule another
   // background attempt after iOS has told us activation is impossible there.
@@ -82,6 +89,7 @@ function ended() {
 }
 ExpoSpeechRecognitionModule.addListener('end', ended);
 ExpoSpeechRecognitionModule.addListener('error', (e: any) => {
+  if(!running)return;
   if (e?.error === 'interrupted') wakeInterrupted();
   // Apple does not allow a background app to activate a session that would interrupt another app.
   // Retrying once a second only repeats the same failure and churns the Bluetooth route. Wait until
@@ -96,30 +104,28 @@ ExpoSpeechRecognitionModule.addListener('error', (e: any) => {
   if (e?.error && e.error !== 'no-speech' && e.error !== 'aborted') note('wake-error', { error: e.error, msg: e.message });
 });
 
-async function setEnabled(on: boolean) {
-  if (on === enabled) return;
-  if (on) {
-    const p = await ExpoSpeechRecognitionModule.requestPermissionsAsync().catch(() => null);
-    if (!p?.granted) return;
-    enabled = true;
-    // Supervisor: (re)start when idle, step aside when Alice is busy.
-    timer = setInterval(() => { if (aliceBusy()) stop(); else start(); }, 1000);
+async function setEnabled(on:boolean){
+  requested=on;
+  if(!on){cancelHandoff();enabled=false;if(timer){clearInterval(timer);timer=null;}stop();return;}
+  if(enabled||permissionPending)return;
+  permissionPending=true;
+  try{
+    const p=await ExpoSpeechRecognitionModule.requestPermissionsAsync().catch(()=>null);
+    if(!requested||!getSettings().heyAlice||!p?.granted)return;
+    enabled=true;
+    if(!timer)timer=setInterval(()=>{if(aliceBusy())stop();else start();},1000);
     start();
-  } else {
-    enabled = false;
-    if (timer) { clearInterval(timer); timer = null; }
-    stop();
-  }
+  }finally{permissionPending=false;}
 }
 
 onSettings((s) => { setEnabled(!!s.heyAlice); });
 export const wakeWordReady = () => setEnabled(!!getSettings().heyAlice);
 /** For self-repair: is "Hey Alice" supposed to be on, and has it been idle (not listening) too long? */
 export const wakeWordHealth = () => ({ enabled, running, idleMs: running ? 0 : Date.now() - startedAt, busy: aliceBusy(), paused: waitForForeground || Date.now() < pauseUntil });
-export function restartWakeWord() { stop(); waitForForeground = false; pauseUntil = 0; quickFails = 0; setTimeout(() => { if (enabled && !aliceBusy()) start(); }, 300); }
+export function restartWakeWord() { cancelHandoff();stop(); waitForForeground = false; pauseUntil = 0; quickFails = 0; setTimeout(() => { if (enabled && !aliceBusy()) start(); }, 300); }
 
 // "Stop listening": mic fully off (orange dot goes away) until you wake her; then Hey Alice comes back.
-whenSleeping(() => { if (isDeepAsleep()) { stop(); keepAliveOff(); note('wake-paused-by-user', {}); } });
+whenSleeping(() => { cancelHandoff();if (isDeepAsleep()) { stop(); keepAliveOff(); note('wake-paused-by-user', {}); } });
 whenWoken(() => { setTimeout(() => { if (enabled && !aliceBusy()) start(); updateKeepAlive(); }, 500); });
 setLiveCheck(() => live.state !== 'off' && live.state !== 'error');
 

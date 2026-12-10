@@ -19,8 +19,9 @@ import { takingNotes, currentMeeting, stopNotes } from './meetingNotes';
 import { offlineNow } from './netState';
 import { offlineTurn } from './offline';
 import { live, liveReady } from './live';
-import { streamStart, streamFrames, streamEnd, streaming } from './glassesStream';
-import { getSettings } from './settings';
+import { streamStart, streamFrames, streamEnd, streamAbort, streaming } from './glassesStream';
+import { getSettings,onSettings } from './settings';
+import {VoiceGeneration,canFollowUp} from './voiceLifecycleCore';
 import { onSpeaking, stopSpeaking, speak } from './voice';
 import { setSessionCheck } from './micState';
 import { isAsleep, wakeUp, whenSleeping } from './quiet';
@@ -35,6 +36,9 @@ const SILENCE_END_MS = 900; // pause that ends your turn
 const FOLLOW_UP_MS = 7000; // how long Alice waits for a follow-up before ending the conversation
 const MAX_TURN_MS = 30000;
 
+const generation=new VoiceGeneration();
+let sessionToken=0;
+const current=(t:number)=>generation.current(t)&&!isAsleep()&&!getSettings().privacyMode;
 let recording = false;
 let frames: Uint8Array[] = [];
 let session = false; // Alice is driving the glasses' mic (conversation mode)
@@ -45,7 +49,7 @@ let liveIdle: ReturnType<typeof setTimeout> | null = null;
 let spoke = 0; // ms of speech in this turn
 let quiet = 0; // ms of trailing silence
 let followUpTimer: ReturnType<typeof setTimeout> | null = null;
-export const glassesVoiceActive = () => recording;
+export const glassesVoiceActive = () => session||recording||processing;
 /** A glasses-button conversation is in progress (the glasses keep their busy flag up the whole time). */
 export const glassesSessionActive = () => session || recording || processing;
 
@@ -64,6 +68,8 @@ function warmLive() {
 }
 
 function startTurn() {
+  if(getSettings().privacyMode||isAsleep())return;
+  sessionToken=generation.begin();
   recording = true; frames = []; spoke = 0; quiet = 0;
   // Stream your voice into the live conversation while you talk (no speech-to-text step afterwards).
   if (liveWanted() && liveUp()) streamStart();
@@ -71,6 +77,7 @@ function startTurn() {
 }
 
 function endSession() {
+  generation.invalidate();streamAbort();recording=false;frames=[];
   if (followUpTimer) { clearTimeout(followUpTimer); followUpTimer = null; }
   // Close the glasses' live conversation after 90 s without use (saves AI cost; reopening takes ~1.5 s).
   if (liveByGlasses) { if (liveIdle) clearTimeout(liveIdle); liveIdle = setTimeout(() => { if (liveByGlasses && !session) { liveByGlasses = false; live.stop(); } }, 90000); }
@@ -79,42 +86,51 @@ function endSession() {
   cmd('micOff').then(() => cmd('endSession'));
 }
 
-async function followUp() {
+async function followUp(t:number) {
   // After Alice has finished speaking, open the glasses mic again for a follow-up.
   // Wait until Alice has finished talking (normal voice or live conversation), plus a short gap, so the
   // glasses' mic doesn't pick up her own voice.
-  while (speaking || live.state === 'speaking' || live.state === 'thinking') await new Promise((r) => setTimeout(r, 200));
-  await new Promise((r) => setTimeout(r, 500));
-  if (!session || isAsleep()) { endSession(); return; }
+  const started=Date.now(),busy=()=>speaking||live.state==='speaking'||live.state==='thinking';
+  while(current(t)&&session&&busy()&&Date.now()-started<30000)await new Promise(r=>setTimeout(r,200));
+  if(!current(t)||!session)return;
+  if(!canFollowUp(current(t),busy(),Date.now()-started)){endSession();return;}
+  await new Promise(r=>setTimeout(r,500));
+  if(!current(t)||!session||busy())return;
   await cmd('micOn');
+  if(!current(t)||!session){await cmd('micOff');return;}
   startTurn();
   followUpTimer = setTimeout(() => { if (recording && spoke === 0) { recording = false; emit('state', 'idle'); endSession(); } }, FOLLOW_UP_MS);
 }
 
 async function finish() {
   if (!recording || processing) return;
+  const t=sessionToken;
   recording = false;
   processing = true; // claim the turn before any await, so the glasses' own "mic off" signal doesn't end the session
   if (followUpTimer) { clearTimeout(followUpTimer); followUpTimer = null; }
   try {
     if (session) await cmd('micOff');
+    if(!current(t))return;
     const f = frames; frames = [];
     const said = f.filter((x) => !isSilent(x)).length;
     const wasStreaming = streaming();
-    if (said < 5 || getSettings().privacyMode) { if (wasStreaming) await streamEnd(); emit('state', 'idle'); endSession(); return; } // nothing said
+    if (said < 5 || getSettings().privacyMode) { if (wasStreaming) streamAbort(); emit('state', 'idle'); endSession(); return; } // nothing said
     heard = true; emit('state', 'thinking');
     const tEnd = Date.now();
     if (wasStreaming && liveUp()) {
       // Fastest path: the AI already heard you live; just tell it you're done.
       await streamEnd();
+      if(!current(t))return;
       const t0 = Date.now();
-      while (Date.now() - t0 < 4000 && live.state === 'listening') await new Promise((r) => setTimeout(r, 80));
+      while (current(t)&&Date.now() - t0 < 4000 && live.state === 'listening') await new Promise((r) => setTimeout(r, 80));
+      if(!current(t))return;
       if (live.state === 'speaking' || live.state === 'thinking') {
         const first = await waitLiveReply();
         note('reply-timing', { path: 'live-stream', firstVoiceMs: first ? first - tEnd : null });
         return;
       }
-      note('stream-no-reply'); // the AI didn't pick it up: fall back to speech-to-text below
+      // Audio was already submitted. Do not automatically replay a potentially actionable request.
+      note('stream-no-reply');emit('error','No reply confirmed. Please check the result before repeating your request.');endSession();return;
     }
     note('glasses-turn', { speechMs: spoke, frames: f.length });
     const audio = { mime: 'audio/ogg', base64: Buffer.from(opusToOgg(f)).toString('base64') };
@@ -126,13 +142,14 @@ async function finish() {
     if (liveIdle) { clearTimeout(liveIdle); liveIdle = null; }
     if (useLive || (live.state !== 'off' && live.state !== 'error')) {
       const [text, ready] = await Promise.all([transcribeAudio(audio), liveReady()]); // in parallel
+      if(!current(t))return;
       const tHeard = Date.now();
-      if (text && ready) { live.sendText(text); const first = await waitLiveReply(); note('reply-timing', { path: 'live', transcribeMs: tHeard - tEnd, firstVoiceMs: first ? first - tEnd : null }); }
-      else if (text) { const ex = await ask({ text }); emit('exchange', ex); note('reply-timing', { path: 'fallback', liveReady: ready, totalMs: Date.now() - tEnd }); }
+      if (text && ready) { if(!live.sendText(text)){emit('error','Conversation disconnected before the request was sent.');endSession();return;} const first = await waitLiveReply(); note('reply-timing', { path: 'live', transcribeMs: tHeard - tEnd, firstVoiceMs: first ? first - tEnd : null }); }
+      else if (text) { const ex = await ask({ text }); if(current(t))emit('exchange', ex); note('reply-timing', { path: 'fallback', liveReady: ready, totalMs: Date.now() - tEnd }); }
       else note('reply-timing', { path: 'live', heard: false, transcribeMs: tHeard - tEnd });
     } else {
       const ex = await ask({ audioData: audio });
-      emit('exchange', ex);
+      if(current(t))emit('exchange', ex);
       note('reply-timing', { path: 'classic', totalMs: Date.now() - tEnd });
     }
   } catch (e: any) {
@@ -142,7 +159,7 @@ async function finish() {
   } finally {
     processing = false; emit('state', 'idle');
     // Listen for a follow-up (also after the fast streaming path, which returns early).
-    if (session && !isAsleep()) setTimeout(followUp, 300); else if (isAsleep()) endSession();
+    if (session && current(t)) setTimeout(()=>{void followUp(t);},300); else if (isAsleep()||getSettings().privacyMode) endSession();
   }
 }
 
@@ -156,6 +173,7 @@ async function waitLiveReply(): Promise<number | null> {
 }
 
 glasses.on((e: any) => {
+  if(getSettings().privacyMode)return;
   // Taking meeting notes: the glasses button means "stop notes" (ignore the first few seconds).
   if (takingNotes()) {
     if (e.kind === 'busy' && e.on && Date.now() - (currentMeeting()?.started ?? 0) > 5000) {
@@ -179,25 +197,27 @@ glasses.on((e: any) => {
   if (e.kind === 'busy' && e.on && drive() && !session && !recording && !processing) {
     // Button pressed: answer it the way the official app does, then switch the glasses mic on.
     wakeUp(); // pressing the button is you asking for Alice
-    session = true; heard = false;
+    session = true; heard = false;sessionToken=generation.begin();const t=sessionToken;
     warmLive();
-    cmd('ackButton').then(() => setTimeout(() => { if (session) cmd('micOn'); }, 300));
+    cmd('ackButton').then(() => setTimeout(() => { if (session&&current(t)) void cmd('micOn'); }, 300));
   } else if (e.kind === 'busy' && !e.on && session && !recording && !processing && !heard) {
     endSession(); // glasses closed the session before anything was said (or it was only a photo)
   } else if (e.kind === 'voice') {
-    if (e.on) { if (!recording && !processing) startTurn(); }
+    if (e.on) { if (!recording && !processing&&!isAsleep()) startTurn(); }
     else finish();
   } else if (e.kind === 'voiceAudio') {
     if (processing) return; // still answering the last turn
     if (isAsleep() && !session) return; // you told her to stop listening
     if (!recording) startTurn(); // start record missed
-    frames.push(...e.frames);
-    streamFrames(e.frames);
-    for (const f of e.frames) {
+    if(!recording)return;
+    const incoming=(e.frames as Uint8Array[]).slice(0,Math.max(0,750-frames.length));
+    frames.push(...incoming);
+    streamFrames(incoming);
+    for (const f of incoming) {
       if (isSilent(f)) quiet += FRAME_MS; else { spoke += FRAME_MS; quiet = 0; if (followUpTimer) { clearTimeout(followUpTimer); followUpTimer = null; } }
     }
     // In conversation mode Alice decides when you've finished (the glasses keep streaming until told to stop).
-    if (session && ((spoke >= 300 && quiet >= SILENCE_END_MS) || frames.length * FRAME_MS >= MAX_TURN_MS)) finish();
+    if ((session&&spoke>=300&&quiet>=SILENCE_END_MS)||frames.length*FRAME_MS>=MAX_TURN_MS)void finish();
   } else if (e.kind === 'voiceEnd') {
     finish();
   }
@@ -206,9 +226,11 @@ glasses.on((e: any) => {
 setSessionCheck(glassesSessionActive);
 
 // "Stop listening": close the glasses conversation right away and stop the live session it opened.
-whenSleeping(() => {
+function stopGlasses(){
   recording = false; frames = [];
   endSession();
   if (liveByGlasses) { liveByGlasses = false; live.stop(); }
   emit('state', 'idle');
-});
+}
+whenSleeping(stopGlasses);
+onSettings(s=>{if(s.privacyMode)stopGlasses();});
