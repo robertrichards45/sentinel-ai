@@ -24,3 +24,26 @@ export function pickShortcut(asked: string, saved: string[]): string {
   }
   return score >= 0.5 ? best : asked.trim();
 }
+
+/** Keep legacy fuzzy suggestions separate from execution. Exact configured names only for shortcuts. */
+export function exactShortcut(asked:string,saved:string[]):string|null{
+ const key=asked.trim().toLowerCase().replace(/\s+/g,' ');
+ if(!key)return null;
+ const hits=saved.filter(s=>s.trim().toLowerCase().replace(/\s+/g,' ')===key);
+ return hits.length===1?hits[0]:null;
+}
+export type Selection<T>={kind:'found';value:T}|{kind:'missing'}|{kind:'ambiguous'};
+function select<T>(hits:T[]):Selection<T>{return hits.length===1?{kind:'found',value:hits[0]}:hits.length?{kind:'ambiguous'}:{kind:'missing'};}
+const listKey=(s:string)=>s.trim().toLowerCase().replace(/\s+/g,' ').replace(/^(my|the)\s+/,'').replace(/\s+list$/,'').trim();
+export function selectList<T extends {title?:string}>(lists:T[],want:string):Selection<T>{
+ const key=listKey(want);if(!key)return {kind:'missing'};
+ const exact=lists.filter(l=>listKey(l.title??'')===key);
+ if(exact.length)return select(exact);
+ const group=Object.values(ALIAS).find(g=>g.includes(key));
+ return select(group?lists.filter(l=>group.includes(listKey(l.title??''))):[]);
+}
+export function selectOpenItem<T extends {title?:string;completed?:boolean}>(items:T[],wanted:string):Selection<T>{
+ const key=wanted.trim().toLowerCase().replace(/\s+/g,' ');
+ if(!key)return {kind:'missing'};
+ return select(items.filter(x=>x.completed===false&&typeof x.title==='string'&&x.title.trim().toLowerCase().replace(/\s+/g,' ')===key));
+}
