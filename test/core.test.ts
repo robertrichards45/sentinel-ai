@@ -11,7 +11,7 @@ import { planOrder, storeLink } from '../src/shopCore';
 import { parseForesight } from '../src/foresightCore';
 import { calendarConflicts } from '../src/calendarConflictCore';
 import { newAssignment, changeAssignment, assignmentSummary, validDue,dependencyProblems,sortAssignments } from '../src/assignmentCore';
-import { addRule, emptyWatch, evaluateWatch, setRuleState, markReviewed, removeRule, validateWatchStore } from '../src/watchCore';
+import { addRule, emptyWatch, evaluateWatch, setRuleState, markReviewed, removeRule, validateWatchStore,editRule } from '../src/watchCore';
 import { ToolCallLedger,currentLiveWork } from '../src/liveCore';
 import { parseMusicRequest } from '../src/musicCore';
 import { gmailText, buildRaw, mailboxAddress, describeList } from '../src/gmailCore';
@@ -661,6 +661,27 @@ check('English is not Spanish', !looksSpanish("Sure, what do you want me to do n
   check('context history budget enforced',boundedHistory(history,2500).reduce((n,x)=>n+x.text.length,0)<=2500);
   const now=new Date(2026,2,9,12),range=dateRange('yesterday',now);
   check('recall yesterday uses local midnight across DST',!!range&&new Date(range[0]).getHours()===0&&new Date(range[0]).getDate()===8&&new Date(range[1]).getDate()===9);
+}
+
+{
+  const one=newAssignment([],{title:'Follow up with office',due:'2027-01-10',followUp:'2027-01-03'},'a',1);
+  const two=newAssignment(one.items,{title:'Other',followUp:'2027-01-03'},'b',2);
+  check('assignment follow-up independent of deadline',assignmentSummary(two.items,'2027-01-03').followUps===2&&assignmentSummary(two.items,'2027-01-03').overdue===0);
+  const clear=changeAssignment(two.items,'a',{due:null,followUp:null},3);
+  check('assignment explicit clear preserves unrelated fields',!clear.assignment.due&&!clear.assignment.followUp&&clear.assignment.title===one.assignment.title);
+  check('assignment follow-up input validates',validateAction({type:'assignment_create',title:'x',followUp:'2027-02-30'},[])===null&&validateAction({type:'assignment_update',ref:'x',followUp:null},[])?.type==='assignment_update');
+  check('completed follow-up excluded',assignmentSummary(changeAssignment(two.items,'a',{status:'done'},3).items,'2027-01-03').followUps===1);
+}
+
+{
+  const one=newAssignment([],{title:'Office',followUp:'2027-01-03'},'a',1);
+  const two=newAssignment(one.items,{title:'Other',followUp:'2027-01-03'},'b',2);
+  const rule=setRuleState(addRule(emptyWatch(),{title:'Office',kind:'follow_up',assignmentId:'a',cadence:'once'},'r',1).store,'r','active','2027-01-01');
+  const first=evaluateWatch(rule,two.items,'2027-01-03');
+  check('watch follow-up scope only specified assignment',first.alerts.length===1&&first.alerts[0].assignmentId==='a');
+  check('watch once rule dedupes across days',evaluateWatch(first,two.items,'2027-01-04').alerts.length===1);
+  check('watch retains unreviewed history beyond month',evaluateWatch(first,two.items,'2027-03-01').alerts.length===1);
+  check('watch editing forces draft and preserves identity',editRule(first,'r',{title:'Edited',kind:'waiting',days:2}).rules[0].state==='draft'&&editRule(first,'r',{title:'Edited',kind:'waiting',days:2}).rules[0].id==='r');
 }
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);

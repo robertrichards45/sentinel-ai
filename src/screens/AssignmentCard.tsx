@@ -4,7 +4,7 @@ import {assignments} from '../assignments';
 import {Assignment,AssignmentStatus,assignmentSummary,localDate,sortAssignments,dependencyProblems,assignmentPriorities} from '../assignmentCore';
 import {Btn,Card,C,F,S} from '../ui';
 export function AssignmentCard(){
-  const [items,setItems]=useState<Assignment[]>([]),[loaded,setLoaded]=useState(false),[title,setTitle]=useState(''),[due,setDue]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[expanded,setExpanded]=useState(false);
+  const [items,setItems]=useState<Assignment[]>([]),[loaded,setLoaded]=useState(false),[title,setTitle]=useState(''),[due,setDue]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[expanded,setExpanded]=useState(false),[followUp,setFollowUp]=useState(''),[editing,setEditing]=useState<string|null>(null),[editDue,setEditDue]=useState(''),[editFollow,setEditFollow]=useState(''),[editNext,setEditNext]=useState('');
   useEffect(()=>{
     let alive=true;const unsubscribe=assignments.on(v=>{if(alive){setItems(v);setLoaded(true);}});
     assignments.list().then(v=>{if(alive){setItems(v);setLoaded(true);}}).catch(e=>{if(alive)setError(String(e?.message??e));});
@@ -14,14 +14,16 @@ export function AssignmentCard(){
   const act=async(fn:()=>Promise<unknown>)=>{
     if(busy)return;setBusy(true);setError('');try{await fn();}catch(e:any){setError(String(e?.message??e));}finally{setBusy(false);}
   };
-  const add=()=>act(async()=>{await assignments.create({title,...(due.trim()?{due:due.trim()}:{})});setTitle('');setDue('');});
+  const add=()=>act(async()=>{await assignments.create({title,...(due.trim()?{due:due.trim()}:{}),...(followUp.trim()?{followUp:followUp.trim()}:{})});setTitle('');setDue('');setFollowUp('');});
   const update=(id:string,status:AssignmentStatus)=>act(()=>assignments.update(id,{status}));
   return <Card title="Assignments">
-    <Text style={S.dim}>{loaded?summary.open.length+' active · '+summary.waiting+' waiting · '+summary.overdue+' overdue · '+summary.blocked+' blocked':'Loading local assignments…'}</Text>
+    <Text style={S.dim}>{loaded?summary.open.length+' active · '+summary.waiting+' waiting · '+summary.overdue+' overdue · '+summary.blocked+' blocked · '+summary.followUps+' follow-ups due':'Loading local assignments…'}</Text>
     {loaded&&!summary.open.length?<Text style={S.dim}>Track follow-ups and ongoing responsibilities here. Tracking does not perform external actions.</Text>:null}
     {visible.map(x=><View key={x.id} style={{gap:5,paddingVertical:8}}>
       <Text style={{fontFamily:F.semibold,color:C.ink,fontSize:15}}>{x.title}</Text>
       <Text style={{fontFamily:F.regular,color:x.due&&x.due<today&&x.status!=='done'?C.red:C.sub,fontSize:13}}>{x.status==='done'?'Completed':x.status==='waiting'?'Waiting':'Open'}{x.due?' · Due '+x.due:''}{' · '+(x.priority??'normal')+' priority'}</Text>
+      {x.followUp?<Text style={{color:x.status!=='done'&&x.followUp<=today?C.red:C.sub}}>Follow up: {x.followUp}</Text>:null}
+      {editing===x.id?<View style={{gap:6}}>{[{label:'Due date',value:editDue,change:setEditDue},{label:'Follow-up date',value:editFollow,change:setEditFollow},{label:'Next step',value:editNext,change:setEditNext}].map(field=><TextInput key={field.label} value={field.value} onChangeText={field.change} placeholder={field.label+' (blank clears)'} placeholderTextColor={C.faint} accessibilityLabel={field.label} style={{color:C.ink,padding:8,borderWidth:1,borderColor:C.faint,borderRadius:10}}/>)}<Btn title="Save details" disabled={busy} onPress={()=>{void act(async()=>{await assignments.update(x.id,{due:editDue.trim()||null,followUp:editFollow.trim()||null,nextStep:editNext});setEditing(null);});}}/><Btn kind="ghost" title="Cancel edit" onPress={()=>setEditing(null)}/></View>:<Btn kind="ghost" title="Edit details" onPress={()=>{setEditing(x.id);setEditDue(x.due??'');setEditFollow(x.followUp??'');setEditNext(x.nextStep??'');}}/>}
       {x.nextStep?<Text style={S.dim}>Next: {x.nextStep}</Text>:null}
       {dependencyProblems(items,x).length?<Text style={{color:C.red}}>Blocked by: {dependencyProblems(items,x).join(', ')}</Text>:null}
       {x.dependencyIds?.length?<Text style={S.dim}>Prerequisites: {x.dependencyIds.map(id=>items.find(a=>a.id===id)?.title??'Missing').join(', ')}</Text>:null}
@@ -37,6 +39,7 @@ export function AssignmentCard(){
     {error?<Text style={{color:C.red,fontFamily:F.regular}}>{error}</Text>:null}
     <TextInput value={title} onChangeText={setTitle} placeholder="New assignment" placeholderTextColor={C.faint} accessibilityLabel="Assignment title" maxLength={160} style={{color:C.ink,fontFamily:F.regular,padding:10,borderWidth:1,borderColor:C.faint,borderRadius:12}}/>
     <TextInput value={due} onChangeText={setDue} placeholder="Due date (optional YYYY-MM-DD)" placeholderTextColor={C.faint} accessibilityLabel="Assignment due date" maxLength={10} style={{color:C.ink,fontFamily:F.regular,padding:10,borderWidth:1,borderColor:C.faint,borderRadius:12}}/>
+    <TextInput value={followUp} onChangeText={setFollowUp} placeholder="Follow-up (optional YYYY-MM-DD)" placeholderTextColor={C.faint} accessibilityLabel="Follow-up date" maxLength={10} style={{color:C.ink,padding:10,borderWidth:1,borderColor:C.faint,borderRadius:12}}/>
     <Btn title="Track assignment" disabled={busy||!loaded||!title.trim()} onPress={()=>{void add();}}/>
   </Card>;
 }
