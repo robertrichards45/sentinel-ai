@@ -137,5 +137,5 @@ export async function updateSettings(patch: Partial<Settings>) {
 }
 export function onSettings(fn: (s: Settings) => void) {
   listeners.add(fn);
-  return () => listeners.delete(fn);
+  return () => { listeners.delete(fn); };
 }

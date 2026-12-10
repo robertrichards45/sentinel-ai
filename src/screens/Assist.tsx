@@ -95,7 +95,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
   useEffect(() => onSpeaking(setSpeakingState), []);
 
   const run = async (o: Parameters<typeof ask>[0]) => {
-    const scope=contextRevision();setBusy(true);setErr('');
+    const scope=contextRevision();if(busy)return;setBusy(true);setErr('');
     try {const ex=await ask({file:restricted?undefined:attached??undefined,...o,modeId:mode.id,isCurrent:()=>scope===contextRevision()});if(scope===contextRevision())setLog(l=>[ex,...l].slice(0,30));}
     catch(e:any){if(scope===contextRevision())setErr(String(e?.message??e));}
     finally { setBusy(false); }
