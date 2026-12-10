@@ -104,3 +104,8 @@ This is a public-safe engineering checkpoint, not the complete owner directive. 
 
 ## Batch 28 checkpoint
 - Batch 27 offline validation passed and merged. Batch 26 native workflow completed (iOS and Android publication, provider live test skipped). Contacts now resolve unambiguous exact name/nickname or unique fallback, reject malformed and ambiguous phone numbers, review exact destination before model-proposed calls/texts and recheck before dispatch. Timer/alarm actions review exact duration/time, reject past explicit dates instead of rolling them forward, and tag new notifications by type. Cancellation selects one target by default or explicitly requested bulk scope, excludes recap/watch notifications, checks target again and reports partial progress. Legacy untyped alarms require explicit all-scope cancellation; direct emergency flow otherwise unchanged. Foreground timer speech uses local voice. Added offline regression tests; real contact permissions, native dialer/SMS, notification delivery and actual phone audio remain unverified. No paid provider requests initiated.
+
+
+## Batch 29 checkpoint
+- Prevent silent loss of saved notes at the 500-note limit; accept image-only notes but reject empty notes. Generate collision-resistant fact and note identities with a deterministic collision fallback. Reject duplicate stored identities and malformed optional metadata while preserving unreadable files.
+- Watchtower accepts an identical repeated draft idempotently but refuses a conflicting rule with the same name; duplicate normalized stored names fail closed. Added eight offline regression checks. CI and native device verification are separate gates; no live provider calls were made.
