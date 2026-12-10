@@ -86,7 +86,7 @@ export async function placesNear(q: string, lat?: number, lon?: number): Promise
 }
 
 /** Readable text of a public web page, fetched by Alice's server. */
-export async function readUrl(url: string): Promise<{ title: string; text: string }> {
+export async function readUrl(url: string): Promise<{ title: string; text: string; sourceUrl?:string }> {
   return call('/v1/read', { url }, 25000);
 }
 

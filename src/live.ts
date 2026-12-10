@@ -139,6 +139,7 @@ class LiveSession {
   private handle: string | undefined;
   private endpoints: string[] = [];
   private model = '';
+  private sessionMode='general';
   /** Which AI runs this conversation: OpenAI Realtime or Gemini Live (the server decides). */
   provider: 'gemini' | 'openai' = 'gemini';
   private token = '';
@@ -183,6 +184,7 @@ class LiveSession {
   async start(opts: { mic?: boolean } = {}) {
     if (this.closing || getSettings().privacyMode || (this.state !== 'off' && this.state !== 'error')) return;
     const epoch=++this.epoch;
+    this.sessionMode=getSettings().activeMode;
     this.toolEpoch++;this.toolLedger=new ToolCallLedger();
     this.toolsThisTurn={};this.muted=false;this.turnDone=true;this.youBuf='';this.aliceBuf='';
     this.useMic = opts.mic !== false;
@@ -239,7 +241,7 @@ class LiveSession {
 
   private setupMessage(url = '') {
     const s = getSettings();
-    const mode = allModes().find((m) => m.id === s.activeMode) ?? allModes()[0];
+    const mode = allModes().find((m) => m.id === this.sessionMode) ?? allModes()[0];
     const voice = NATURAL.includes((s.modeVoices[mode.id] || s.voice)) ? (s.modeVoices[mode.id] || s.voice) : 'Sulafat';
     const tone = VOICE_STYLES.find((v) => v.id === s.voiceStyle);
     if (this.role === 'speaker') return { setup: {
@@ -262,8 +264,8 @@ class LiveSession {
       'When a request needs one of your tools, call the tool right away in the same turn. Do not say you will do it later and do not ask for details the tool can work out itself.',
       `Today is ${new Date().toLocaleString('en-US', { dateStyle: 'full', timeStyle: 'short' })}. For news, sports, scores, prices, people in the news, releases or anything that may have happened or changed recently, ALWAYS search first (Google Search, or the look_up tool) and answer from what you find. You DO have live internet access; never say you cannot access current information.`,
       (s.shortcuts ?? []).length ? `The user's Siri Shortcuts you can run with run_shortcut (lights, thermostat, scenes and more): ${s.shortcuts.join(', ')}. Match what they ask to the closest one.` : 'The run_shortcut tool runs any Siri Shortcut by name (smart home and other apps).',
-      vocabHint(200) ? `Names and words this user often says (their contacts, people, places). Their audio comes through glasses and can be unclear: when a word sounds close to one of these, it IS that one (e.g. a name that sounds like "college" may be "Kylee" if Kylee is listed): ${vocabHint(200)}. If you're unsure of a name, ask them to spell it, then call learn_word.` : 'If you are unsure of a name the user says, ask them to spell it, then call learn_word so you hear it right next time.',
-      peopleNames().length ? `People the user has told you about (use person_info for details): ${peopleNames().slice(-40).join(', ')}.` : '',
+      !isAdvisoryMode(mode.id)&&s.memoryEnabled&&vocabHint(200) ? `Names and words this user often says (their contacts, people, places). Their audio comes through glasses and can be unclear: when a word sounds close to one of these, it IS that one (e.g. a name that sounds like "college" may be "Kylee" if Kylee is listed): ${vocabHint(200)}. If you're unsure of a name, ask them to spell it, then call learn_word.` : 'If you are unsure of a name the user says, ask them to spell it, then call learn_word so you hear it right next time.',
+      !isAdvisoryMode(mode.id)&&s.memoryEnabled&&peopleNames().length ? `People the user has told you about (use person_info for details): ${peopleNames().slice(-40).join(', ')}.` : '',
       'Smart home: if Home Assistant is connected use home_control; custom connections: webhook; IFTTT: ifttt. Otherwise, smart home (lights, thermostat, locks, scenes) and connected apps (remote-start the car, garage door, robot vacuum, etc. — FordPass, Uconnect, myChevrolet, Toyota, Tesla, Ring, Hue and many others add actions to the Shortcuts app): use run_shortcut with the matching Siri Shortcut; if none fits, tell them to make one in the Shortcuts app (it can control anything in the Home app) and add its name in Settings.',
       `Connected services: ${[s.homeAssistantUrl ? 'Home Assistant' : '', ...(s.webhooks ?? []).map((w) => w.name)].filter(Boolean).join(', ') || 'none yet (Settings, Connections)'}.`,
       'If the user says they need help, are hurt, in danger or it is an emergency, call the emergency tool at once, then ask if they want 911. Only call call_911 after they say yes.',
@@ -407,7 +409,7 @@ class LiveSession {
   private openaiSession() {
     const g: any = this.setupMessage().setup;
     const s = getSettings();
-    const mode = allModes().find((m) => m.id === s.activeMode) ?? allModes()[0];
+    const mode = allModes().find((m) => m.id === this.sessionMode) ?? allModes()[0];
     const chat = this.role === 'chat';
     return { type: 'session.update', session: {
       type: 'realtime', model: this.model, output_modalities: ['audio'],
@@ -496,7 +498,7 @@ class LiveSession {
     }
   }
 
-  private flushYou() { const t = this.youBuf.trim(); this.youBuf = ''; if (t && this.role === 'chat') { this.ev.line({ who: 'you', text: t, t: Date.now() }); if (getSettings().memoryEnabled) void memory.turn('user', t).catch(()=>{}); } }
+  private flushYou() { const t = this.youBuf.trim(); this.youBuf = ''; if (t && this.role === 'chat') { this.ev.line({ who: 'you', text: t, t: Date.now() }); if (!isAdvisoryMode(this.sessionMode)&&getSettings().memoryEnabled) void memory.turn('user', t).catch(()=>{}); } }
   /**
    * Self-correction while she talks (both seen in real use):
    *  - she says she can't see past conversations → stop, and tell her to use her memory and the recall tool
@@ -520,7 +522,7 @@ class LiveSession {
       : '(Correction from the app: reply in English only. Repeat your last answer in English. Do not mention this correction.)');}, 300);
   }
 
-  private flushAlice() { const t = this.aliceBuf.trim(); this.aliceBuf = ''; if (t && this.role === 'chat' && pendingNews()) markNewsTold(); if (t && this.role === 'chat') { this.ev.line({ who: 'alice', text: t, t: Date.now() }); if (getSettings().memoryEnabled) void memory.turn('assistant', t).catch(()=>{}); } }
+  private flushAlice() { const t = this.aliceBuf.trim(); this.aliceBuf = ''; if (t && this.role === 'chat' && pendingNews()) markNewsTold(); if (t && this.role === 'chat') { this.ev.line({ who: 'alice', text: t, t: Date.now() }); if (!isAdvisoryMode(this.sessionMode)&&getSettings().memoryEnabled) void memory.turn('assistant', t).catch(()=>{}); } }
 
   private async handleTools(calls: { id: string; name: string; args?: any }[]) {
     const ws=this.ws,epoch=this.epoch,toolEpoch=this.toolEpoch,ledger=this.toolLedger,provider=this.provider;
@@ -551,7 +553,7 @@ class LiveSession {
       const args=c.args??{};
       const a = typeof args==='object'&&!Array.isArray(args)&&!Object.prototype.hasOwnProperty.call(args,'type')?validateAction({...args,type:c.name},modes) as Action|null:null;
       let result: string;
-      try { result = isAdvisoryMode(getSettings().activeMode)?'Advisory mode does not execute tools. Switch to General to request an action.':a ? await byVoice(() => runAction(a)) : `Could not do ${c.name}: missing or invalid details.`; }
+      try { result = (isAdvisoryMode(this.sessionMode)||isAdvisoryMode(getSettings().activeMode))?'Advisory mode does not execute tools. Switch to General to request an action.':a ? await byVoice(() => runAction(a)) : `Could not do ${c.name}: missing or invalid details.`; }
       catch (e: any) { result = `Could not do ${c.name}: ${e?.message ?? e}`; }
       ledger.finish(c.id,result);
       if(!current())return;
@@ -578,7 +580,7 @@ class LiveSession {
   /** Type to Alice during a live conversation. */
   sendText(text: string, log = false) {
     if (this.ws?.readyState !== 1 || !text.trim() || this.stopping || getSettings().privacyMode) return false;
-    if (log && this.role === 'chat' && getSettings().memoryEnabled) { void memory.turn('user', text.trim()).catch(()=>{}); this.ev.line({ who: 'you', text: text.trim(), t: Date.now() }); }
+    if (log && this.role === 'chat' && !isAdvisoryMode(this.sessionMode)&&getSettings().memoryEnabled) { void memory.turn('user', text.trim()).catch(()=>{}); this.ev.line({ who: 'you', text: text.trim(), t: Date.now() }); }
     if (this.provider === 'openai') {
       this.ws.send(JSON.stringify({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: text.trim() }] } }));
       this.ws.send(JSON.stringify({ type: 'response.create' }));

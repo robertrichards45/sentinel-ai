@@ -63,7 +63,7 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
     return { you, alice: out.text, outcomes: [], mode: mode.id, t: Date.now(), via: `${out.provider} · ${out.model}`, ms: out.ms };
   }
 
-  const instructions = [mode.prompt,advisory?ADVISORY_GUARD:'', selfKnowledge(), advisory?'Return one JSON object with reply text and an empty actions array.':ACTION_SCHEMA_PROMPT, vocabHint(200) ? `Names and words this user often says; if what you hear sounds close to one, it is that one: ${vocabHint(200)}.` : '', `Available modes: ${allModes().map((m) => m.id).join(', ')}`, s.memoryEnabled && !advisory ? memory.prompt(you) : `Current local time: ${new Date().toString()}`].join('\n\n');
+  const instructions = [mode.prompt,advisory?ADVISORY_GUARD:'', selfKnowledge(), advisory?'Return one JSON object with reply text and an empty actions array.':ACTION_SCHEMA_PROMPT, !advisory && s.memoryEnabled && vocabHint(200) ? `Names and words this user often says; if what you hear sounds close to one, it is that one: ${vocabHint(200)}.` : '', `Available modes: ${allModes().map((m) => m.id).join(', ')}`, s.memoryEnabled && !advisory ? memory.prompt(you) : `Current local time: ${new Date().toString()}`].join('\n\n');
   const history = s.memoryEnabled && !advisory ? memory.history().map((h) => ({ role: h.role, text: h.text })) : [];
   const question = you || (audio ? '' : opts.file ? `Read "${opts.file.name}" to me and tell me what it is.` : mode.wantsImage ? 'What do you see?' : '');
   const ans = await respond(mode.id, instructions, history, question, opts.imageBase64, opts.file, audio);
