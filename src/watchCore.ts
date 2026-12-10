@@ -8,14 +8,17 @@ export const emptyWatch=():WatchStore=>({rules:[],alerts:[]});
 export const watchKinds:WatchKind[]=['due_soon','overdue','waiting','follow_up'];
 export const kindLabel=(k:WatchKind)=>k==='due_soon'?'Due soon':k==='overdue'?'Overdue':k==='follow_up'?'Follow-up due':'Waiting for response';
 export const validDays=(n:unknown):n is number=>typeof n==='number'&&Number.isInteger(n)&&n>=1&&n<=30;
+const normalizeRuleTitle = (title: string) => title.trim().replace(/\s+/g, ' ');
+const ruleTitleKey = (title: string) => normalizeRuleTitle(title).toLowerCase();
 export function addRule(s:WatchStore,input:{title:string;kind:WatchKind;days?:number;expires?:string;assignmentId?:string;cadence?:'daily'|'once'},id:string,now:number){
-  const title=typeof input.title==='string'?input.title.trim().replace(/\s+/g,' ').slice(0,120):'';
+  const title = typeof input.title === 'string' ? normalizeRuleTitle(input.title).slice(0, 120).trimEnd() : '';
   if(!title||!watchKinds.includes(input.kind)||!id||!Number.isFinite(now))throw Error('Invalid automation draft.');
   const days=input.days??3;
   if(!validDays(days)||(input.expires!==undefined&&!validDue(input.expires)))throw Error('Use 1–30 days and a valid optional expiration date.');
   if(input.assignmentId!==undefined&&(typeof input.assignmentId!=='string'||!input.assignmentId.trim()))throw Error('Invalid assignment scope.');
   if(input.cadence!==undefined&&!['daily','once'].includes(input.cadence))throw Error('Invalid alert cadence.');
-  const old=s.rules.find(r=>r.title.toLowerCase()===title.toLowerCase());
+  const key = ruleTitleKey(title);
+  const old = s.rules.find(r => ruleTitleKey(r.title) === key);
   if(old){
     if(old.kind!==input.kind||old.days!==days||old.expires!==input.expires||old.assignmentId!==input.assignmentId||(old.cadence??'daily')!==(input.cadence??'daily'))throw Error('A rule with that name already has different settings. Review or edit it first.');
     return {store:s,rule:old,created:false};
@@ -86,7 +89,7 @@ export function validateWatchStore(v:unknown):WatchStore{
   const ids=new Set<string>(),titles=new Set<string>();
   for(const r of s.rules){
     if(!r||typeof r.id!=='string'||!r.id||ids.has(r.id)||typeof r.title!=='string'||!r.title.trim()||!watchKinds.includes(r.kind)||!validDays(r.days)||!['draft','active','paused'].includes(r.state)||!Number.isFinite(r.created)||(r.expires!==undefined&&!validDue(r.expires))||(r.assignmentId!==undefined&&(typeof r.assignmentId!=='string'||!r.assignmentId.trim()))||(r.cadence!==undefined&&!['daily','once'].includes(r.cadence)))throw Error('Invalid saved automation rule.');
-    const title=r.title.trim().replace(/\s+/g,' ').toLowerCase();
+    const title = ruleTitleKey(r.title);
     if(titles.has(title))throw Error('Duplicate saved automation rule name. Nothing was overwritten.');
     titles.add(title);ids.add(r.id);
   }

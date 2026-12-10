@@ -108,4 +108,4 @@ This is a public-safe engineering checkpoint, not the complete owner directive. 
 
 ## Batch 29 checkpoint
 - Prevent silent loss of saved notes at the 500-note limit; accept image-only notes but reject empty notes. Generate collision-resistant fact and note identities with a deterministic collision fallback. Reject duplicate stored identities and malformed optional metadata while preserving unreadable files.
-- Watchtower accepts an identical repeated draft idempotently but refuses a conflicting rule with the same name; duplicate normalized stored names fail closed. Added eight offline regression checks. CI and native device verification are separate gates; no live provider calls were made.
+- Watchtower uses the same name normalization for saved rules and new drafts, including legacy whitespace and titles shortened at the length limit. An identical draft reuses the existing rule, and conflicting settings are rejected. Duplicate normalized stored names fail closed. Added eleven offline regression checks across memory and Watchtower. CI and native device verification are separate gates. No live provider calls were made.

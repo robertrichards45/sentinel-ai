@@ -896,6 +896,14 @@ check('isolated context suppresses automatic learning and proactive review',!may
  check('identical Watchtower draft is idempotent',!addRule(r.store,{title:' deadline ',kind:'overdue'},'r2',2).created);
  check('conflicting same-name Watchtower draft is rejected',throws(()=>addRule(r.store,{title:'Deadline',kind:'waiting'},'r2',2)));
  check('duplicate stored Watchtower names rejected',throws(()=>validateWatchStore({...r.store,rules:[r.rule,{...r.rule,id:'r2',title:' deadline '}]})));
+ const spacedRule = { ...r.rule, title: '  Project   Deadline  ' };
+ const legacyStore = validateWatchStore({ ...r.store, rules: [spacedRule] });
+ const repeated = addRule(legacyStore, { title: 'project deadline', kind: 'overdue' }, 'r2', 2);
+ check('legacy Watchtower names are matched with the same normalization used on read', !repeated.created && repeated.rule.id === spacedRule.id);
+ check('conflicting drafts cannot duplicate a legacy Watchtower title', throws(() => addRule(legacyStore, { title: 'project deadline', kind: 'waiting' }, 'r2', 2)));
+ const longTitle = 'a'.repeat(119) + ' extra';
+ const capped = addRule(emptyWatch(), { title: longTitle, kind: 'overdue' }, 'r', 1);
+ check('truncating a Watchtower title does not leave a second spelling', !addRule(capped.store, { title: 'a'.repeat(119), kind: 'overdue' }, 'r2', 2).created);
 }
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);
