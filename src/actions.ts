@@ -33,6 +33,7 @@ import { restartLiveSoon } from './liveRestart';
 import { respond } from './ai';
 import { readJson, writeJson } from './storage';
 import { agendaText } from './agenda';
+import {calendarWrite} from './calendarWriteQueue';
 import { calendarConflicts } from './calendarConflictCore';
 import { assignments } from './assignments';
 import { watchtower } from './watchtower';
@@ -107,10 +108,8 @@ const fmt = (iso?: string) => (iso ? new Date(iso).toLocaleString() : 'no time s
 
 /** Runs one action. Returns a short sentence to speak about the outcome (truthful). */
 /** Every action Alice takes is logged (with what came of it), so "why did you do that?" has an answer. */
-let eventTail: Promise<unknown> = Promise.resolve();
 function executeAction(a: Action,ctx?:ActionContext): Promise<string> {
-  if(a.type!=='event')return runActionInner(a,ctx);
-  const next=eventTail.then(()=>runActionInner(a,ctx),()=>runActionInner(a,ctx));eventTail=next.catch(()=>undefined);return next;
+  return a.type==='event'?calendarWrite(()=>runActionInner(a,ctx)):runActionInner(a,ctx);
 }
 export async function runAction(a: Action,ctx?:ActionContext): Promise<string> {
   if(isolated(getSettings()))return 'Actions are disabled in isolated conversation. Switch to personal conversation to use assistant tools.';

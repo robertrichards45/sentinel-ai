@@ -9,6 +9,7 @@ import {readTrainingImport,previewTrainingImport,saveTrainingImport,clearTrainin
 import {useSettings} from '../hooks';
 import {contextRevision,updateSettings} from '../settings';
 import {clockText,parseQuietClock} from '../quietHoursCore';
+import {TrainingCalendarCard} from './TrainingCalendarCard';
 import {Btn,Card,Field,S} from '../ui';
 
 export function Repwright(){
@@ -40,7 +41,7 @@ export function Repwright(){
  const savePreview=()=>{const p=preview;if(!p)return;void run(async()=>{const next=await saveTrainingImport(p);setData(next);setPreview(null);setShowPlan(false);setStatus('Training summary imported on this device.');});};
  const clear=()=>Alert.alert('Clear imported BeyondRep summary?','This removes Alice’s local copy only. It does not delete workouts in BeyondRep.',[{text:'Cancel',style:'cancel'},{text:'Clear',style:'destructive',onPress:()=>{void run(async()=>{await clearTrainingImport();setData(null);setInvalid(false);setPreview(null);setShowPlan(false);setStatus('Local training summary cleared.');});}}]);
  const summary=data?.summary,schedule=summary?repwrightSchedule(summary,new Date(),boundary):null,activity=data?trainingActivity(data,boundary):null;
- return <Card title="BeyondRep">
+ return <><Card title="BeyondRep">
   <Text style={S.dim}>Read-only file handoff. In BeyondRep, use Export for Alice, then preview the file here. No live account connection or changes to workouts.</Text>
   <Field label="Alice workout day starts (HH:MM)" value={clock} onChange={setClock}/>
   <Btn kind="ghost" title="Save local workout-day boundary" disabled={busy} onPress={()=>{const minute=parseQuietClock(clock);if(minute===null){setStatus('Enter a valid 24-hour time.');return;}void run(async()=>{await updateSettings({trainingBoundaryMinute:minute});setStatus('Local boundary saved. Match this manually to BeyondRep.');});}}/>
@@ -64,5 +65,5 @@ export function Repwright(){
    {summary||invalid?<Btn kind="ghost" title="Clear summary" disabled={busy} onPress={clear}/>:null}
   </View>
   {status?<Text style={S.dim} accessibilityLiveRegion="polite">{status}</Text>:null}
- </Card>;
+ </Card>{data?<TrainingCalendarCard key={data.summary.exported+':'+boundary} data={data} boundary={boundary}/>:null}</>;
 }

@@ -29,6 +29,8 @@ jobs:
         env: { G2_FIXTURES: test/fixtures }
       - run: npx tsx test/wiring.test.ts
       - run: npx tsx test/wakeWordCore.test.ts
+      - run: bash test/android-build-retry.sh
+      - run: npx tsx --test test/council.test.ts test/trainingImport.test.ts test/trainingCalendar.test.ts
       - run: npx tsx test/stress.test.ts
       - run: npx tsx test/core.test.ts
         env: { G2_FIXTURES: test/fixtures }
@@ -118,14 +120,17 @@ jobs:
         working-directory: android
         run: |
           printf "\norg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g\n" >> gradle.properties
-          if ! ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon > build.log 2>&1; then
-            grep -n -B40 -A40 "What went wrong" build.log | head -n 200
-            grep -n -i "error" build.log | grep -v "^.*warning" | head -n 60
-            exit 1
-          fi
-          tail -n 15 build.log
-          ls -lh app/build/outputs/apk/release/
-          test -f app/build/outputs/apk/release/app-release.apk
+          bash ../scripts/build-android.sh
+      - name: Preserve Android build diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Alice-android-build-logs
+          path: |
+            android/build.log
+            android/build-first-attempt.log
+          if-no-files-found: ignore
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
           name: Alice-apk
