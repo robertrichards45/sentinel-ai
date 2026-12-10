@@ -35,6 +35,7 @@ import { readJson, writeJson } from './storage';
 import { agendaText } from './agenda';
 import { calendarConflicts } from './calendarConflictCore';
 import { assignments } from './assignments';
+import { watchtower } from './watchtower';
 import { importedRepwrightStatus } from './repwrightBridge';
 import { goToSleep } from './quiet';
 import { note, flushDiary } from './diary';
@@ -110,7 +111,7 @@ export async function runAction(a: Action): Promise<string> {
   let out: string;
   try { out = await executeAction(a); }
   catch (e: any) { out = `Failed: ${e?.message ?? e}`; logAction(a, out); throw e; }
-  if (!['recall', 'explain', 'agenda', 'catch_up', 'assignment_list', 'repwright_status'].includes(a.type)) logAction(a, out);
+  if (!['recall', 'explain', 'agenda', 'catch_up', 'assignment_list', 'repwright_status', 'watch_review'].includes(a.type)) logAction(a, out);
   return out;
 }
 function logAction(a: Action, result: string) {
@@ -126,6 +127,8 @@ async function runActionInner(a: Action): Promise<string> {
       const r=await assignments.create(a);
       return r.created ? `Tracking ${r.assignment.title}${r.assignment.due?', due '+r.assignment.due:''}. I have not performed the assignment.` : `Already tracking ${r.assignment.title}.`;
     }
+    case 'watch_draft': {const r=await watchtower.draft(a);return r.created?'Drafted '+r.rule.title+'. Review and enable it on the Home screen. It is not active.':'A rule with that name already exists; review it on Home.';}
+    case 'watch_review': return watchtower.describe();
     case 'assignment_list': return assignments.describe();
     case 'repwright_status': return importedRepwrightStatus();
     case 'assignment_update': {
@@ -274,7 +277,7 @@ async function runActionInner(a: Action): Promise<string> {
         runAction({ type: 'weather' } as Action).catch(() => ''),
         runForesight().then((l) => l.filter((i) => new Date(i.date + 'T12:00:00').getTime() - Date.now() < 7 * 86400000)).then((l) => (l.length ? `Coming up this week: ${l.slice(0, 3).map((i) => `${i.title} on ${new Date(i.date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long' })}`).join(', ')}.` : '')).catch(() => ''),
         morning && work ? driveMinutes(work).then((m) => (m ? `It's about ${m} minutes to work, without live traffic.` : '')).catch(() => '') : Promise.resolve(''),
-        Promise.all([...briefingHooks.map((h) => h().catch(() => '')), assignments.describe().catch(() => 'Assignments could not be loaded.'), importedRepwrightStatus(true)]).then((l) => l.filter(Boolean).join(' ')),
+        Promise.all([...briefingHooks.map((h) => h().catch(() => '')), assignments.describe().catch(() => 'Assignments could not be loaded.'), importedRepwrightStatus(true), watchtower.list().then(s=>s.rules.some(r=>r.state==='active')?watchtower.describe():'').catch(()=> 'Local Watchtower unavailable.')]).then((l) => l.filter(Boolean).join(' ')),
         runAction({ type: 'look_up', query: 'top 3 news headlines today, one line each' } as Action).catch(() => ''),
       ]);
       return [morning ? 'Good morning.' : '', extras, agenda, weather, drive, coming, news].filter(Boolean).join(' ');

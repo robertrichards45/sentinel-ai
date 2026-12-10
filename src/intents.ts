@@ -5,7 +5,11 @@
  */
 import { validDue, AssignmentStatus } from './assignmentCore';
 
+import { WatchKind,watchKinds,validDays } from './watchCore';
+
 export type Action =
+  | {type:'watch_draft';title:string;kind:WatchKind;days?:number;expires?:string}
+  | {type:'watch_review'}
   | { type: 'assignment_create'; title:string; due?:string; nextStep?:string }
   | { type: 'assignment_list' }
   | { type: 'repwright_status' }
@@ -96,6 +100,8 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
       if(!title||(a.due!==undefined&&!validDue(a.due)))return null;
       return {type:'assignment_create',title,...(a.due?{due:a.due}:{}),...(nextStep?{nextStep}:{})};
     }
+    case 'watch_review': return {type:'watch_review'};
+    case 'watch_draft': {const title=str(a.title,120);if(!title||!watchKinds.includes(a.kind)||(a.days!==undefined&&!validDays(a.days))||(a.expires!==undefined&&!validDue(a.expires)))return null;return {type:'watch_draft',title,kind:a.kind,...(a.days!==undefined?{days:a.days}:{}),...(a.expires?{expires:a.expires}:{})};}
     case 'assignment_list': return {type:'assignment_list'};
     case 'repwright_status': return {type:'repwright_status'};
     case 'assignment_update': {
@@ -237,6 +243,8 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 "actions" may be empty. Allowed actions (use ISO 8601 with the user's UTC offset for times):
 {"type":"assignment_create","title":"Follow up on application","due":"2026-12-15","nextStep":"Check reply"} only when explicitly asked to track an ongoing assignment; due and nextStep optional, due local YYYY-MM-DD. Tracking does not perform external actions.
 {"type":"assignment_list"} "show my assignments"
+{"type":"watch_draft","title":"Upcoming deadlines","kind":"due_soon","days":3} only on explicit user request to draft a LOCAL assignment automation. kind due_soon, overdue, or waiting (days 1–30; optional expires local YYYY-MM-DD). Draft only; user enables on screen. No external website/email polling, no guaranteed background alerts.
+{"type":"watch_review"} "check my local Watchtower alerts"
 {"type":"repwright_status"} "what is my imported RepWright workout plan/status?" (read-only local export; no live sync)
 {"type":"assignment_update","ref":"exact title","status":"waiting","nextStep":"Await reply"} only when the user explicitly requests update; status open/waiting/done; never infer completion; optional due local YYYY-MM-DD.
 {"type":"remember","fact":"..."}            only when the user asks you to remember something

@@ -11,6 +11,7 @@ import { planOrder, storeLink } from '../src/shopCore';
 import { parseForesight } from '../src/foresightCore';
 import { calendarConflicts } from '../src/calendarConflictCore';
 import { newAssignment, changeAssignment, assignmentSummary, validDue } from '../src/assignmentCore';
+import { addRule, emptyWatch, evaluateWatch, setRuleState, markReviewed, removeRule, validateWatchStore } from '../src/watchCore';
 import { parseMusicRequest } from '../src/musicCore';
 import { gmailText, buildRaw, mailboxAddress, describeList } from '../src/gmailCore';
 import { NoiseGate, saysNoMemory, looksSpanish } from '../src/liveCore';
@@ -544,6 +545,35 @@ check('English is not Spanish', !looksSpanish("Sure, what do you want me to do n
   check('assignment rejects missing match',bad);
   check('assignment typed validation',validateAction({type:'assignment_create',title:'Call office',due:'2027-01-05'},[])?.type==='assignment_create'&&validateAction({type:'assignment_update',ref:'Call office',status:'bad'},[])===null);
   check('assignment offline create/list/complete',(parseOffline('track assignment Call office') as any)?.action?.type==='assignment_create'&&(parseOffline('show my assignments') as any)?.action?.type==='assignment_list'&&(parseOffline('complete assignment Call office') as any)?.action?.status==='done');
+}
+
+
+{
+  const a=newAssignment([],{title:'Application',due:'2027-01-03'},'a',new Date(2027,0,1).getTime());
+  const r=addRule(emptyWatch(),{title:'Deadline',kind:'due_soon',days:3},'r',1);
+  check('watch draft cannot execute',evaluateWatch(r.store,a.items,'2027-01-01').alerts.length===0);
+  const active=setRuleState(r.store,'r','active','2027-01-01');
+  const first=evaluateWatch(active,a.items,'2027-01-01');
+  check('watch due soon alerts',first.alerts.length===1&&first.alerts[0].assignmentId==='a');
+  const reviewed=markReviewed(first,first.alerts[0].id);
+  check('watch same-day dedupe preserves review',evaluateWatch(reviewed,a.items,'2027-01-01').alerts.length===1&&evaluateWatch(reviewed,a.items,'2027-01-01').alerts[0].reviewed);
+  check('watch next day alert',evaluateWatch(reviewed,a.items,'2027-01-02').alerts.length===2);
+  check('watch paused rule no new alert',evaluateWatch(setRuleState(first,'r','paused','2027-01-02'),a.items,'2027-01-02').alerts.length===1);
+  check('watch completed assignment suppressed',evaluateWatch(active,changeAssignment(a.items,'a',{status:'done'},2).items,'2027-01-01').alerts.length===0);
+  check('watch due soon does not trigger overdue',evaluateWatch(active,a.items,'2027-01-04').alerts.length===0);
+  const overdue=setRuleState(addRule(emptyWatch(),{title:'Late',kind:'overdue'},'o',1).store,'o','active','2027-01-01');
+  check('watch overdue boundary',evaluateWatch(overdue,a.items,'2027-01-03').alerts.length===0&&evaluateWatch(overdue,a.items,'2027-01-04').alerts.length===1);
+  const wait=setRuleState(addRule(emptyWatch(),{title:'Waiting',kind:'waiting',days:2},'w',1).store,'w','active','2027-01-01');
+  const waiting=changeAssignment(a.items,'a',{status:'waiting'},new Date(2027,0,1,12).getTime()).items;
+  check('watch waiting threshold',evaluateWatch(wait,waiting,'2027-01-02').alerts.length===0&&evaluateWatch(wait,waiting,'2027-01-03').alerts.length===1);
+  const expired=setRuleState(addRule(emptyWatch(),{title:'Expiry',kind:'overdue',expires:'2027-01-03'},'e',1).store,'e','active','2027-01-01');
+  check('watch expiration',evaluateWatch(expired,a.items,'2027-01-04').alerts.length===0);
+  check('watch rule removal removes its alerts',removeRule(first,'r').alerts.length===0);
+  check('watch persisted roundtrip',validateWatchStore(JSON.parse(JSON.stringify(first))).alerts.length===1);
+  let invalid=false;try{validateWatchStore({rules:[],alerts:[{}]});}catch{invalid=true;}
+  check('watch malformed persistence rejected',invalid);
+  check('watch draft validation and no activation tool',validateAction({type:'watch_draft',title:'Test',kind:'waiting',days:3},[])?.type==='watch_draft'&&validateAction({type:'watch_draft',title:'Test',kind:'waiting',days:0},[])===null&&validateAction({type:'watch_activate',id:'r'},[])===null);
+  check('watch offline review',(parseOffline('check my watchtower') as any)?.action?.type==='watch_review');
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');

@@ -1,0 +1,78 @@
+import { Assignment, localDate, validDue } from './assignmentCore';
+export type WatchKind='due_soon'|'overdue'|'waiting';
+export type WatchState='draft'|'active'|'paused';
+export type WatchRule={id:string;title:string;kind:WatchKind;days:number;state:WatchState;created:number;expires?:string};
+export type WatchAlert={id:string;ruleId:string;assignmentId:string;title:string;reason:string;date:string;reviewed:boolean};
+export type WatchStore={rules:WatchRule[];alerts:WatchAlert[];lastCheck?:string};
+export const emptyWatch=():WatchStore=>({rules:[],alerts:[]});
+export const watchKinds:WatchKind[]=['due_soon','overdue','waiting'];
+export const kindLabel=(k:WatchKind)=>k==='due_soon'?'Due soon':k==='overdue'?'Overdue':'Waiting for response';
+export const validDays=(n:unknown):n is number=>typeof n==='number'&&Number.isInteger(n)&&n>=1&&n<=30;
+export function addRule(s:WatchStore,input:{title:string;kind:WatchKind;days?:number;expires?:string},id:string,now:number){
+  const title=typeof input.title==='string'?input.title.trim().replace(/\s+/g,' ').slice(0,120):'';
+  if(!title||!watchKinds.includes(input.kind)||!id||!Number.isFinite(now))throw Error('Invalid automation draft.');
+  const days=input.days??3;
+  if(!validDays(days)||(input.expires!==undefined&&!validDue(input.expires)))throw Error('Use 1–30 days and a valid optional expiration date.');
+  const old=s.rules.find(r=>r.title.toLowerCase()===title.toLowerCase());
+  if(old)return {store:s,rule:old,created:false};
+  if(s.rules.length>=50||s.rules.some(r=>r.id===id))throw Error('Rule limit or identifier collision.');
+  const rule:WatchRule={id,title,kind:input.kind,days,state:'draft',created:now,...(input.expires?{expires:input.expires}:{})};
+  return {store:{...s,rules:[...s.rules,rule]},rule,created:true};
+}
+export function setRuleState(s:WatchStore,id:string,state:WatchState,today:string){
+  if(!['draft','active','paused'].includes(state))throw Error('Invalid rule state.');
+  const r=s.rules.find(x=>x.id===id);if(!r)throw Error('Rule not found.');
+  if(state==='active'&&r.expires&&r.expires<today)throw Error('This rule has expired.');
+  return {...s,rules:s.rules.map(x=>x.id===id?{...x,state}:x)};
+}
+const day=(s:string)=>Date.parse(s+'T00:00:00Z')/86400000;
+export function evaluateWatch(s:WatchStore,items:Assignment[],today=localDate(new Date())):WatchStore{
+  if(!validDue(today))throw Error('Invalid review date.');
+  const known=new Set(s.alerts.map(a=>a.id)), fresh:WatchAlert[]=[];
+  for(const r of s.rules){
+    if(r.state!=='active'||(r.expires&&r.expires<today))continue;
+    for(const a of items){
+      if(a.status==='done')continue;
+      const distance=a.due&&validDue(a.due)?day(a.due)-day(today):null;
+      const waitingDays=Math.max(0,day(today)-day(localDate(new Date(a.updated))));
+      const match=r.kind==='overdue'?distance!==null&&distance<0:r.kind==='due_soon'?distance!==null&&distance>=0&&distance<=r.days:a.status==='waiting'&&waitingDays>=r.days;
+      if(!match)continue;
+      const id=JSON.stringify([r.id,a.id,today]);
+      if(known.has(id))continue;
+      known.add(id);
+      fresh.push({id,ruleId:r.id,assignmentId:a.id,title:a.title,reason:r.kind==='waiting'?'Waiting '+waitingDays+' days':r.kind==='overdue'?'Due '+a.due:'Due '+a.due,date:today,reviewed:false});
+    }
+  }
+  // Never drop current-day dedupe records; bounded by 50 rules × 500 assignments.
+  // Retain 30 days of history, with a safety cap on rule creation rather than silent truncation.
+  const cutoff=day(today)-30;
+  return {...s,lastCheck:today,alerts:[...s.alerts.filter(a=>day(a.date)>=cutoff),...fresh]};
+}
+export function markReviewed(s:WatchStore,id:string):WatchStore{
+  if(!s.alerts.some(a=>a.id===id))throw Error('Alert not found.');
+  return {...s,alerts:s.alerts.map(a=>a.id===id?{...a,reviewed:true}:a)};
+}
+export function removeRule(s:WatchStore,id:string):WatchStore{
+  if(!s.rules.some(r=>r.id===id))throw Error('Rule not found.');
+  return {...s,rules:s.rules.filter(r=>r.id!==id),alerts:s.alerts.filter(a=>a.ruleId!==id)};
+}
+export function validateWatchStore(v:unknown):WatchStore{
+  const s=v as WatchStore;
+  if(!s||!Array.isArray(s.rules)||s.rules.length>50||!Array.isArray(s.alerts)||(s.lastCheck!==undefined&&!validDue(s.lastCheck)))throw Error('Invalid Watchtower data. Nothing was overwritten.');
+  const ids=new Set<string>();
+  for(const r of s.rules){
+    if(!r||typeof r.id!=='string'||!r.id||ids.has(r.id)||typeof r.title!=='string'||!r.title.trim()||!watchKinds.includes(r.kind)||!validDays(r.days)||!['draft','active','paused'].includes(r.state)||!Number.isFinite(r.created)||(r.expires!==undefined&&!validDue(r.expires)))throw Error('Invalid saved automation rule.');
+    ids.add(r.id);
+  }
+  const alertIds=new Set<string>();
+  for(const a of s.alerts){
+    if(!a||typeof a.id!=='string'||alertIds.has(a.id)||!ids.has(a.ruleId)||typeof a.assignmentId!=='string'||typeof a.title!=='string'||typeof a.reason!=='string'||!validDue(a.date)||typeof a.reviewed!=='boolean')throw Error('Invalid saved Watchtower alert.');
+    alertIds.add(a.id);
+  }
+  return s;
+}
+export function watchText(s:WatchStore){
+  const active=s.rules.filter(r=>r.state==='active').length, drafts=s.rules.filter(r=>r.state==='draft').length;
+  const alerts=s.alerts.filter(a=>!a.reviewed).sort((a,b)=>b.date.localeCompare(a.date));
+  return 'Local Watchtower: '+active+' enabled rules, '+drafts+' drafts, '+alerts.length+' unreviewed alerts. '+(s.lastCheck?'Last local review '+s.lastCheck+'. ':'Not checked yet. ')+alerts.slice(0,5).map(a=>a.title+' — '+a.reason+' (as of '+a.date+')').join('; ')+'. Checks occur while Alice is open or when requested; no external monitoring or background delivery.';
+}
