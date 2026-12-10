@@ -910,3 +910,11 @@ check('native approval is rechecked before dispatch',nativeApprovalCurrent(true,
   check('strict calendar rejects malformed event '+JSON.stringify(bad),rejected);
  }
 }
+
+import {exactShortcut,selectList,selectOpenItem} from '../src/matchCore';
+check('shortcut execution requires unique configured name',exactShortcut(' lights OFF ',['Lights Off'])==='Lights Off'&&exactShortcut('lights',['Lights Off'])===null&&exactShortcut('Garage',['Lights Off'])===null&&exactShortcut('lights off',['Lights Off','lights off'])===null);
+check('reminder list exact name beats alias',selectList([{title:'Shopping'},{title:'Groceries'}],'my shopping list').kind==='found');
+check('reminder list ambiguous aliases fail closed',selectList([{title:'Groceries'},{title:'Grocery'}],'shopping').kind==='ambiguous');
+check('reminder list avoids substring and empty matches',selectList([{title:'Work shopping'},{title:''}],'shopping').kind==='missing');
+check('reminder item must be exact and open',selectOpenItem([{title:'Eggs',completed:false},{title:'Eggs',completed:true}],'eggs').kind==='found'&&selectOpenItem([{title:'Eggs large',completed:false}],'eggs').kind==='missing');
+check('duplicate open reminders require disambiguation',selectOpenItem([{title:'Eggs',completed:false},{title:'Eggs',completed:false}],'eggs').kind==='ambiguous');
