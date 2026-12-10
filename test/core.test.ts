@@ -5,6 +5,7 @@ import { parseDocReply, parseSheetsReply, parseSlidesReply } from '../src/makeFi
 import { recall, dateRange } from '../src/recallCore';
 import { appUrl, androidPackage } from '../src/appsCore';
 import {portalId,safePortalUrl} from '../src/portalCore';
+import {exactHook,secureConnectionUrl,validEvent,connectionApprovalCurrent} from '../src/connectionCore';
 import { parseRepwright, repwrightSchedule, isOlderExport, repwrightStatus } from '../src/repwrightCore';
 import { isWide, splitWidths, isCoverShape, isFoldModel } from '../src/layoutCore';
 import { openaiTools, openaiVoice } from '../src/liveCore';
@@ -705,6 +706,15 @@ check('English is not Spanish', !looksSpanish("Sure, what do you want me to do n
  check('portal address rejects credentials, HTTP, tokens and fragments',['http://example.com','https://name:pass@example.com','https://example.com/?token=abc','https://example.com/#secret','javascript:alert(1)'].every(x=>safePortalUrl(x)===null));
  check('portal HTTPS address preserves path',safePortalUrl('https://example.com/portal')==='https://example.com/portal');
  check('companion launch is local narrow command',localCommand('open BeyondRep Coach')?.type==='open_app'&&localCommand('open VA Assistance')?.type==='open_app'&&localCommand('open VA Assistance and send files')===null);
+}
+
+{
+ const hooks=[{name:'Morning routine',url:'https://example.com/1'},{name:'Morning',url:'https://example.com/2'}];
+ check('external connection exact name only',exactHook(hooks,'Morning')?.url===hooks[1].url&&exactHook(hooks,'routine')===null);
+ check('duplicate connection names fail closed',exactHook([...hooks,{...hooks[0],name:' morning  routine '}],'Morning routine')===null);
+ check('external connection rejects HTTP and embedded credentials',secureConnectionUrl('http://example.com')===null&&secureConnectionUrl('https://u:p@example.com')===null);
+ check('external connection approval expires or rejects changed settings',connectionApprovalCurrent(true,true,false,true,1)&&!connectionApprovalCurrent(true,true,false,true,60000)&&!connectionApprovalCurrent(true,true,false,false,1)&&!connectionApprovalCurrent(true,true,true,true,1)&&!connectionApprovalCurrent(true,false,false,true,1));
+ check('IFTTT exact event identifier is not rewritten',validEvent('Start_Car')&&!validEvent('start car')&&!validEvent('../start_car'));
 }
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);

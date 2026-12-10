@@ -297,8 +297,8 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"log_set","exercise":"bench press","reps":8,"weight":185}   "log 8 reps at 185"
 {"type":"workout_history","days":7}   "how did I do this week?"
 {"type":"home_control","command":"turn off the kitchen lights"}   smart home through Home Assistant (lights, locks, thermostat, garage, TV, car...)
-{"type":"ifttt","event":"start_car"}   fire an IFTTT applet by event name
-{"type":"webhook","name":"Morning routine"}   run one of the user's custom connections
+{"type":"ifttt","event":"start_car"}   request an IFTTT applet by exact event identifier; on-screen confirmation required
+{"type":"webhook","name":"Morning routine"}   request one of the user's exact-name custom connections; on-screen confirmation required
 {"type":"music_control","command":"next"}   Apple Music: pause, resume, next, previous, restart, shuffle_on, shuffle_off, repeat_on, repeat_off, stop, now_playing ("what's playing?")
 {"type":"email_check","query":"from:kylee"}   Gmail: "any new emails?" (no query = unread), or a Gmail search
 {"type":"email_read","which":"2"}   read one from the last list ("read the second one", "read Kylee's")
