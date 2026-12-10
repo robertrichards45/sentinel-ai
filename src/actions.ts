@@ -33,6 +33,10 @@ import { restartLiveSoon } from './liveRestart';
 import { respond } from './ai';
 import { readJson, writeJson } from './storage';
 import { agendaText } from './agenda';
+import { calendarConflicts } from './calendarConflictCore';
+import { assignments } from './assignments';
+import { watchtower } from './watchtower';
+import { importedRepwrightStatus } from './repwrightBridge';
 import { goToSleep } from './quiet';
 import { note, flushDiary } from './diary';
 import { Alert, Linking } from 'react-native';
@@ -98,14 +102,20 @@ const fmt = (iso?: string) => (iso ? new Date(iso).toLocaleString() : 'no time s
 
 /** Runs one action. Returns a short sentence to speak about the outcome (truthful). */
 /** Every action Alice takes is logged (with what came of it), so "why did you do that?" has an answer. */
+let eventTail: Promise<unknown> = Promise.resolve();
+function executeAction(a: Action): Promise<string> {
+  if(a.type!=='event')return runActionInner(a);
+  const next=eventTail.then(()=>runActionInner(a),()=>runActionInner(a));eventTail=next.catch(()=>undefined);return next;
+}
 export async function runAction(a: Action): Promise<string> {
   let out: string;
-  try { out = await runActionInner(a); }
+  try { out = await executeAction(a); }
   catch (e: any) { out = `Failed: ${e?.message ?? e}`; logAction(a, out); throw e; }
-  if (!['recall', 'explain', 'agenda', 'catch_up'].includes(a.type)) logAction(a, out);
+  if (!['recall', 'explain', 'agenda', 'catch_up', 'assignment_list', 'repwright_status', 'watch_review'].includes(a.type)) logAction(a, out);
   return out;
 }
 function logAction(a: Action, result: string) {
+  if (!getSettings().memoryEnabled) return;
   const { type, ...rest } = a as any;
   const args = Object.entries(rest).filter(([k]) => k !== 'content').map(([k, v]) => `${k}: ${String(v).slice(0, 60)}`).join(', ');
   logTurn('assistant', `[action] ${type}${args ? ` (${args})` : ''} -> ${result.slice(0, 200)}`).catch(() => {});
@@ -113,6 +123,18 @@ function logAction(a: Action, result: string) {
 
 async function runActionInner(a: Action): Promise<string> {
   switch (a.type) {
+    case 'assignment_create': {
+      const r=await assignments.create(a);
+      return r.created ? `Tracking ${r.assignment.title}${r.assignment.due?', due '+r.assignment.due:''}. I have not performed the assignment.` : `Already tracking ${r.assignment.title}.`;
+    }
+    case 'watch_draft': {const r=await watchtower.draft(a);return r.created?'Drafted '+r.rule.title+'. Review and enable it on the Home screen. It is not active.':'A rule with that name already exists; review it on Home.';}
+    case 'watch_review': return watchtower.describe();
+    case 'assignment_list': return assignments.describe();
+    case 'repwright_status': return importedRepwrightStatus();
+    case 'assignment_update': {
+      const r=await assignments.update(a.ref,a);
+      return `Updated ${r.title}: ${r.status}${r.nextStep?', next: '+r.nextStep:''}.`;
+    }
     case 'remember':
       if (!getSettings().memoryEnabled) return 'Memory is turned off in Settings, so I did not save that.';
       await memory.remember(a.fact);
@@ -131,6 +153,7 @@ async function runActionInner(a: Action): Promise<string> {
       return `Done. I'll remind you to ${a.title.charAt(0).toLowerCase() + a.title.slice(1)} when you ${a.when === 'leave' ? 'leave' : 'get to'} ${a.place}. iPhone handles it, even when I'm closed.`;
     }
     case 'what_you_know': {
+      if(!getSettings().memoryEnabled)return 'Personal memory is turned off.';
       const m = memory.get();
       if (!m.facts.length) return "I don't know much about you yet. Tell me things, like what you drive or who's in your family, and I'll keep them.";
       return `Here's what I know: ${m.facts.slice(-15).map((f) => f.text.replace(/\.$/, '')).join('; ')}.${m.facts.length > 15 ? ` And ${m.facts.length - 15} more on the Memory tab.` : ''}`;
@@ -156,9 +179,22 @@ async function runActionInner(a: Action): Promise<string> {
     }
     case 'event': {
       const start = new Date(a.start), end = new Date(start.getTime() + a.durationMin * 60000);
-      if (!(await confirm('Add calendar event?', `${a.title}\n${start.toLocaleString()} (${a.durationMin} min)`))) return 'Event cancelled.';
+      if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start) return "I didn't catch a valid date and duration for that.";
       const p = await Calendar.requestCalendarPermissions();
       if (p.status !== 'granted') return 'I need Calendar permission to do that.';
+      // Check before approval and again immediately before the write.
+      const conflictNotice=async():Promise<string|null>=>{
+      try {
+        const cals = await Calendar.getCalendars('event' as any);
+        if (!cals.length) return 'No calendar is accessible. I did not add the event.';
+        const conflicts = calendarConflicts(await Calendar.listEvents(cals, start, end) as any, start, end, a.title);
+        if (conflicts.some((c) => c.duplicate)) return 'An event with that title and time is already on your calendar. I did not add a duplicate.';
+        if (conflicts.length) return `That overlaps with ${conflicts.slice(0, 3).map((c) => c.title + ' (' + new Date(c.start).toLocaleString() + ')').join('; ')}${conflicts.length > 3 ? ' and other events' : ''}. I did not add it. Choose another time or add it manually if intentional.`;
+        return null;
+      } catch { return 'I could not check your calendar for conflicts, so I did not add the event. Try again.'; }
+      };
+      const initialConflict=await conflictNotice();if(initialConflict)return initialConflict;
+      if (!(await confirm('Add calendar event?', `${a.title}\n${start.toLocaleString()} (${a.durationMin} min)`))) return 'Event cancelled.';
       const cal = await writableCalendar();
       // With a place: estimate the drive and add a "time to leave" alert (10 minutes of slack, no live traffic).
       let leaveNote = '';
@@ -172,6 +208,7 @@ async function runActionInner(a: Action): Promise<string> {
         }
       }
       if (isNaN(start.getTime())) return "I didn't catch the date and time for that.";
+      const lateConflict=await conflictNotice();if(lateConflict)return lateConflict;
       const ev: any = await cal.createEvent({ title: a.title, startDate: start, endDate: end, alarms, ...(a.place ? { location: a.place } : {}) } as any);
       lastMade = { what: `${a.title} on your calendar`, remove: () => ev.delete() };
       note('event-added', { cal: String(cal.title ?? '').slice(0, 30) });
@@ -241,7 +278,7 @@ async function runActionInner(a: Action): Promise<string> {
         runAction({ type: 'weather' } as Action).catch(() => ''),
         runForesight().then((l) => l.filter((i) => new Date(i.date + 'T12:00:00').getTime() - Date.now() < 7 * 86400000)).then((l) => (l.length ? `Coming up this week: ${l.slice(0, 3).map((i) => `${i.title} on ${new Date(i.date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long' })}`).join(', ')}.` : '')).catch(() => ''),
         morning && work ? driveMinutes(work).then((m) => (m ? `It's about ${m} minutes to work, without live traffic.` : '')).catch(() => '') : Promise.resolve(''),
-        Promise.all(briefingHooks.map((h) => h().catch(() => ''))).then((l) => l.filter(Boolean).join(' ')),
+        Promise.all([...briefingHooks.map((h) => h().catch(() => '')), assignments.describe().catch(() => 'Assignments could not be loaded.'), importedRepwrightStatus(true), watchtower.list().then(s=>s.rules.some(r=>r.state==='active')?watchtower.describe():'').catch(()=> 'Local Watchtower unavailable.')]).then((l) => l.filter(Boolean).join(' ')),
         runAction({ type: 'look_up', query: 'top 3 news headlines today, one line each' } as Action).catch(() => ''),
       ]);
       return [morning ? 'Good morning.' : '', extras, agenda, weather, drive, coming, news].filter(Boolean).join(' ');
@@ -269,7 +306,7 @@ async function runActionInner(a: Action): Promise<string> {
     case 'open_app': return openApp(a.name);
     case 'self_check': return selfCheck();
     case 'shop': return shop(a.item, a.store, a.fulfillment, a.brand);
-    case 'recall': return recallText(a.query, a.last, a.who);
+    case 'recall': return getSettings().memoryEnabled?recallText(a.query, a.last, a.who):'Personal memory is turned off.';
     case 'explain': return recentActions(8);
     case 'coach': return coach(a.on, a.exercise);
     case 'log_set': return logSet(a.exercise, a.reps, a.weight);

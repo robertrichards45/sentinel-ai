@@ -4,17 +4,22 @@ import { markdownToDocx, sheetsToXlsx, slidesToPptx } from '../src/officeCore';
 import { parseDocReply, parseSheetsReply, parseSlidesReply } from '../src/makeFileCore';
 import { recall, dateRange } from '../src/recallCore';
 import { appUrl, androidPackage } from '../src/appsCore';
-import { parseRepwright } from '../src/repwrightCore';
+import { parseRepwright, repwrightSchedule, isOlderExport, repwrightStatus } from '../src/repwrightCore';
 import { isWide, splitWidths, isCoverShape, isFoldModel } from '../src/layoutCore';
 import { openaiTools, openaiVoice } from '../src/liveCore';
 import { planOrder, storeLink } from '../src/shopCore';
 import { parseForesight } from '../src/foresightCore';
+import { calendarConflicts } from '../src/calendarConflictCore';
+import { newAssignment, changeAssignment, assignmentSummary, validDue,dependencyProblems,sortAssignments } from '../src/assignmentCore';
+import { addRule, emptyWatch, evaluateWatch, setRuleState, markReviewed, removeRule, validateWatchStore } from '../src/watchCore';
+import { ToolCallLedger,currentLiveWork } from '../src/liveCore';
 import { parseMusicRequest } from '../src/musicCore';
-import { gmailText, buildRaw, describeList } from '../src/gmailCore';
+import { gmailText, buildRaw, mailboxAddress, describeList } from '../src/gmailCore';
 import { NoiseGate, saysNoMemory, looksSpanish } from '../src/liveCore';
 import { writeFileSync, mkdirSync } from 'fs';
 import { parsePhotoFiling } from '../src/photoCore';
 import { addPersonNote, findPerson, describePerson } from '../src/peopleCore';
+import { localCommand } from '../src/localCommandCore';
 import { chunksForReading } from '../src/speechCore';
 import { parseAliceLink } from '../src/triggers';
 import { parseOffline, parseDuration, parseClock } from '../src/offlineCore';
@@ -62,6 +67,14 @@ check('RepWright stored export preserves summary and drops private fields', !JSO
 let unrelatedRejected = false;
 try { parseRepwright(JSON.stringify({ ...repwrightBackup, app: 'Other' })); } catch { unrelatedRejected = true; }
 check('RepWright rejects unrelated exports', unrelatedRejected);
+const repeated=parseRepwright(JSON.stringify({...repwrightBackup,sessions:[...repwrightBackup.sessions,...repwrightBackup.sessions]})).summary;
+check('RepWright repeated session rows deduplicated',repeated.sessionCount===2);
+check('RepWright invalid program date not invented',parseRepwright(JSON.stringify({...repwrightBackup,state:{...repwrightBackup.state,startDate:'2026-11-31'}})).summary.startDate===null);
+const workoutDay=repwrightSchedule(summary,new Date(2026,10,30,12));
+check('RepWright scheduled workout uses local civil date',workoutDay?.today[0]==='Legs'&&workoutDay?.week===1&&workoutDay?.next?.date==='2026-12-07',workoutDay);
+check('RepWright stale export detection',isOlderExport({...summary,exported:'2026-12-04T17:00:00Z'},summary));
+check('RepWright status explicitly not live',repwrightStatus(summary,new Date(2026,11,8)).includes('Not a live connection'));
+check('RepWright voice status validation',validateAction({type:'repwright_status'},[])?.type==='repwright_status');
 
 // ---- EXIF month repair (pure) ----
 check('EXIF month fix 10->11', fixedExifDate('2026:10:25 18:10:09', '20261125181008.jpeg') === '2026:11:25 18:10:09');
@@ -112,6 +125,10 @@ check('navigate defaults to walking', (validateAction({ type: 'navigate', destin
 let m = addFact(EMPTY, 'My truck is a 2019 F-150');
 m = addFact(m, 'my truck is a 2019  f-150'); // duplicate (case/space)
 check('duplicate facts ignored', m.facts.length === 1);
+check('blank fact ignored', addFact(m, '   ') === m);
+check('blank forget is non-destructive', forget(m, '   ').state === m && forget(m, '').removed === 0);
+const ambiguousMemory = addFact(addFact(EMPTY, 'Blue truck Ford'), 'Blue truck Dodge');
+check('ambiguous fuzzy forget preserves facts', forget(ambiguousMemory, 'blue truck vehicle').removed === 0);
 const fg = forget(addFact(m, 'Gate code is on the fridge'), 'truck');
 check('forget removes only matching facts', fg.removed === 1 && fg.state.facts.length === 1, fg);
 let h = EMPTY;
@@ -304,6 +321,26 @@ check('mode pack: 1 added, 2 rejected', imp.added.length === 1 && imp.added[0].i
   const now = new Date(2026, 10, 26, 20, 0);
   const c1 = parseClock('7 am', now)!; check('clock 7am tomorrow', c1.getDate() === 27 && c1.getHours() === 7);
   const c2 = parseClock('9:30', now)!; check('clock 9:30 tonight', c2.getDate() === 26 && c2.getHours() === 21 && c2.getMinutes() === 30, c2.toString());
+  // AL-43-02 / AL-36-07: next-clock semantics, especially midnight/noon.
+  const clockCases: [string, number, number, number, number, number, number][] = [
+    ['12', 26, 10, 0, 26, 12, 0], ['12', 26, 14, 0, 27, 0, 0],
+    ['12:30', 26, 13, 0, 27, 0, 30], ['12:30', 26, 0, 15, 26, 0, 30],
+    ['7 am', 26, 20, 0, 27, 7, 0], ['9:30', 26, 20, 0, 26, 21, 30],
+    ['7', 26, 21, 0, 27, 7, 0], ['12 am', 26, 10, 0, 27, 0, 0],
+    ['12 pm', 26, 10, 0, 26, 12, 0], ['23:10', 26, 20, 0, 26, 23, 10],
+    ['7', 26, 7, 0, 26, 19, 0], ['0:30', 26, 1, 0, 27, 0, 30],
+    ['7 in the morning', 26, 20, 0, 27, 7, 0], ['7 tonight', 26, 12, 0, 26, 19, 0],
+  ];
+  for (const [label, day, hour, minute, expectedDay, expectedHour, expectedMinute] of clockCases) {
+    const at = new Date(2026, 10, day, hour, minute);
+    const before = at.getTime();
+    const actual = parseClock(label, at);
+    check('clock next occurrence ' + label + ' at ' + at.toISOString(), !!actual && actual > at && at.getTime() === before &&
+      actual.getDate() === expectedDay && actual.getHours() === expectedHour && actual.getMinutes() === expectedMinute, actual?.toString());
+  }
+  for (const label of ['13 pm', '0 am', '25:00', '7:99', 'not a time']) {
+    check('clock rejects ' + label, parseClock(label, now) === null);
+  }
   const o = (t: string) => parseOffline(t, ['Lights Off'], now) as any;
   check('offline timer', o('Hey Alice set a timer for 10 minutes')?.action?.seconds === 600);
   check('offline alarm', o('wake me up at 6:15 am')?.action?.type === 'alarm');
@@ -397,6 +434,26 @@ check('mode pack: 1 added, 2 rejected', imp.added.length === 1 && imp.added[0].i
   check('walmart link', storeLink('walmart', 'dog food')?.url === 'https://www.walmart.com/search?q=dog%20food');
   const fs = parseForesight('{"items":[{"title":"Car registration","date":"2026-12-15","why":"You said it expires mid December"},{"title":"Old","date":"2020-01-01","why":"x"},{"title":"Car registration","date":"2026-12-15","why":"dup"},{"title":"Bad","date":"soon"}]}', new Date(2026, 10, 26));
   check('foresight keeps future, drops past/dupes/bad', fs.length === 1 && fs[0].title === 'Car registration', fs);
+  const strictDates = parseForesight(JSON.stringify({ items: [
+    {title:'Invalid February',date:'2027-02-30',why:'not real'},
+    {title:'Past',date:'2027-01-30',why:'old'},
+    {title:'Valid',date:'2027-02-28',why:'source note'},
+    {title:' valid ',date:'2027-02-28',why:'duplicate'},
+    {title:'No source',date:'2027-02-05'},
+    {title:'After horizon',date:'2027-05-04',why:'later'},
+    {title:'Today',date:'2027-02-01',why:'source note'},
+  ] }), new Date(2027,1,1,12));
+  check('foresight validates real dates, horizon and provenance', strictDates.length === 2 && strictDates[0].title === 'Today' && strictDates[1].title === 'Valid', strictDates);
+  check('foresight null JSON is safe', parseForesight('{"items":null}', new Date()).length === 0);
+  const start = new Date('2027-01-01T10:00:00Z'), end = new Date('2027-01-01T11:00:00Z');
+  const event = (id: string, title: string, s: string, e: string) => ({ id, title, startDate: '2027-01-01T' + s + ':00Z', endDate: '2027-01-01T' + e + ':00Z' });
+  const same = event('same','Meeting','10:00','11:00');
+  const conflicts = calendarConflicts([same, same, event('before','Before','09:00','10:00'), event('after','After','11:00','12:00'), event('over','Overlap','10:30','11:30'), event('all','All day','00:00','23:59'), event('bad','Invalid','25:00','26:00')], start, end, ' meeting ');
+  check('calendar overlap excludes adjacent, invalid and duplicate rows', conflicts.length === 3, conflicts);
+  check('calendar exact duplicate detected', conflicts.filter(c => c.duplicate).length === 1);
+  check('calendar all-day overlap detected', conflicts.some(c => c.title === 'All day'));
+  let invalidInterval = false; try { calendarConflicts([], end, start, 'bad'); } catch { invalidInterval = true; }
+  check('calendar rejects reversed interval', invalidInterval);
   check('coach action', (validateAction({ type: 'coach', on: true, exercise: 'bench press' }, modes) as any)?.exercise === 'bench press');
   check('log set action', (validateAction({ type: 'log_set', exercise: 'bench', reps: '8', weight: '185' }, modes) as any)?.weight === 185);
   check('make_file action', (validateAction({ type: 'make_file', kind: 'Excel spreadsheet', request: 'budget' }, modes) as any)?.kind === 'excel');
@@ -430,6 +487,15 @@ check('English is not Spanish', !looksSpanish("Sure, what do you want me to do n
   check('gmail html fallback', gmailText({ mimeType: 'text/html', body: { data: b('<p>Hello&nbsp;there</p>') } }) === 'Hello there');
   const raw = buildRaw({ to: 'a@b.com', subject: 'Café plans', body: 'Hi', inReplyTo: '<x@y>' });
   check('gmail raw headers', raw.includes('Subject: =?UTF-8?B?') && raw.includes('In-Reply-To: <x@y>') && raw.endsWith('\r\n\r\nHi'));
+  for (const bad of [
+    { to: 'a@b.com\r\nBcc: bad@example.com', subject: 'Hi', body: 'Body' },
+    { to: 'a@b.com', subject: 'Hi\nBcc: x@y.com', body: 'Body' },
+    { to: 'a@b.com', subject: 'Hi', body: 'Body', inReplyTo: '<x@y>\r\nBcc: x@y.com' },
+    { to: 'a@b.com, b@c.com', subject: 'Hi', body: 'Body' },
+  ]) { let rejected = false; try { buildRaw(bad); } catch { rejected = true; } check('gmail rejects invalid header', rejected); }
+  check('gmail multiline body preserved', buildRaw({ to: 'A Person <a@b.com>', subject: 'Hello', body: 'line 1\nline 2' }).endsWith('line 1\nline 2'));
+  check('gmail refuses disguised additional address', mailboxAddress('a@b.com, Other <c@d.com>') === null);
+  check('gmail strips quoted display name', mailboxAddress('"Last, First" <a@b.com>') === 'a@b.com');
   check('gmail list spoken', describeList([{ id: '1', threadId: 't', from: '"Kylee" <k@x.com>', subject: 'Saturday', date: '', snippet: '', messageId: '', unread: true }], true).startsWith('You have 1 new email: 1, from Kylee: Saturday'));
   check('email_send needs body', validateAction({ type: 'email_send', to: 'Kylee' }, modes) === null);
 }
@@ -463,5 +529,110 @@ check('English is not Spanish', !looksSpanish("Sure, what do you want me to do n
   check('unknown voice defaults', openaiVoice(undefined) === 'marin' && openaiVoice('zzz') === 'marin');
 }
 
+
+{
+  const c=newAssignment([],{title:'Follow up',due:'2027-01-05',nextStep:'Check reply'},'a1',1);
+  check('assignment created with deadline and next step',c.created&&c.assignment.status==='open'&&c.assignment.nextStep==='Check reply');
+  const duplicate=newAssignment(c.items,{title:' follow  up '},'a2',2);
+  check('assignment duplicate is idempotent',!duplicate.created&&duplicate.items.length===1);
+  const waiting=changeAssignment(c.items,'Follow up',{status:'waiting'},3);
+  check('assignment status and overdue summary',assignmentSummary(waiting.items,'2027-01-06').waiting===1&&assignmentSummary(waiting.items,'2027-01-06').overdue===1);
+  const done=changeAssignment(waiting.items,'a1',{status:'done'},4);
+  check('assignment completed only by explicit update',assignmentSummary(done.items).done===1&&assignmentSummary(done.items).open.length===0);
+  check('assignment reopened',changeAssignment(done.items,'a1',{status:'open'},5).assignment.status==='open');
+  check('assignment real civil dates',validDue('2028-02-29')&&!validDue('2027-02-29')&&!validDue('2027-04-31'));
+  let bad=false;try{newAssignment([],{title:'test',due:'2027-02-30'},'a',0);}catch{bad=true;}
+  check('assignment rejects invalid deadlines',bad);
+  bad=false;try{changeAssignment(c.items,'fuzzy',{status:'done'},3);}catch{bad=true;}
+  check('assignment rejects missing match',bad);
+  check('assignment typed validation',validateAction({type:'assignment_create',title:'Call office',due:'2027-01-05'},[])?.type==='assignment_create'&&validateAction({type:'assignment_update',ref:'Call office',status:'bad'},[])===null);
+  check('assignment offline create/list/complete',(parseOffline('track assignment Call office') as any)?.action?.type==='assignment_create'&&(parseOffline('show my assignments') as any)?.action?.type==='assignment_list'&&(parseOffline('complete assignment Call office') as any)?.action?.status==='done');
+}
+
+
+{
+  const a=newAssignment([],{title:'Application',due:'2027-01-03'},'a',new Date(2027,0,1).getTime());
+  const r=addRule(emptyWatch(),{title:'Deadline',kind:'due_soon',days:3},'r',1);
+  check('watch draft cannot execute',evaluateWatch(r.store,a.items,'2027-01-01').alerts.length===0);
+  const active=setRuleState(r.store,'r','active','2027-01-01');
+  const first=evaluateWatch(active,a.items,'2027-01-01');
+  check('watch due soon alerts',first.alerts.length===1&&first.alerts[0].assignmentId==='a');
+  const reviewed=markReviewed(first,first.alerts[0].id);
+  check('watch same-day dedupe preserves review',evaluateWatch(reviewed,a.items,'2027-01-01').alerts.length===1&&evaluateWatch(reviewed,a.items,'2027-01-01').alerts[0].reviewed);
+  check('watch next day alert',evaluateWatch(reviewed,a.items,'2027-01-02').alerts.length===2);
+  check('watch paused rule no new alert',evaluateWatch(setRuleState(first,'r','paused','2027-01-02'),a.items,'2027-01-02').alerts.length===1);
+  check('watch completed assignment suppressed',evaluateWatch(active,changeAssignment(a.items,'a',{status:'done'},2).items,'2027-01-01').alerts.length===0);
+  check('watch due soon does not trigger overdue',evaluateWatch(active,a.items,'2027-01-04').alerts.length===0);
+  const overdue=setRuleState(addRule(emptyWatch(),{title:'Late',kind:'overdue'},'o',1).store,'o','active','2027-01-01');
+  check('watch overdue boundary',evaluateWatch(overdue,a.items,'2027-01-03').alerts.length===0&&evaluateWatch(overdue,a.items,'2027-01-04').alerts.length===1);
+  const wait=setRuleState(addRule(emptyWatch(),{title:'Waiting',kind:'waiting',days:2},'w',1).store,'w','active','2027-01-01');
+  const waiting=changeAssignment(a.items,'a',{status:'waiting'},new Date(2027,0,1,12).getTime()).items;
+  check('watch waiting threshold',evaluateWatch(wait,waiting,'2027-01-02').alerts.length===0&&evaluateWatch(wait,waiting,'2027-01-03').alerts.length===1);
+  const expired=setRuleState(addRule(emptyWatch(),{title:'Expiry',kind:'overdue',expires:'2027-01-03'},'e',1).store,'e','active','2027-01-01');
+  check('watch expiration',evaluateWatch(expired,a.items,'2027-01-04').alerts.length===0);
+  check('watch rule removal removes its alerts',removeRule(first,'r').alerts.length===0);
+  check('watch persisted roundtrip',validateWatchStore(JSON.parse(JSON.stringify(first))).alerts.length===1);
+  let invalid=false;try{validateWatchStore({rules:[],alerts:[{}]});}catch{invalid=true;}
+  check('watch malformed persistence rejected',invalid);
+  check('watch draft validation and no activation tool',validateAction({type:'watch_draft',title:'Test',kind:'waiting',days:3},[])?.type==='watch_draft'&&validateAction({type:'watch_draft',title:'Test',kind:'waiting',days:0},[])===null&&validateAction({type:'watch_activate',id:'r'},[])===null);
+  check('watch offline review',(parseOffline('check my watchtower') as any)?.action?.type==='watch_review');
+}
+
+
+{
+  const ledger=new ToolCallLedger(2);
+  check('live unique tool ID executes once',ledger.claim('c1','event').kind==='new');
+  check('live pending replay rejected',ledger.claim('c1','event').kind==='rejected');
+  ledger.finish('c1','Added event');const replay=ledger.claim('c1','event');
+  check('live finished replay returns receipt',replay.kind==='replay'&&replay.result==='Added event');
+  check('live conflicting identity rejected',ledger.claim('c1','email_send').kind==='rejected');
+  check('live second call accepted',ledger.claim('c2','agenda').kind==='new');
+  check('live ledger fails closed at capacity',ledger.claim('c3','event').kind==='rejected');
+  check('live malformed identity rejected',new ToolCallLedger().claim('','event').kind==='rejected');
+  check('live active work gate',currentLiveWork(1,1,false,false,true));
+  check('live stale stop privacy and socket gates',!currentLiveWork(1,2,false,false,true)&&!currentLiveWork(1,1,true,false,true)&&!currentLiveWork(1,1,false,true,true)&&!currentLiveWork(1,1,false,false,false));
+}
+{
+  const r=setRuleState(addRule(emptyWatch(),{title:'Cap',kind:'overdue'},'cap',1).store,'cap','active','2027-01-01');
+  const alerts=Array.from({length:10000},(_,n)=>({id:'old-'+n,ruleId:'cap',assignmentId:'a'+n,title:'Old',reason:'Due',date:'2027-01-01',reviewed:false}));
+  const a=newAssignment([],{title:'Late',due:'2026-12-31'},'a',1);
+  const full=evaluateWatch({...r,alerts},a.items,'2027-01-01');
+  check('watch capacity disclosed without evicting alerts',full.capacityReached===true&&full.alerts.length===10000);
+}
+
+
+{
+  const first=newAssignment([],{title:'Collect documents',priority:'low'},'a',1);
+  const second=newAssignment(first.items,{title:'Submit request',priority:'high',dependsOn:['Collect documents']},'b',2);
+  check('assignment prerequisite persisted as stable ID',second.assignment.dependencyIds?.[0]==='a');
+  check('assignment blocked until prerequisite completed',assignmentSummary(second.items).blocked===1&&dependencyProblems(second.items,second.assignment)[0]==='Collect documents');
+  check('assignment user priority breaks equal due date ties',sortAssignments(second.items)[0].id==='b');
+  let refused=false;try{changeAssignment(second.items,'b',{status:'done'},3);}catch{refused=true;}check('assignment cannot finish with open prerequisite',refused);
+  refused=false;try{changeAssignment(second.items,'a',{dependsOn:['b']},3);}catch{refused=true;}check('assignment rejects dependency cycle',refused);
+  refused=false;try{changeAssignment(second.items,'a',{dependsOn:['a']},3);}catch{refused=true;}check('assignment rejects self dependency',refused);
+  const ready=changeAssignment(second.items,'a',{status:'done'},3);
+  check('assignment prerequisite completion unblocks dependent',assignmentSummary(ready.items).blocked===0);
+  const finished=changeAssignment(ready.items,'b',{status:'done'},4);
+  refused=false;try{changeAssignment(finished.items,'a',{status:'open'},5);}catch{refused=true;}check('assignment cannot invalidate completed dependent',refused);
+  const waiting=changeAssignment(first.items,'a',{status:'waiting'},100);
+  const edited=changeAssignment(waiting.items,'a',{nextStep:'Check again'},200);
+  check('assignment waiting age survives metadata edit',edited.assignment.statusSince===100);
+  check('assignment validation rejects malformed dependencies and priority',validateAction({type:'assignment_create',title:'x',dependsOn:[1]},[])===null&&validateAction({type:'assignment_update',ref:'x',priority:'urgent'},[])===null);
+  check('assignment validated priority and explicit dependency clearing',validateAction({type:'assignment_update',ref:'x',priority:'high',dependsOn:[]},[])?.type==='assignment_update');
+}
+
+{
+  check('typed local assignment list bypasses model',localCommand('Hey Alice, show my assignments')?.type==='assignment_list');
+  check('typed local Watchtower review bypasses model',localCommand('check my Watchtower')?.type==='watch_review');
+  check('BeyondRep brand resolves existing read-only adapter',localCommand('show my BeyondRep status')?.type==='repwright_status');
+  const tracked=localCommand('track assignment: Call office');
+  check('explicit local create preserves title',tracked?.type==='assignment_create'&&tracked.title==='Call office');
+  check('local router does not intercept ambiguous or external actions',['what does assignment mean','do not complete assignment: Call office','call Mom','send an email','track assignment Call office','show my assignments then email them'].every(x=>localCommand(x)===null));
+  const two=addPersonNote(addPersonNote([],'Sarah Lee','neighbor').people,'Sarah Kim','dentist').people;
+  check('unrecognized full name does not resolve unrelated person',findPerson(two,'Sarah Jones')===null);
+  check('one known full name does not imply a different full name',findPerson([two[0]],'Sarah Jones')===null);
+  let blocked=false;try{addPersonNote(two,'Sarah','new note');}catch{blocked=true;}
+  check('ambiguous person write asks for specific name',blocked);
+}
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);

@@ -175,3 +175,24 @@ test('failover only for account problems', async () => {
   assert.equal(isAccountProblem({ status: 400, message: 'Invalid image' }), false);
   assert.equal(isAccountProblem({ status: 500, message: 'Internal error' }), false);
 });
+
+
+test('invalid JSON shapes fail closed and malformed live request does not issue credentials', async () => {
+  const { issueToken } = await import('../src/auth.mjs');
+  const own = issueToken('shape-tester-01').token;
+  for (const invalid of [null, [], 42, 'hello']) {
+    assert.equal((await post('/v1/respond', invalid, own)).status, 400);
+  }
+  assert.equal((await post('/v1/live', null, own)).status, 400);
+});
+test('authentication refuses malformed tokens and invalid limits', async () => {
+  const { verifyToken, take, issueToken } = await import('../src/auth.mjs');
+  const { config } = await import('../src/config.mjs');
+  assert.equal(verifyToken(['invalid']), null);
+  assert.equal(verifyToken('a'.repeat(257)), null);
+  assert.equal(verifyToken('abcdefgh.bad'), null);
+  for (const limit of [0, -1, NaN, Infinity, 1.5]) assert.equal(take('invalid-limit', limit), false);
+  const secret = config.secret, token = issueToken('auth-check-01').token;
+  try { config.secret = ''; assert.equal(verifyToken(token), null); } finally { config.secret = secret; }
+  assert.equal(verifyToken(token), 'auth-check-01');
+});

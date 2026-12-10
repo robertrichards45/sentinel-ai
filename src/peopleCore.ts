@@ -8,17 +8,20 @@ const tidyName = (s: string) => s.trim().replace(/\s+/g, ' ').replace(/\b\w/g, (
 export function findPerson(people: Person[], name: string): Person | null {
   const n = norm(name);
   if (!n) return null;
-  const exact = people.find((p) => norm(p.name) === n);
-  if (exact) return exact;
+  const exact = people.filter((p) => norm(p.name) === n);
+  if (exact.length) return exact.length===1?exact[0]:null;
   const first = people.filter((p) => norm(p.name).split(' ')[0] === n.split(' ')[0]);
-  if (first.length === 1) return first[0];
+  if (first.length === 1 && (!n.includes(' ') || !norm(first[0].name).includes(' '))) return first[0];
   const starts = people.filter((p) => norm(p.name).startsWith(n));
   return starts.length === 1 ? starts[0] : null;
 }
 
 export function addPersonNote(people: Person[], name: string, note: string, now = Date.now()): { people: Person[]; person: Person } {
   const clean = note.trim().replace(/\s+/g, ' ').slice(0, 300);
+  const n=norm(tidyName(name));
+  if(!n)throw Error('Provide a person name.');
   let hit = findPerson(people, name);
+  if(!hit&&!n.includes(' ')&&people.filter(p=>norm(p.name).split(' ')[0]===n).length>1)throw Error('Several people have that name. Please provide the full name.');
   // "Sarah Kim" is not "Sarah Lee": with a full name, only merge into an exact match or a first-name-only entry.
   if (hit && norm(name).includes(' ') && norm(hit.name) !== norm(name) && norm(hit.name).includes(' ')) hit = null;
   if (hit) {

@@ -5,15 +5,32 @@
  */
 import { readJson, writeJson, deleteFile } from './storage';
 import { LogTurn, recall, describeTurns } from './recallCore';
+import { getSettings } from './settings';
 
 let log: LogTurn[] = [];
 let loaded: Promise<void> | null = null;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let version = 0;
+let wiping = false;
+let pendingWrites: Promise<unknown> = Promise.resolve();
 const load = () => (loaded ??= readJson<LogTurn[]>('convlog.json', []).then((l) => { log = Array.isArray(l) ? l : []; }));
-const saveSoon = () => { if (saveTimer) clearTimeout(saveTimer); saveTimer = setTimeout(() => { writeJson('convlog.json', log).catch(() => {}); }, 1500); };
+const saveSoon = () => {
+  if (saveTimer) clearTimeout(saveTimer);
+  const epoch = version;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    const snapshot = log.slice();
+    pendingWrites = pendingWrites.catch(() => undefined).then(async () => {
+      if (epoch === version && !wiping) await writeJson('convlog.json', snapshot);
+    }).catch(() => {});
+  }, 1500);
+};
 
 export async function logTurn(role: LogTurn['role'], text: string) {
+  if (wiping || !getSettings().memoryEnabled) return;
+  const epoch = version;
   await load();
+  if (wiping || epoch !== version || !getSettings().memoryEnabled) return;
   const t = text.trim(); if (!t) return;
   log.push({ t: Date.now(), role, text: t.slice(0, 4000) });
   if (log.length > 20000) log = log.slice(-20000);
@@ -31,5 +48,14 @@ export async function recentActions(n = 8): Promise<string> {
   if (!acts.length) return "I haven't taken any actions recently.";
   return 'My recent actions, oldest first (explain the reason for each from the conversation around it):\n' + acts.map((x) => `${new Date(x.t).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}: ${x.text.slice(9)}`).join('\n');
 }
-export async function wipeLog() { log = []; deleteFile('convlog.json'); }
+export async function wipeLog() {
+  wiping = true; version++;
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+  try {
+    await load();
+    log = [];
+    await pendingWrites.catch(() => undefined);
+    deleteFile('convlog.json');
+  } finally { wiping = false; }
+}
 load();

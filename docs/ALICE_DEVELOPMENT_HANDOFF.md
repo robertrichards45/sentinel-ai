@@ -1,0 +1,29 @@
+# Alice V2.1 development checkpoint — 2026-12-07
+
+This is a public-safe engineering checkpoint, not the complete owner directive. Keep the owner-provided 597-ID V2.1 register in an authorized private workspace; do not publish personal context or the complete private specification without approval.
+
+## Baseline
+
+- Main baseline: da6203ecb845c49b9af51fecc09658a10793eba4.
+- Isolated branch: alice-v2.1-development; code commit 1e9354bb19032da3be1fbb8cf13440691e46eeaa.
+- Expo/React Native (Expo ~58.0.26) application; Node gateway in server/; package lock present.
+- Existing branches include healthkit, server/gateway, upgrade/one-tap, live-test and codex/alice-repwright-integration. Reconcile changes before merging.
+- Production hosting is linked to main; no production deployment, merge, secret or config change performed.
+- Existing docs/FEATURE_MATRIX.md is historical, not proof of current device functionality.
+- iOS build workflow triggers on main and can publish release artifacts; live test triggers on live-test. Neither was triggered by this development branch.
+
+## Change and evidence
+
+- src/offlineCore.ts: pick earliest future candidate for ambiguous 12-hour clock times including noon and midnight; reject out-of-range AM/PM hours.
+- test/core.test.ts: 19 regression cases added.
+- 19 isolated function cases passed in America/New_York and UTC (38 executions total), using Node 22 type stripping and a local copy of the replacement function. Full suite, app typecheck, lint, build, device tests and DST-edge testing not run; do not call the full requirement accepted.
+- AL-01-01, AL-01-05, AL-01-06, AL-01-09, AL-36-07, AL-43-02, AL-43-07: partial progress only. No complete requirement acceptance claimed.
+- No UI, data, native modules, server configuration or provider charges intentionally changed.
+
+## Blockers and continuation
+
+- Repository is public; full owner directive should remain private unless publication is explicitly approved.
+- Local execution could not clone GitHub due to network resolution restriction. Connector reads/writes succeeded; local tests were limited to isolated code.
+- No physical iPhone or glasses test, staging service, or full baseline suite available in this session.
+- Next: reconcile branch differences and actual application source with all stable V2.1 IDs; run offline core and full typecheck/automated tests in a safe environment without releasing or invoking paid provider tests; audit action confirmation and integration reliability; then continue highest-priority unblocked items.
+- Recovery: original main baseline unchanged; do not force-push or deploy without approval.

@@ -86,3 +86,19 @@ export const OPENAI_VOICES = ['marin', 'cedar', 'coral', 'sage', 'shimmer', 'all
 // Voices picked before the switch to OpenAI map to the closest OpenAI voice.
 const FROM_GEMINI: Record<string, string> = { Sulafat: 'marin', Aoede: 'coral', Laomedeia: 'shimmer', Achernar: 'sage', Vindemiatrix: 'shimmer', Despina: 'coral', Gacrux: 'cedar', Kore: 'marin', Callirrhoe: 'sage', Erinome: 'shimmer', Leda: 'coral', Zephyr: 'shimmer', Autonoe: 'sage', Pulcherrima: 'marin' };
 export const openaiVoice = (v?: string) => (v && OPENAI_VOICES.includes(v) ? v : (v && FROM_GEMINI[v]) || 'marin');
+
+/** A provider may replay a tool call. Never execute an already-seen ID twice in the
+ * same session, even if its reply was interrupted or lost. Bounded, fail closed. */
+export class ToolCallLedger {
+  private seen = new Map<string,{name:string,result?:string}>();
+  constructor(private max=1024){}
+  claim(id:string,name:string):{kind:'new'}|{kind:'replay';result:string}|{kind:'rejected';result:string}{
+    if(typeof id!=='string'||!id.trim()||id.length>256||typeof name!=='string'||!name.trim())return {kind:'rejected',result:'Invalid tool call identity.'};
+    const old=this.seen.get(id);
+    if(old)return old.name!==name?{kind:'rejected',result:'Conflicting tool call identity. No action taken.'}:old.result===undefined?{kind:'rejected',result:'This call is already in progress; it will not be repeated.'}:{kind:'replay',result:old.result};
+    if(this.seen.size>=this.max)return {kind:'rejected',result:'Session tool history is full. Start a new conversation; do not retry a previous action.'};
+    this.seen.set(id,{name});return {kind:'new'};
+  }
+  finish(id:string,result:string){const old=this.seen.get(id);if(old&&old.result===undefined)old.result=result;}
+}
+export const currentLiveWork=(epoch:number,current:number,stopping:boolean,privacy:boolean,socketMatches:boolean)=>epoch===current&&!stopping&&!privacy&&socketMatches;

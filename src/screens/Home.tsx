@@ -9,6 +9,8 @@ import { Orb } from '../Orb';
 import { Btn, C, Card, F, Glass, Ionicons, Line, Pill, S, Toggle } from '../ui';
 import type { Tab } from '../../App';
 import { TodayCard } from './TodayCard';
+import { AssignmentCard } from './AssignmentCard';
+import { WatchtowerCard } from './WatchtowerCard';
 
 const LINK: Record<string, [string, string]> = {
   connected: ['Glasses connected', C.mint], connecting: ['Connecting…', C.amber], scanning: ['Looking for your glasses…', C.amber],
@@ -65,6 +67,8 @@ export default function Home({ go }: { go: (t: Tab) => void }) {
       </Pressable>
 
       <TodayCard go={go} />
+      <AssignmentCard />
+      <WatchtowerCard />
 
       {own && g.busy && !g.aiListening && !micExplainsBusy() && busySec >= 15 ? (
         <Card tone="alert">

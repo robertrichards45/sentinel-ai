@@ -11,13 +11,15 @@ const time = (d: Date) => d.toLocaleTimeString('en-US', { hour: 'numeric', minut
 
 export type AgendaItem = { when: Date; text: string };
 
-export async function agendaItems(days = 7): Promise<AgendaItem[]> {
-  const from = new Date(), to = new Date(Date.now() + days * 86400000);
+export async function agendaItems(days = 7, access?: { calendar: boolean; reminders: boolean }, askPermission = true): Promise<AgendaItem[]> {
+  const from = new Date(), to = new Date(from);
+  to.setDate(to.getDate()+Math.max(0,Math.ceil(days)-1));to.setHours(23,59,59,999);
   const items: AgendaItem[] = [];
   try {
-    if ((await Calendar.getCalendarPermissions()).status === 'granted' || (await Calendar.requestCalendarPermissions()).status === 'granted') {
+    if ((await Calendar.getCalendarPermissions()).status === 'granted' || (askPermission && (await Calendar.requestCalendarPermissions()).status === 'granted')) {
       const cals = await Calendar.getCalendars('event' as any);
       const events = await Calendar.listEvents(cals, from, to);
+      if (access) access.calendar = true;
       for (const e of events as any[]) {
         const start = new Date(e.startDate);
         items.push({ when: start, text: `${e.title || 'An event'} ${day(start)}${e.allDay ? '' : ' at ' + time(start)}` });
@@ -25,10 +27,11 @@ export async function agendaItems(days = 7): Promise<AgendaItem[]> {
     }
   } catch {}
   try {
-    if ((await Calendar.getRemindersPermissions()).status === 'granted' || (await Calendar.requestRemindersPermissions()).status === 'granted') {
+    if ((await Calendar.getRemindersPermissions()).status === 'granted' || (askPermission && (await Calendar.requestRemindersPermissions()).status === 'granted')) {
       const lists = await Calendar.getCalendars('reminder' as any);
+      let complete = true;
       for (const l of lists) {
-        const rs = await l.listReminders(null, to, 'incomplete' as any).catch(() => []);
+        const rs = await l.listReminders(null, to, 'incomplete' as any).catch(() => { complete = false; return []; });
         for (const r of rs as any[]) {
           if (!r.dueDate) continue;
           const due = new Date(r.dueDate);
@@ -36,14 +39,18 @@ export async function agendaItems(days = 7): Promise<AgendaItem[]> {
           items.push({ when: due, text: `reminder: ${r.title} ${day(due)} at ${time(due)}` });
         }
       }
+      if (access) access.reminders = complete;
     }
   } catch {}
   return items.sort((a, b) => a.when.getTime() - b.when.getTime());
 }
 
 export async function agendaText(days = 7): Promise<string> {
-  const items = await agendaItems(days);
-  if (!items.length) return days <= 1 ? 'Nothing on your calendar today.' : `Nothing coming up in the next ${days} days.`;
+  const access = { calendar: false, reminders: false };
+  const items = await agendaItems(days, access);
+  const unavailable = [!access.calendar && 'calendar', !access.reminders && 'reminders'].filter(Boolean).join(' and ');
+  const caveat = unavailable ? ` I couldn't check your ${unavailable}; this may be incomplete.` : '';
+  if (!items.length) return (unavailable ? 'No upcoming items found in the available sources.' : days <= 1 ? 'Nothing on your calendar or reminders today.' : `Nothing coming up in the next ${days} days.`) + caveat;
   const list = items.slice(0, 8).map((i) => i.text);
-  return `Coming up: ${list.join('; ')}${items.length > 8 ? `, and ${items.length - 8} more` : ''}.`;
+  return `Coming up: ${list.join('; ')}${items.length > 8 ? `, and ${items.length - 8} more` : ''}.` + caveat;
 }

@@ -22,16 +22,18 @@ export function parseDuration(t: string): number | null {
 export function parseClock(t: string, now = new Date()): Date | null {
   const m = t.match(/\b(\d{1,2})(?:[:\s](\d{2}))?\s*(a\.?m\.?|p\.?m\.?|in the morning|tonight|in the evening|at night)?\b/i);
   if (!m) return null;
-  let h = Number(m[1]); const min = m[2] ? Number(m[2]) : 0;
-  if (h > 23 || min > 59) return null;
+  const h = Number(m[1]); const min = m[2] ? Number(m[2]) : 0;
   const ap = (m[3] ?? '').toLowerCase();
-  if (/p|evening|night|tonight/.test(ap) && h < 12) h += 12;
-  if (/a|morning/.test(ap) && !/p/.test(ap) && h === 12) h = 0;
-  const d = new Date(now); d.setSeconds(0, 0); d.setHours(h, min);
-  if (!ap && h <= 12) { // "7" with no am/pm: the next 7 o'clock, morning or evening
-    if (d <= now) { d.setHours(h + 12 === 24 ? 12 : h + 12); if (d <= now) { d.setHours(h); d.setDate(d.getDate() + 1); } }
-  } else if (d <= now) d.setDate(d.getDate() + 1);
-  return d;
+  if (h > 23 || min > 59 || (ap && (h < 1 || h > 12))) return null;
+  const hours = ap
+    ? [/p|evening|night|tonight/.test(ap) ? h % 12 + 12 : h % 12]
+    : h >= 1 && h <= 12 ? [h % 12, h % 12 + 12] : [h];
+  const candidates = hours.map((hour) => {
+    const d = new Date(now); d.setHours(hour, min, 0, 0);
+    if (d <= now) { d.setDate(d.getDate() + 1); d.setHours(hour, min, 0, 0); }
+    return d;
+  });
+  return candidates.reduce((earliest, d) => d < earliest ? d : earliest);
 }
 
 const LIST = /(?:my|the)?\s*([a-z-]+(?:\s[a-z-]+)?)\s+list/i;
@@ -40,6 +42,13 @@ export function parseOffline(raw: string, shortcuts: string[] = [], now = new Da
   const t = raw.trim().replace(/^(hey|hi|okay|ok)?[\s,]*(alice|alyce|alis|elise)[\s,]*/i, '').replace(/[.?!]+$/, '');
   const low = t.toLowerCase();
   if (!low) return null;
+  if (/^(?:check|show|review) (?:my )?(?:local )?watchtower(?: alerts)?$/.test(low)) return {action:{type:'watch_review'}};
+  if (/^(?:show|read|check) (?:my )?rep\s*w(?:right|rite)(?: status| plan| workout)?$/.test(low)) return {action:{type:'repwright_status'}};
+  if (/^(?:show|list|read|what are) (?:my )?(?:open |active )?assignments$/.test(low)) return {action:{type:'assignment_list'}};
+  const track=t.match(/^track (?:an? |my )?assignment[: ]+(.+)$/i);
+  if(track)return {action:{type:'assignment_create',title:track[1]}};
+  const complete=t.match(/^complete (?:the |my )?assignment[: ]+(.+)$/i);
+  if(complete)return {action:{type:'assignment_update',ref:complete[1],status:'done'}};
   if (/\b(i need help|help me|emergency|i'?m hurt|call for help|sos)\b/.test(low)) return { action: { type: 'emergency' } };
   if (/^(yes,? )?call 911$|^call 9 1 1$/.test(low)) return { action: { type: 'call_911' } };
   if (/\b(fix yourself|self.?check|repair yourself)\b/.test(low)) return { action: { type: 'self_check' } };
@@ -81,4 +90,4 @@ export function parseOffline(raw: string, shortcuts: string[] = [], now = new Da
   return null;
 }
 
-export const OFFLINE_HELP = "I'm offline right now, so I can only do timers, alarms, the time and date, notes, lists, your parking spot, calls and texts, shortcuts and emergency help.";
+export const OFFLINE_HELP = "I'm offline right now, so I can only do timers, alarms, the time and date, notes, lists, assignments, your parking spot, calls and texts, shortcuts and emergency help.";

@@ -1,3 +1,5 @@
+import { localDate, validDue } from './assignmentCore';
+
 export const REPWRIGHT_LINK = 'repwright://today';
 export const ALICE_TRAINING_LINK = 'alice://repwright';
 
@@ -33,15 +35,20 @@ export function parseRepwright(text: string) {
       };
     }),
   } : null;
+  const seen = new Set<string>();
   const sessions = data.sessions.map(record).flatMap((s) => {
     const start = timestamp(s.start);
-    return start === null ? [] : [{ start, name: label(s.name) || 'Workout', setCount: count(s.setCount) }];
+    if (start === null) return [];
+    const name = label(s.name) || 'Workout', setCount = count(s.setCount);
+    const key = JSON.stringify([start,name.toLowerCase(),setCount]);
+    if (seen.has(key)) return [];
+    seen.add(key); return [{start,name,setCount}];
   });
   const latest = sessions.reduce<(typeof sessions)[number] | null>(
     (newest, s) => !newest || s.start > newest.start ? s : newest, null,
   );
   const exported = new Date(data.exported).toISOString();
-  const startDate = typeof state.startDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(state.startDate) ? state.startDate : null;
+  const startDate = validDue(state.startDate) ? state.startDate : null;
   const training = {
     app: 'Repwright Training', version: 1, exported,
     state: { activeProgramId: program?.id, startDate },
@@ -51,3 +58,39 @@ export function parseRepwright(text: string) {
 }
 
 export type RepwrightSummary = ReturnType<typeof parseRepwright>['summary'];
+
+/** Import freshness compares source export times, not file timestamps or time zones. */
+export const isOlderExport = (incoming: RepwrightSummary,current: RepwrightSummary) => Date.parse(incoming.exported)<Date.parse(current.exported);
+export function repwrightSchedule(summary:RepwrightSummary,now=new Date()){
+  const today=localDate(now),program=summary.program,start=summary.startDate;
+  const weeksTotal=program?.weeksTotal;
+  if(!program||!start||!weeksTotal)return null;
+  const dayNo=(s:string)=>Date.parse(s+'T00:00:00Z')/86400000;
+  const index=dayNo(today)-dayNo(start);
+  if(index<0)return {today:[],next:null,week:null};
+  const week=Math.floor(index/7)+1;
+  if(week>weeksTotal)return {today:[],next:null,week:null};
+  const daysFor=(offset:number)=>{
+    const d=new Date(now);d.setDate(d.getDate()+offset);
+    const w=Math.floor((index+offset)/7)+1;
+    if(w>weeksTotal)return [];
+    return [...new Set(program.blocks.filter(b=>b.weeks.includes(w)).flatMap(b=>b.days.filter(day=>day.dow===d.getDay()).map(day=>day.name)))];
+  };
+  const names=daysFor(0);
+  for(let offset=1;offset<=14;offset++){
+    const namesNext=daysFor(offset);
+    if(namesNext.length){const d=new Date(now);d.setDate(d.getDate()+offset);return {today:names,next:{date:localDate(d),names:namesNext},week};}
+  }
+  return {today:names,next:null,week};
+}
+export function repwrightStatus(summary:RepwrightSummary,now=new Date()){
+  const exportDate=new Date(summary.exported),age=Math.max(0,Math.floor((now.getTime()-exportDate.getTime())/86400000));
+  const schedule=repwrightSchedule(summary,now);
+  const parts=['RepWright imported summary from '+exportDate.toLocaleDateString()+'. Not a live connection.'];
+  if(age>=2)parts.push('This export is '+age+' days old. Import a fresh export to update it.');
+  if(summary.program)parts.push(summary.program.name+'.');
+  if(schedule?.today.length)parts.push('Scheduled today: '+schedule.today.join(', ')+'.');
+  if(schedule?.next)parts.push('Next scheduled session: '+schedule.next.names.join(', ')+' on '+schedule.next.date+'.');
+  if(summary.latest)parts.push('Last imported workout: '+summary.latest.name+' on '+new Date(summary.latest.start).toLocaleDateString()+'.');
+  return parts.join(' ');
+}

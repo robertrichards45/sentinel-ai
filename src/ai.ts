@@ -4,7 +4,7 @@ import { note, setDiarySender } from './diary';
 import { File } from 'expo-file-system';
 import * as Crypto from 'expo-crypto';
 import { secret } from './storage';
-import { getSettings } from './settings';
+import { getSettings,onSettings } from './settings';
 
 /**
  * Alice talks to AI through Alice's own server (server/ in this repo, hosted on Railway).
@@ -21,21 +21,31 @@ export type AIAnswer = { heard?: string; text: string; provider: string; model: 
 
 const server = () => (getSettings().serverUrl || DEFAULT_SERVER).replace(/\/+$/, '');
 export const healthUrl = () => server() + '/health';
+const activeRequests=new Set<AbortController>();
+let privacyRevision=0;
+onSettings(s=>{if(s.privacyMode){privacyRevision++;activeRequests.forEach(c=>c.abort());}});
+function assertOnline(revision:number){if(getSettings().privacyMode||revision!==privacyRevision)throw new AIError('Privacy mode interrupted this request. Nothing further was sent.');}
 
-async function register(): Promise<string> {
+async function register(revision:number): Promise<string> {
+  assertOnline(revision);
   let id = await secret.get(INSTALL);
   if (!id) { id = Crypto.randomUUID().replace(/-/g, ''); await secret.set(INSTALL, id); }
-  const r = await fetch(server() + '/v1/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ installId: id }) });
-  const j = await r.json().catch(() => ({}));
+  assertOnline(revision);
+  const ctl=new AbortController();activeRequests.add(ctl);const timeout=setTimeout(()=>ctl.abort(),15000);
+  let r:Response,j:any;try{r=await fetch(server() + '/v1/register', { method: 'POST',signal:ctl.signal,headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ installId: id }) });j=await r.json().catch(()=>({}));}finally{clearTimeout(timeout);activeRequests.delete(ctl);}
+  assertOnline(revision);
   if (!r.ok || !j.token) throw new AIError(j.error ?? `Couldn't reach Alice's server (${r.status}).`);
+  assertOnline(revision);
   await secret.set(TOKEN, j.token);
   return j.token;
 }
 
 async function call(path: string, body: unknown, timeoutMs = 60000, retried = false): Promise<any> {
   if (getSettings().privacyMode) throw new AIError('Privacy mode is on. Alice is offline and nothing leaves this iPhone.');
-  const token = (await secret.get(TOKEN)) ?? (await register());
-  const ctl = new AbortController();
+  const revision=privacyRevision;
+  const token = (await secret.get(TOKEN)) ?? (await register(revision));
+  assertOnline(revision);
+  const ctl = new AbortController();activeRequests.add(ctl);
   const t0 = Date.now();
   const t = setTimeout(() => ctl.abort(), timeoutMs);
   try {
@@ -45,17 +55,19 @@ async function call(path: string, body: unknown, timeoutMs = 60000, retried = fa
       body: JSON.stringify(body),
     });
     const j = await r.json().catch(() => ({}));
-    if (r.status === 401 && !retried) { await secret.del(TOKEN); return call(path, body, timeoutMs, true); }
+    assertOnline(revision);
+    if (r.status === 401 && !retried) { await secret.del(TOKEN); assertOnline(revision);return call(path, body, timeoutMs, true); }
     if (!r.ok) throw new AIError(j.error ?? `Alice's server returned ${r.status}.`);
     return j;
   } catch (e: any) {
+    assertOnline(revision);
     if (path !== '/v1/diag') note('ai-error', { path, msg: String(e?.message ?? e), ms: Date.now() - t0 });
     if (!(e instanceof AIError)) checkNet(); // network-level failure: are we offline?
     if (e?.name === 'AbortError') throw new AIError('Alice took too long to answer. Check your connection and try again.');
     if (e instanceof AIError) throw e;
     throw new AIError("Couldn't reach Alice's server. Check your internet connection.");
   } finally {
-    clearTimeout(t);
+    clearTimeout(t);activeRequests.delete(ctl);
   }
 }
 
@@ -102,13 +114,15 @@ export async function respond(mode: string, system: string, history: ChatMsg[], 
 
 /** Settings screen: is the server reachable, which AI is active? */
 export async function serverStatus(): Promise<{ ok: boolean; providers: string[]; detail: string }> {
+  if(getSettings().privacyMode)return {ok:false,providers:[],detail:'Privacy mode is on.'};
+  const revision=privacyRevision,ctl=new AbortController();activeRequests.add(ctl);const timeout=setTimeout(()=>ctl.abort(),5000);
   try {
-    const h = await (await fetch(server() + '/health')).json();
+    const h = await (await fetch(server() + '/health',{signal:ctl.signal})).json();assertOnline(revision);
     const providers: string[] = h.providers ?? [];
     return { ok: !!h.ok, providers, detail: providers.length ? `Connected · AI: ${providers.join(', ')}` : 'Server is up, but no AI key is set on it yet.' };
   } catch {
-    return { ok: false, providers: [], detail: "Can't reach Alice's server." };
-  }
+    return { ok: false, providers: [], detail: getSettings().privacyMode?'Privacy mode is on.':"Can't reach Alice's server." };
+  }finally{clearTimeout(timeout);activeRequests.delete(ctl);}
 }
 
 /** Alice's natural voice: text -> WAV (base64) from the server. */

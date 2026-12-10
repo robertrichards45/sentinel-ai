@@ -11,7 +11,7 @@ import { recall } from '../src/recallCore';
 import { NoiseGate, saysNoMemory, looksSpanish, floatToPcm16, resampleLinear } from '../src/liveCore';
 import { stepsFromOsrm, newNav, navUpdate, sayDistance } from '../src/navCore';
 import { parseMusicRequest } from '../src/musicCore';
-import { gmailText, buildRaw, describeList } from '../src/gmailCore';
+import { gmailText, buildRaw, mailboxAddress, describeList } from '../src/gmailCore';
 import { parseForesight } from '../src/foresightCore';
 import { planOrder, storeLink } from '../src/shopCore';
 import { appUrl } from '../src/appsCore';
@@ -32,7 +32,7 @@ const noThrow = (name: string, fn: () => unknown) => { try { fn(); check(name, t
 
 console.log('1. Every action type with 300 random hostile inputs each');
 const live = readFileSync(new URL('../src/live.ts', import.meta.url), 'utf8');
-const types = [...new Set([...live.matchAll(/\{ name: '([a-z_0-9]+)'/g)].map((m) => m[1]))];
+const types = [...new Set([...live.matchAll(/\{\s*name:\s*'([a-z_0-9]+)'/g)].map((m) => m[1]))];
 const modes = [{ id: 'general' }, { id: 'translator' }] as any;
 let accepted = 0, total = 0;
 for (const type of types) {
@@ -106,8 +106,15 @@ console.log('7. Everything else with junk');
 for (let i = 0; i < 300; i++) {
   const j = String(junk());
   noThrow('music', () => parseMusicRequest(j)); noThrow('apps', () => appUrl(j)); noThrow('shortcut', () => pickShortcut(j, ['Lights Off', j])); noThrow('lists', () => listMatches(j, j));
-  noThrow('people', () => findPerson(addPersonNote([], j, j).people, j)); noThrow('reading chunks', () => chunksForReading(j)); noThrow('shop', () => { planOrder({ items: {} }, j, j, 'pickup', j); storeLink(j, j); });
-  noThrow('gmail', () => { gmailText({ mimeType: 'text/plain', body: { data: j } }); buildRaw({ to: j, subject: j, body: j }); describeList([], true); });
+  noThrow('person lookup',()=>findPerson([],j));
+  let personAccepted=false,personRejected=false;
+  try{const r=addPersonNote([],j,j);personAccepted=!!r.person.name&&r.people.length===1;}catch(e:any){personRejected=String(e?.message)==='Provide a person name.';}
+  check('person input accepted or explicitly rejected',personAccepted||personRejected); noThrow('reading chunks', () => chunksForReading(j)); noThrow('shop', () => { planOrder({ items: {} }, j, j, 'pickup', j); storeLink(j, j); });
+  noThrow('gmail read / body', () => { gmailText({ mimeType: 'text/plain', body: { data: j } }); buildRaw({ to: 'safe@example.com', subject: 'Safe', body: j }); describeList([], true); });
+  const valid = !!mailboxAddress(j) && !/[\x00-\x1f\x7f]/.test(j);
+  let succeeded = false;
+  try { const raw = buildRaw({ to: j, subject: j, body: j }); succeeded = raw.startsWith('To: ' + mailboxAddress(j) + '\r\n'); } catch {}
+  check('gmail validates hostile headers', succeeded === valid);
 }
 const longText = 'Sentence. '.repeat(30000);
 time('split a 300,000-character article for reading', 800, () => chunksForReading(longText));

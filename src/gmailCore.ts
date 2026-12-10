@@ -19,9 +19,22 @@ export function gmailText(payload: any): string {
 }
 
 const enc = (s: string) => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s, 'utf8').toString('base64')}?=`);
+/** Accept one mailbox only; discard display name before creating the delivery header. */
+export function mailboxAddress(raw: string): string | null {
+  if (typeof raw !== 'string' || raw.length > 500 || /[\x00-\x1f\x7f]/.test(raw)) return null;
+  const v = raw.trim();
+  const bare = /^[A-Za-z0-9.!#$%&'*+/=?^_{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;
+  if (bare.test(v)) return v;
+  const m = v.match(/^(?:"(?:[^"\\]|\\.)*"\s*|[^<>,;:@"]*)<([^<>]+)>$/);
+  return m && bare.test(m[1]) ? m[1] : null;
+}
 export function buildRaw(m: { to: string; subject: string; body: string; inReplyTo?: string }): string {
+  const to = mailboxAddress(m.to);
+  if (!to) throw new Error('A single valid email address is required.');
+  const safeHeader = (value: string) => typeof value === 'string' && !/[\x00-\x1f\x7f]/.test(value);
+  if (!safeHeader(m.subject) || (m.inReplyTo && (!safeHeader(m.inReplyTo) || !/^<[^<>\s]+>$/.test(m.inReplyTo)))) throw new Error('Invalid email header.');
   return [
-    `To: ${m.to}`,
+    `To: ${to}`,
     `Subject: ${enc(m.subject)}`,
     'MIME-Version: 1.0',
     'Content-Type: text/plain; charset="UTF-8"',

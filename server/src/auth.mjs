@@ -10,10 +10,13 @@ export function issueToken(installId) {
 }
 
 export function verifyToken(header) {
-  const t = (header ?? '').replace(/^Bearer\s+/i, '');
+  if (!config.secret || typeof header !== 'string' || header.length > 256) return null;
+  const t = header.replace(/^Bearer\s+/i, '');
   const dot = t.lastIndexOf('.');
   if (dot < 8) return null;
-  const id = t.slice(0, dot), mac = Buffer.from(t.slice(dot + 1));
+  const id = t.slice(0, dot), macText = t.slice(dot + 1);
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(id) || !/^[A-Za-z0-9_-]{43}$/.test(macText)) return null;
+  const mac = Buffer.from(macText);
   const want = Buffer.from(sign(id));
   return mac.length === want.length && timingSafeEqual(mac, want) ? id : null;
 }
@@ -26,6 +29,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 function roll() { const d = today(); if (d !== day) { day = d; counts.clear(); } }
 
 export function take(bucket, limit) {
+  if (!Number.isSafeInteger(limit) || limit < 1) return false;
   roll();
   const n = (counts.get(bucket) ?? 0) + 1;
   if (n > limit) return false;

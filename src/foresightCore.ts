@@ -1,16 +1,22 @@
-/** Parsing foresight suggestions (pure, unit-tested). */
+/** Parse proactive suggestions as civil dates, not rolling milliseconds. */
 export type Foresee = { title: string; date: string; why: string };
 export function parseForesight(text: string, now: Date): Foresee[] {
   const m = text.match(/\{[\s\S]*\}/);
   if (!m) return [];
   let j: any; try { j = JSON.parse(m[0]); } catch { return []; }
-  const start = new Date(now); start.setHours(0, 0, 0, 0);
-  const end = start.getTime() + 92 * 86400000;
-  const seen = new Set<string>();
-  return (Array.isArray(j.items) ? j.items : [])
-    .map((x: any) => ({ title: String(x?.title ?? '').trim().slice(0, 80), date: String(x?.date ?? '').slice(0, 10), why: String(x?.why ?? '').trim().slice(0, 140) }))
-    .filter((x: Foresee) => x.title && /^\d{4}-\d{2}-\d{2}$/.test(x.date) && (() => { const t = new Date(x.date + 'T12:00:00').getTime(); return t >= start.getTime() && t <= end; })())
-    .filter((x: Foresee) => { const k = x.title.toLowerCase() + x.date; if (seen.has(k)) return false; seen.add(k); return true; })
-    .sort((a: Foresee, b: Foresee) => a.date.localeCompare(b.date))
-    .slice(0, 10);
+  const civil = (d: Date) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
+  const from = civil(now), end = new Date(now); end.setDate(end.getDate() + 90);
+  const to = civil(end), seen = new Set<string>();
+  const out: Foresee[] = [];
+  for (const x of Array.isArray(j?.items) ? j.items : []) {
+    if (typeof x?.title !== 'string' || typeof x.date !== 'string' || typeof x.why !== 'string') continue;
+    const title = x.title.trim().replace(/\s+/g, ' ').slice(0, 80), date = x.date.trim(), why = x.why.trim().slice(0, 140);
+    if (!title || !why || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date < from || date > to) continue;
+    const d = new Date(date + 'T12:00:00');
+    if (!Number.isFinite(d.getTime()) || civil(d) !== date) continue;
+    const key = title.toLowerCase() + '|' + date;
+    if (seen.has(key)) continue;
+    seen.add(key); out.push({ title, date, why });
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date)).slice(0, 10);
 }
