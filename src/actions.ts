@@ -341,9 +341,9 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'music_control': return musicControl(a.command);
     case 'email_check': return checkEmail(a.query, a.count);
     case 'email_read': return readEmail(a.which);
-    case 'email_send': return sendEmail(a.to, a.subject, a.body);
-    case 'email_reply': return replyEmail(a.body, a.which);
-    case 'email_archive': return archiveEmail(a.which);
+    case 'email_send': return sendEmail(a.to, a.subject, a.body,()=>current(ctx));
+    case 'email_reply': return replyEmail(a.body, a.which,()=>current(ctx));
+    case 'email_archive': return archiveEmail(a.which,()=>current(ctx));
     case 'whats_new': { const t = whatsNewText(); markNewsTold(); return t; }
     case 'make_file': return makeFile(a.kind, a.request, a.title);
     case 'undo_last': {

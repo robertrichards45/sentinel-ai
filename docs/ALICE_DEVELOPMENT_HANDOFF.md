@@ -77,3 +77,6 @@ This is a public-safe engineering checkpoint, not the complete owner directive. 
 
 ## Batch 19 checkpoint
 - Workout calendar previews are immutable, issued by the current service and consumed on first confirmation attempt. Concurrent/replayed confirmations and copied previews are rejected; any failed confirmation requires a fresh preview. Recheck context and expiry after the native calendar lookup immediately before dispatch. UI discards the consumed approval before saving. Added mocked regressions for replay, unissued approvals and late context/expiry changes. Native OS commit cannot be cancelled after dispatch; physical device verification and branch CI still required.
+
+## Batch 20 checkpoint
+- Gmail send/reply/archive approvals expire after 60 seconds and become invalid on backgrounding, account changes, privacy/isolated scope changes or stale assistant context. Guard is rechecked after credential lookup immediately before the HTTP request. Cached email selections clear on scope/privacy transitions; stale read results are rejected. Added pure policy regressions. An already dispatched mail request cannot be undone by this safeguard; native OAuth, permissions, actual Gmail delivery and CI remain to be verified. No live Gmail or AI provider requests used.

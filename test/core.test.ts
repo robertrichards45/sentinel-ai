@@ -883,3 +883,14 @@ check('isolated context suppresses automatic learning and proactive review',!may
 
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);
+
+import {mailApprovalValid} from '../src/gmailCore';
+{
+ const start={account:1,context:2,foreground:true,permitted:true,current:true,now:1000};
+ const end={...start,now:2000};
+ check('Gmail approval allows only original active context',mailApprovalValid(start,end,false));
+ check('Gmail approval refuses background-and-return',!mailApprovalValid(start,end,true));
+ for(const patch of [{account:2},{context:3},{foreground:false},{permitted:false},{current:false},{now:61000},{now:999},{now:NaN}]){
+  check('Gmail approval refuses '+JSON.stringify(patch),!mailApprovalValid(start,{...end,...patch},false));
+ }
+}

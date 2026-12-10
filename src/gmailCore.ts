@@ -51,3 +51,10 @@ export function describeList(list: Msg[], unreadOnly: boolean): string {
   const head = unreadOnly ? `You have ${list.length} new email${list.length > 1 ? 's' : ''}` : `I found ${list.length}`;
   return `${head}: ${list.map((m, i) => `${i + 1}, from ${who(m.from)}: ${m.subject || '(no subject)'}`).join('; ')}. Want me to read one?`;
 }
+
+/** A mail approval remains valid only for its original account, context and foreground session. */
+export type MailApprovalState={account:number;context:number;foreground:boolean;permitted:boolean;current:boolean;now:number};
+export function mailApprovalValid(start:MailApprovalState,end:MailApprovalState,backgrounded:boolean){
+ const elapsed=end.now-start.now;
+ return start.foreground&&start.permitted&&start.current&&end.foreground&&end.permitted&&end.current&&!backgrounded&&start.account===end.account&&start.context===end.context&&Number.isFinite(elapsed)&&elapsed>=0&&elapsed<60000;
+}
