@@ -13,6 +13,7 @@ import { FEATURES, STATUS_LABEL, Status } from '../features';
 import { diaryEvents } from '../diary';
 import { previewLiveVoice } from '../live';
 import { glassesInfo } from '../glasses/catalog';
+import {takingNotes} from '../meetingNotes';
 import {QuietHoursCard} from './QuietHoursCard';
 import {setEveningRecap,speakRecap} from '../recap';
 import {quietAtMinute} from '../quietHoursCore';
@@ -184,7 +185,7 @@ export default function Settings() {
 
       <Card title="Conversation context">
         <Text style={S.dim}>Isolated conversation sends only your current text or recorded question to AI. It does not use saved facts, contacts, history, attachments or assistant tools, and does not save the exchange to personal memory. Live voice and automatic personal announcements pause. This is not a separate account, encrypted work profile or offline Privacy mode. Other screens still contain your saved data. Do not enter protected workplace records.</Text>
-        <Toggle label="Isolated conversation" value={s.conversationScope==='isolated'} onChange={v=>{if(!v){void updateSettings({conversationScope:'personal'});return;}Alert.alert('Start isolated conversation?','Current voice and pending assistant requests stop. The current question still goes to your configured AI server. Existing saved data is preserved.',[{text:'Cancel',style:'cancel'},{text:'Start isolated',onPress:()=>{void updateSettings({conversationScope:'isolated'});}}]);}} />
+        <Toggle label="Isolated conversation" value={s.conversationScope==='isolated'} onChange={v=>{if(!v){void updateSettings({conversationScope:'personal'});return;}if(takingNotes()){Alert.alert('Meeting recording active','Stop the meeting recording before switching conversation context.');return;}Alert.alert('Start isolated conversation?','Current voice and pending assistant requests stop. The current question still goes to your configured AI server. Existing saved data is preserved.',[{text:'Cancel',style:'cancel'},{text:'Start isolated',onPress:()=>{if(takingNotes()){Alert.alert('Meeting recording active','Stop the recording first.');return;}void updateSettings({conversationScope:'isolated'});}}]);}} />
       </Card>
       <QuietHoursCard />
       <Card title="Catch-ups and recaps">

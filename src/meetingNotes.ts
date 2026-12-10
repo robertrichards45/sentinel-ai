@@ -14,6 +14,8 @@ import { live } from './live';
 import { memory } from './memory';
 import { setPhoneMic } from './micState';
 import { note } from './diary';
+import {getSettings,contextRevision} from './settings';
+import {isolated} from './contextScopeCore';
 
 export type Meeting = { id: string; title: string; started: number; ended?: number; transcript: string; summary?: string };
 
@@ -67,7 +69,10 @@ async function rotate(final = false) {
 
 export async function startNotes(title = 'Meeting'): Promise<string> {
   if (current) return "I'm already taking notes. Press the glasses button or tap Stop notes when you're done.";
+  const scope=contextRevision();
+  if(isolated(getSettings()))return 'Meeting recording is disabled in isolated conversation.';
   await listMeetings();
+  if(scope!==contextRevision()||isolated(getSettings())||current)return 'Meeting recording was not started.';
   setPhoneMic(true); // keeps "Hey Alice" out of the way
   current = { id: Date.now().toString(36), title: title.slice(0, 80) || 'Meeting', started: Date.now(), transcript: '' };
   meetings.push(current);

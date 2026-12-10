@@ -2,10 +2,11 @@ import { readJsonStrict, writeJson, deleteFile } from './storage';
 import {isolated} from './contextScopeCore';
 import * as core from './memoryCore';
 import { logTurn, wipeLog } from './convoLog';
-import { getSettings,contextRevision } from './settings';
+import { getSettings,contextRevision,onSettings } from './settings';
 
 let state: core.MemoryState = core.EMPTY;
 let revision = 0;
+let lastScope=contextRevision();onSettings(()=>{if(lastScope!==contextRevision()){lastScope=contextRevision();revision++;}});
 let loadError:string|null=null;
 let loaded=false;
 let pending: Promise<unknown> = Promise.resolve();

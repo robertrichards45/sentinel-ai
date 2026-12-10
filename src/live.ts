@@ -502,7 +502,7 @@ class LiveSession {
     }
   }
 
-  private flushYou() { const t = this.youBuf.trim(); this.youBuf = ''; if (t && this.role === 'chat') { this.ev.line({ who: 'you', text: t, t: Date.now() }); if (this.sessionScope===contextRevision()&&!isolated(getSettings())&&!isAdvisoryMode(this.sessionMode)&&getSettings().memoryEnabled) void memory.turn('user', t).catch(()=>{}); } }
+  private flushYou() { const t = this.youBuf.trim(); this.youBuf = ''; if(this.sessionScope!==contextRevision())return; if (t && this.role === 'chat') { this.ev.line({ who: 'you', text: t, t: Date.now() }); if (this.sessionScope===contextRevision()&&!isolated(getSettings())&&!isAdvisoryMode(this.sessionMode)&&getSettings().memoryEnabled) void memory.turn('user', t).catch(()=>{}); } }
   /**
    * Self-correction while she talks (both seen in real use):
    *  - she says she can't see past conversations → stop, and tell her to use her memory and the recall tool
@@ -526,7 +526,7 @@ class LiveSession {
       : '(Correction from the app: reply in English only. Repeat your last answer in English. Do not mention this correction.)');}, 300);
   }
 
-  private flushAlice() { const t = this.aliceBuf.trim(); this.aliceBuf = ''; if (t && this.role === 'chat' && pendingNews()) markNewsTold(); if (t && this.role === 'chat') { this.ev.line({ who: 'alice', text: t, t: Date.now() }); if (this.sessionScope===contextRevision()&&!isolated(getSettings())&&!isAdvisoryMode(this.sessionMode)&&getSettings().memoryEnabled) void memory.turn('assistant', t).catch(()=>{}); } }
+  private flushAlice() { const t = this.aliceBuf.trim(); this.aliceBuf = ''; if(this.sessionScope!==contextRevision())return; if (t && this.role === 'chat' && pendingNews()) markNewsTold(); if (t && this.role === 'chat') { this.ev.line({ who: 'alice', text: t, t: Date.now() }); if (this.sessionScope===contextRevision()&&!isolated(getSettings())&&!isAdvisoryMode(this.sessionMode)&&getSettings().memoryEnabled) void memory.turn('assistant', t).catch(()=>{}); } }
 
   private async handleTools(calls: { id: string; name: string; args?: any }[]) {
     const ws=this.ws,epoch=this.epoch,toolEpoch=this.toolEpoch,ledger=this.toolLedger,provider=this.provider;
@@ -659,7 +659,7 @@ whenSleeping(() => { if (live.state !== 'off') void live.stop(); });
 // ---- One voice everywhere: announcements are spoken by a voice-only live session in the conversation voice.
 const speaker = new LiveSession('speaker');
 let liveOrigin=getSettings().serverUrl,liveScope=contextRevision();
-onSettings(s=>{const changed=liveOrigin!==s.serverUrl||liveScope!==contextRevision();liveOrigin=s.serverUrl;liveScope=contextRevision();if(s.privacyMode||changed){if(live.state!=='off')void live.stop();if(speaker.state!=='off')void speaker.stop();}});
+onSettings(s=>{const changed=liveOrigin!==s.serverUrl||liveScope!==contextRevision();liveOrigin=s.serverUrl;liveScope=contextRevision();if(changed)live.lines=[];if(s.privacyMode||changed){if(live.state!=='off')void live.stop();if(speaker.state!=='off')void speaker.stop();}});
 let speakerIdle: ReturnType<typeof setTimeout> | null = null;
 let speakerBusy = false;
 const waitFor = async (ok: () => boolean, ms: number) => { const t = Date.now(); while (!ok() && Date.now() - t < ms) await new Promise((r) => setTimeout(r, 80)); return ok(); };

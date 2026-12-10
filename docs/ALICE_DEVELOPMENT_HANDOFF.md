@@ -62,3 +62,5 @@ This is a public-safe engineering checkpoint, not the complete owner directive. 
 
 ## Batch 16 checkpoint
 - Explicit isolated single-turn online conversation, distinct from Privacy mode and dashboard focus. Current text/audio only, no saved memory/history/vocabulary, attachments, tools or live session. No personal conversation persistence. Scope transition invalidates pending requests and voice/attachment paths; learning/proactive review/automatic personal announcements paused. Existing personal records and other screens retained. This is not an organizational security boundary, account isolation, encrypted work profile, or promise of provider non-retention. Native lifecycle and real provider behavior require verification.
+
+- Gateway isolated route additionally strips client system/history/provider overrides, rejects image/file input, and uses the fast non-search route. Personal background gateway requests paused while isolated; current meeting must be stopped before entering. These are conversation-level safeguards, not tenant authentication.
