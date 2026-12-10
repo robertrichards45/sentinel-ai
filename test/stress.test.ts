@@ -32,7 +32,7 @@ const noThrow = (name: string, fn: () => unknown) => { try { fn(); check(name, t
 
 console.log('1. Every action type with 300 random hostile inputs each');
 const live = readFileSync(new URL('../src/live.ts', import.meta.url), 'utf8');
-const types = [...new Set([...live.matchAll(/\{ name: '([a-z_0-9]+)'/g)].map((m) => m[1]))];
+const types = [...new Set([...live.matchAll(/\{\s*name:\s*'([a-z_0-9]+)'/g)].map((m) => m[1]))];
 const modes = [{ id: 'general' }, { id: 'translator' }] as any;
 let accepted = 0, total = 0;
 for (const type of types) {
