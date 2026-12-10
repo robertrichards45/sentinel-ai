@@ -34,7 +34,7 @@ jq -e '(.assets|length)==4' "$MOCK_STATE" >/dev/null
 publish ios
 publish android
 jq -e '(.assets|length)==4' "$MOCK_STATE" >/dev/null
-! grep -q 'release delete\|--clobber' "$MOCK_LOG"
+if grep -Eq 'release delete|--clobber' "$MOCK_LOG"; then echo 'Destructive release operation attempted';exit 1;fi
 export MOCK_MAIN=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 if publish ios; then echo 'Stale main accepted';exit 1;fi
 export MOCK_MAIN="$GITHUB_SHA"
