@@ -918,3 +918,9 @@ check('reminder list ambiguous aliases fail closed',selectList([{title:'Grocerie
 check('reminder list avoids substring and empty matches',selectList([{title:'Work shopping'},{title:''}],'shopping').kind==='missing');
 check('reminder item must be exact and open',selectOpenItem([{title:'Eggs',completed:false},{title:'Eggs',completed:true}],'eggs').kind==='found'&&selectOpenItem([{title:'Eggs large',completed:false}],'eggs').kind==='missing');
 check('duplicate open reminders require disambiguation',selectOpenItem([{title:'Eggs',completed:false},{title:'Eggs',completed:false}],'eggs').kind==='ambiguous');
+
+import {orderedTranscript,meetingAllowed,summaryInput} from '../src/meetingCore';
+check('meeting transcript preserves capture order and failed segments',orderedTranscript([{sequence:2,text:'third',status:'ok'},{sequence:0,text:'first',status:'ok'},{sequence:1,text:'',status:'failed'}])==='first [Transcription unavailable] third');
+check('meeting transcript visibly marks skipped audio',orderedTranscript([{sequence:0,text:'',status:'skipped'}])==='[Recording segment not transcribed]');
+check('meeting privacy or scope change blocks further processing',meetingAllowed(1,1,false,false)&&!meetingAllowed(1,2,false,false)&&!meetingAllowed(1,1,true,false)&&!meetingAllowed(1,1,false,true));
+check('meeting summary truncation is explicitly detectable',summaryInput('abcdef',3).text==='def'&&summaryInput('abcdef',3).truncated&&!summaryInput('abc',3).truncated);
