@@ -20,7 +20,7 @@ import { offlineNow } from './netState';
 import { offlineTurn } from './offline';
 import { live, liveReady } from './live';
 import { streamStart, streamFrames, streamEnd, streamAbort, streaming } from './glassesStream';
-import { getSettings,onSettings } from './settings';
+import { getSettings,onSettings,contextRevision } from './settings';
 import {VoiceGeneration,canFollowUp} from './voiceLifecycleCore';
 import { onSpeaking, stopSpeaking, speak } from './voice';
 import { setSessionCheck } from './micState';
@@ -238,4 +238,4 @@ function stopGlasses(){
   emit('state', 'idle');
 }
 whenSleeping(stopGlasses);
-onSettings(s=>{if(s.privacyMode)stopGlasses();});
+let glassesScope=contextRevision();onSettings(s=>{const changed=glassesScope!==contextRevision();glassesScope=contextRevision();if(s.privacyMode||changed)stopGlasses();});

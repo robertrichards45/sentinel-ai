@@ -182,6 +182,10 @@ export default function Settings() {
         <Toggle label="Ignore background noise" hint="Alice learns your room's normal noise (TV, fan, people nearby) and only listens when someone is clearly talking to her. Turn off if she misses you when you speak quietly." value={s.noiseFilter} onChange={(v) => updateSettings({ noiseFilter: v })} />
       </Card>
 
+      <Card title="Conversation context">
+        <Text style={S.dim}>Isolated conversation sends only your current text or recorded question to AI. It does not use saved facts, contacts, history, attachments or assistant tools, and does not save the exchange to personal memory. Live voice and automatic personal announcements pause. This is not a separate account, encrypted work profile or offline Privacy mode. Other screens still contain your saved data. Do not enter protected workplace records.</Text>
+        <Toggle label="Isolated conversation" value={s.conversationScope==='isolated'} onChange={v=>{if(!v){void updateSettings({conversationScope:'personal'});return;}Alert.alert('Start isolated conversation?','Current voice and pending assistant requests stop. The current question still goes to your configured AI server. Existing saved data is preserved.',[{text:'Cancel',style:'cancel'},{text:'Start isolated',onPress:()=>{void updateSettings({conversationScope:'isolated'});}}]);}} />
+      </Card>
       <QuietHoursCard />
       <Card title="Catch-ups and recaps">
         <Toggle label="Catch me up" hint="When your glasses reconnect after 2+ hours away, Alice tells you what's left today, your timers and anything coming up." value={s.catchUp} onChange={(v) => updateSettings({ catchUp: v })} />

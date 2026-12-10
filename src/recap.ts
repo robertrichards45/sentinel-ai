@@ -7,7 +7,8 @@ import {listMeetings} from './meetingNotes';
 import {assignments} from './assignments';
 import {localDate} from './assignmentCore';
 import {speak} from './voice';
-import {getSettings,onSettings,updateSettings} from './settings';
+import {isolated} from './contextScopeCore';
+import {getSettings,onSettings,updateSettings,contextRevision} from './settings';
 import {note} from './diary';
 import {quietAtMinute} from './quietHoursCore';
 import {localRecap,recapPlan,RecapData} from './recapCore';
@@ -45,8 +46,9 @@ export async function dayFacts(){return (await dayReview()).lines;}
 export async function recapText(){const review=await dayReview();note('recap',{facts:review.lines.length});return localRecap(review);}
 let speaking=false;
 export async function speakRecap(){
- if(speaking||AppState.currentState!=='active')return;
- speaking=true;try{const text=await recapText().catch(()=>'Daily review could not be loaded.');if(AppState.currentState==='active')await speak(text,undefined,undefined,true);}finally{speaking=false;}
+ if(speaking||isolated(getSettings())||AppState.currentState!=='active')return;
+ const scope=contextRevision();
+ speaking=true;try{const text=await recapText().catch(()=>'Daily review could not be loaded.');if(scope===contextRevision()&&!isolated(getSettings())&&AppState.currentState==='active')await speak(text,undefined,undefined,true);}finally{speaking=false;}
 }
 let tail:Promise<unknown>=Promise.resolve(),ready=false;
 let settingsKey='';
