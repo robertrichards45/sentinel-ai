@@ -16,6 +16,7 @@ export function WatchtowerCard(){
   return <Card title="Watchtower · local rules">
     <Text style={S.dim}>Assignment alerts only. Checks while Alice is open or on request. No external monitoring or background notifications.</Text>
     <Text style={S.body}>{loaded?state.rules.filter(r=>r.state==='active').length+' enabled · '+alerts.length+' unreviewed':'Loading…'}</Text>
+    {state.capacityReached?<Text style={{color:C.red}}>Alert storage limit reached. Some matches were not recorded; remove an obsolete rule to free space.</Text>:null}
     <Text style={S.dim}>{state.lastCheck?'Last local review: '+state.lastCheck:'No local review recorded.'}</Text>
     <Btn kind="ghost" title="Check now" disabled={!loaded||busy} onPress={()=>{void act(async()=>setState(await watchtower.check()));}}/>
     {alerts.slice(0,expanded?50:3).map(a=><View key={a.id} style={{gap:4,paddingVertical:6}}>

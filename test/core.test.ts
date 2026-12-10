@@ -12,6 +12,7 @@ import { parseForesight } from '../src/foresightCore';
 import { calendarConflicts } from '../src/calendarConflictCore';
 import { newAssignment, changeAssignment, assignmentSummary, validDue } from '../src/assignmentCore';
 import { addRule, emptyWatch, evaluateWatch, setRuleState, markReviewed, removeRule, validateWatchStore } from '../src/watchCore';
+import { ToolCallLedger,currentLiveWork } from '../src/liveCore';
 import { parseMusicRequest } from '../src/musicCore';
 import { gmailText, buildRaw, mailboxAddress, describeList } from '../src/gmailCore';
 import { NoiseGate, saysNoMemory, looksSpanish } from '../src/liveCore';
@@ -574,6 +575,28 @@ check('English is not Spanish', !looksSpanish("Sure, what do you want me to do n
   check('watch malformed persistence rejected',invalid);
   check('watch draft validation and no activation tool',validateAction({type:'watch_draft',title:'Test',kind:'waiting',days:3},[])?.type==='watch_draft'&&validateAction({type:'watch_draft',title:'Test',kind:'waiting',days:0},[])===null&&validateAction({type:'watch_activate',id:'r'},[])===null);
   check('watch offline review',(parseOffline('check my watchtower') as any)?.action?.type==='watch_review');
+}
+
+
+{
+  const ledger=new ToolCallLedger(2);
+  check('live unique tool ID executes once',ledger.claim('c1','event').kind==='new');
+  check('live pending replay rejected',ledger.claim('c1','event').kind==='rejected');
+  ledger.finish('c1','Added event');const replay=ledger.claim('c1','event');
+  check('live finished replay returns receipt',replay.kind==='replay'&&replay.result==='Added event');
+  check('live conflicting identity rejected',ledger.claim('c1','email_send').kind==='rejected');
+  check('live second call accepted',ledger.claim('c2','agenda').kind==='new');
+  check('live ledger fails closed at capacity',ledger.claim('c3','event').kind==='rejected');
+  check('live malformed identity rejected',new ToolCallLedger().claim('','event').kind==='rejected');
+  check('live active work gate',currentLiveWork(1,1,false,false,true));
+  check('live stale stop privacy and socket gates',!currentLiveWork(1,2,false,false,true)&&!currentLiveWork(1,1,true,false,true)&&!currentLiveWork(1,1,false,true,true)&&!currentLiveWork(1,1,false,false,false));
+}
+{
+  const r=setRuleState(addRule(emptyWatch(),{title:'Cap',kind:'overdue'},'cap',1).store,'cap','active','2027-01-01');
+  const alerts=Array.from({length:10000},(_,n)=>({id:'old-'+n,ruleId:'cap',assignmentId:'a'+n,title:'Old',reason:'Due',date:'2027-01-01',reviewed:false}));
+  const a=newAssignment([],{title:'Late',due:'2026-12-31'},'a',1);
+  const full=evaluateWatch({...r,alerts},a.items,'2027-01-01');
+  check('watch capacity disclosed without evicting alerts',full.capacityReached===true&&full.alerts.length===10000);
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
