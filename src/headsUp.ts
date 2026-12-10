@@ -28,12 +28,12 @@ export async function maybeHeadsUp(delayMs = 6000) {
   // Things coming up within 10 days that aren't on the calendar (found in notes and conversations).
   const soon = (await runForesight().catch(() => [])).filter((i) => new Date(i.date + 'T12:00:00').getTime() - Date.now() < 10 * 86400000);
   const tracked=await assignments.list().then(v=>assignmentSummary(v)).catch(()=>null);
-  const overdue=tracked?.overdue??0;
-  if (!today.length && !soon.length && !overdue) return;
+  const overdue=tracked?.overdue??0,followUps=tracked?.followUps??0;
+  if (!today.length && !soon.length && !overdue && !followUps) return;
   note('heads-up', { count: today.length, foresight: soon.length });
   const a = today.length ? `Heads up, today you have ${today.slice(0, 4).map((i) => i.text.replace(/ today/, '')).join(', and ')}.` : 'Morning.';
   const b = soon.length ? ` Also coming up: ${soon.slice(0, 2).map((i) => `${i.title} on ${new Date(i.date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}`).join(', and ')}. Want a reminder?` : '';
-  const c=overdue?' You also have '+overdue+' overdue tracked assignment'+(overdue===1?'':'s')+'.':'';
+  const c=(overdue?' You also have '+overdue+' overdue tracked assignment'+(overdue===1?'':'s')+'.':'')+(followUps?' You have '+followUps+' assignment follow-ups due.':'');
   await new Promise<void>(resolve=>setTimeout(resolve,delayMs));
   if (!getSettings().dailyHeadsUp || getSettings().privacyMode || isDeepAsleep() || dayAtStart!==key()) return;
   await speak(a+(getSettings().memoryEnabled?b:'')+c);

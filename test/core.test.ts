@@ -662,5 +662,15 @@ check('English is not Spanish', !looksSpanish("Sure, what do you want me to do n
   const now=new Date(2026,2,9,12),range=dateRange('yesterday',now);
   check('recall yesterday uses local midnight across DST',!!range&&new Date(range[0]).getHours()===0&&new Date(range[0]).getDate()===8&&new Date(range[1]).getDate()===9);
 }
+
+{
+  const one=newAssignment([],{title:'Follow up with office',due:'2027-01-10',followUp:'2027-01-03'},'a',1);
+  const two=newAssignment(one.items,{title:'Other',followUp:'2027-01-03'},'b',2);
+  check('assignment follow-up independent of deadline',assignmentSummary(two.items,'2027-01-03').followUps===2&&assignmentSummary(two.items,'2027-01-03').overdue===0);
+  const clear=changeAssignment(two.items,'a',{due:null,followUp:null},3);
+  check('assignment explicit clear preserves unrelated fields',!clear.assignment.due&&!clear.assignment.followUp&&clear.assignment.title===one.assignment.title);
+  check('assignment follow-up input validates',validateAction({type:'assignment_create',title:'x',followUp:'2027-02-30'},[])===null&&validateAction({type:'assignment_update',ref:'x',followUp:null},[])?.type==='assignment_update');
+  check('completed follow-up excluded',assignmentSummary(changeAssignment(two.items,'a',{status:'done'},3).items,'2027-01-03').followUps===1);
+}
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);

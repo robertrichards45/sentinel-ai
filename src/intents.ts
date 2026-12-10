@@ -10,10 +10,10 @@ import { WatchKind,watchKinds,validDays } from './watchCore';
 export type Action =
   | {type:'watch_draft';title:string;kind:WatchKind;days?:number;expires?:string}
   | {type:'watch_review'}
-  | { type: 'assignment_create'; title:string; due?:string; nextStep?:string; priority?:AssignmentPriority; dependsOn?:string[] }
+  | { type: 'assignment_create'; title:string; due?:string; followUp?:string; nextStep?:string; priority?:AssignmentPriority; dependsOn?:string[] }
   | { type: 'assignment_list' }
   | { type: 'repwright_status' }
-  | { type: 'assignment_update'; ref:string; status?:AssignmentStatus; due?:string; nextStep?:string; priority?:AssignmentPriority; dependsOn?:string[] }
+  | { type: 'assignment_update'; ref:string; status?:AssignmentStatus; due?:string|null; followUp?:string|null; nextStep?:string; priority?:AssignmentPriority; dependsOn?:string[] }
   | { type: 'remember'; fact: string }
   | { type: 'forget'; match: string }
   | { type: 'note'; text: string }
@@ -98,8 +98,8 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
   switch (a.type) {
     case 'assignment_create': {
       const title=str(a.title,160),nextStep=str(a.nextStep,240);
-      if(!title||(a.due!==undefined&&!validDue(a.due))||(a.priority!==undefined&&!assignmentPriorities.includes(a.priority))||(a.dependsOn!==undefined&&!validDependencyRefs(a.dependsOn)))return null;
-      return {type:'assignment_create',title,...(a.due?{due:a.due}:{}),...(nextStep?{nextStep}:{}),...(a.priority?{priority:a.priority}:{}),...(a.dependsOn!==undefined?{dependsOn:a.dependsOn}: {})};
+      if(!title||(a.followUp!==undefined&&!validDue(a.followUp))||(a.due!==undefined&&!validDue(a.due))||(a.priority!==undefined&&!assignmentPriorities.includes(a.priority))||(a.dependsOn!==undefined&&!validDependencyRefs(a.dependsOn)))return null;
+      return {type:'assignment_create',title,...(a.followUp?{followUp:a.followUp}:{}),...(a.due?{due:a.due}:{}),...(nextStep?{nextStep}:{}),...(a.priority?{priority:a.priority}:{}),...(a.dependsOn!==undefined?{dependsOn:a.dependsOn}: {})};
     }
     case 'watch_review': return {type:'watch_review'};
     case 'watch_draft': {const title=str(a.title,120);if(!title||!watchKinds.includes(a.kind)||(a.days!==undefined&&!validDays(a.days))||(a.expires!==undefined&&!validDue(a.expires)))return null;return {type:'watch_draft',title,kind:a.kind,...(a.days!==undefined?{days:a.days}:{}),...(a.expires?{expires:a.expires}:{})};}
@@ -108,8 +108,8 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
     case 'assignment_update': {
       const ref=str(a.ref,160),nextStep=typeof a.nextStep==='string'?a.nextStep.trim().slice(0,240):undefined;
       const status=['open','waiting','done'].includes(a.status)?a.status as AssignmentStatus:undefined;
-      if(!ref||(a.status!==undefined&&!status)||(a.due!==undefined&&!validDue(a.due))||(a.priority!==undefined&&!assignmentPriorities.includes(a.priority))||(a.dependsOn!==undefined&&!validDependencyRefs(a.dependsOn))||(!status&&!a.due&&nextStep===undefined&&!a.priority&&a.dependsOn===undefined))return null;
-      return {type:'assignment_update',ref,...(status?{status}:{}),...(a.due?{due:a.due}:{}),...(nextStep!==undefined?{nextStep}:{}),...(a.priority?{priority:a.priority}:{}),...(a.dependsOn!==undefined?{dependsOn:a.dependsOn}: {})};
+      if(!ref||(a.status!==undefined&&!status)||(a.due!==undefined&&a.due!==null&&!validDue(a.due))||(a.followUp!==undefined&&a.followUp!==null&&!validDue(a.followUp))||(a.priority!==undefined&&!assignmentPriorities.includes(a.priority))||(a.dependsOn!==undefined&&!validDependencyRefs(a.dependsOn))||(!status&&a.due===undefined&&a.followUp===undefined&&nextStep===undefined&&!a.priority&&a.dependsOn===undefined))return null;
+      return {type:'assignment_update',ref,...(status?{status}:{}),...(a.due!==undefined?{due:a.due}:{}),...(a.followUp!==undefined?{followUp:a.followUp}:{}),...(nextStep!==undefined?{nextStep}:{}),...(a.priority?{priority:a.priority}:{}),...(a.dependsOn!==undefined?{dependsOn:a.dependsOn}: {})};
     }
     case 'remember': { const fact = str(a.fact, 300); return fact ? { type: 'remember', fact } : null; }
     case 'place_reminder': { const title = str(a.title, 200), place = str(a.place, 200); return title && place ? { type: 'place_reminder', title, place, when: a.when === 'leave' ? 'leave' : 'arrive' } : null; }
@@ -242,12 +242,12 @@ export function parseAssistantTurn(raw: string, knownModes: string[]): Assistant
 export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and nothing else:
 {"heard": "<only when the user spoke: exact transcript of their words>", "reply": "<what to say aloud, short, natural>", "actions": [ ... ]}
 "actions" may be empty. Allowed actions (use ISO 8601 with the user's UTC offset for times):
-{"type":"assignment_create","title":"Follow up on application","due":"2026-12-15","nextStep":"Check reply"} only when explicitly asked to track an ongoing assignment; due, nextStep, priority (low/normal/high), and dependsOn (array of exact existing assignment titles) optional, due local YYYY-MM-DD. Tracking does not perform external actions.
+{"type":"assignment_create","title":"Follow up on application","due":"2026-12-15","nextStep":"Check reply"} only when explicitly asked to track an ongoing assignment; due, followUp (separate local YYYY-MM-DD date), nextStep, priority (low/normal/high), and dependsOn (array of exact existing assignment titles) optional, due local YYYY-MM-DD. Tracking does not perform external actions.
 {"type":"assignment_list"} "show my assignments"
 {"type":"watch_draft","title":"Upcoming deadlines","kind":"due_soon","days":3} only on explicit user request to draft a LOCAL assignment automation. kind due_soon, overdue, or waiting (days 1–30; optional expires local YYYY-MM-DD). Draft only; user enables on screen. No external website/email polling, no guaranteed background alerts.
 {"type":"watch_review"} "check my local Watchtower alerts"
 {"type":"repwright_status"} "what is my imported RepWright workout plan/status?" (read-only local export; no live sync)
-{"type":"assignment_update","ref":"exact title","status":"waiting","nextStep":"Await reply"} only when the user explicitly requests update; status open/waiting/done; never infer completion; optional due local YYYY-MM-DD, priority low/normal/high, dependsOn exact existing titles (empty list clears).
+{"type":"assignment_update","ref":"exact title","status":"waiting","nextStep":"Await reply"} only when the user explicitly requests update; status open/waiting/done; never infer completion; optional due or followUp local YYYY-MM-DD (null explicitly clears), priority low/normal/high, dependsOn exact existing titles (empty list clears).
 {"type":"remember","fact":"..."}            only when the user asks you to remember something
 {"type":"forget","match":"exact text of the fact to forget, copied from what you know"}
 {"type":"place_reminder","title":"Take out the trash","place":"home","when":"arrive"}   "remind me when I get home / leave work / get to Walmart"
