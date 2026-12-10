@@ -334,9 +334,9 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'workout_history': return workoutHistory(a.days ?? 7);
     case 'foresight': return foresightText();
     case 'health_summary': return healthSummary();
-    case 'home_control': return homeControl(a.command);
-    case 'ifttt': return iftttTrigger(a.event, a.value);
-    case 'webhook': return runWebhook(a.name, a.value);
+    case 'home_control': return homeControl(a.command,()=>current(ctx));
+    case 'ifttt': return iftttTrigger(a.event, a.value,()=>current(ctx));
+    case 'webhook': return runWebhook(a.name, a.value,()=>current(ctx));
     case 'capabilities': return CAPABILITIES_SPOKEN;
     case 'music_control': return musicControl(a.command);
     case 'email_check': return checkEmail(a.query, a.count);
