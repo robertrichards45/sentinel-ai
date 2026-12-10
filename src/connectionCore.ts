@@ -12,3 +12,6 @@ export function secureConnectionUrl(raw:string,base=false):URL|null{
 }
 export const validEvent=(event:string)=>/^[A-Za-z0-9_]{1,60}$/.test(event.trim());
 export const connectionApprovalCurrent=(approved:boolean,active:boolean,privateMode:boolean,same:boolean,elapsed:number)=>approved&&active&&!privateMode&&same&&elapsed>=0&&elapsed<60000;
+
+/** Compare the revision captured before target resolution with the current state. */
+export const connectionContextCurrent=(original:number,current:number,allowed:boolean,requestCurrent:boolean)=>Number.isSafeInteger(original)&&original===current&&allowed&&requestCurrent;
