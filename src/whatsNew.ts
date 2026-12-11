@@ -12,6 +12,11 @@ import {parseRelease,updateReport,shaValid,installedBuildKey,installationNews,Se
 import {isolated} from './contextScopeCore';
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
+  { version: '0.25.1', date: '2026-12-10', items: [
+    'Home opens to your calendar and quick actions, with Talk one tap away',
+    'Plan, Tools and Devices bring assignments, Watchtower and glasses controls into their own sections',
+    'Calendar titles and locations wrap, and each event has an Ask Alice button',
+  ] },
   { version:'0.25.0',date:'2026-12-10',items:[
     'Fresh release checks distinguish the installed build from published downloads and current development',
     'Improved personal memory, privacy, calendar and reminder approvals',

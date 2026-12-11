@@ -109,3 +109,8 @@ This is a public-safe engineering checkpoint, not the complete owner directive. 
 ## Batch 29 checkpoint
 - Prevent silent loss of saved notes at the 500-note limit; accept image-only notes but reject empty notes. Generate collision-resistant fact and note identities with a deterministic collision fallback. Reject duplicate stored identities and malformed optional metadata while preserving unreadable files.
 - Watchtower uses the same name normalization for saved rules and new drafts, including legacy whitespace and titles shortened at the length limit. An identical draft reuses the existing rule, and conflicting settings are rejected. Duplicate normalized stored names fail closed. Added eleven offline regression checks across memory and Watchtower. CI and native device verification are separate gates. No live provider calls were made.
+
+## Batch 30 checkpoint
+
+- Home now opens to Today with a compact Talk action, upcoming calendar entries and four labeled shortcuts. Sticky Home sections group assignments under Plan, Watchtower and Council under Tools, and hardware controls under Devices. Switching sections preserves in-progress work within Home. Watchtower review notifications open Tools directly.
+- Up next uses the current Expo Calendar API. Rows show wrapping titles and locations and an explicit per-event Ask Alice button. Loading, missing permission and read failures have distinct states. The bundled What’s New entry describes the screen changes. Verify touch targets, text scaling, notification routing and the folded and unfolded layouts on a physical device.
