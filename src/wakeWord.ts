@@ -12,11 +12,10 @@ import { appMicBusy,onPhoneMic } from './micState';
 import { onSpeaking } from './voice';
 import { live } from './live';
 import { wakeInterrupted, updateKeepAlive, setLiveCheck, off as keepAliveOff } from './keepAlive';
-import { isDeepAsleep, whenSleeping, whenWoken } from './quiet';
+import { isDeepAsleep, wakeUp, whenSleeping, whenWoken } from './quiet';
 import { glassesVoiceActive } from './glassesVoice';
 import { wake } from './triggers';
 import { note } from './diary';
-import { wakeUp } from './quiet';
 import { cannotInterruptOthers } from './wakeWordCore';
 import {VoiceGeneration,canWake} from './voiceLifecycleCore';
 
@@ -120,7 +119,17 @@ async function setEnabled(on:boolean){
 }
 
 onSettings((s) => { setEnabled(!!s.heyAlice); });
-export const wakeWordReady = () => setEnabled(!!getSettings().heyAlice);
+let watchingLive = false;
+export function wakeWordReady() {
+  // Attach after startup resolves the shared Live → Actions → Diagnostics imports.
+  if (!watchingLive) {
+    live.subscribe({ state: (state) => {
+      if (state === 'connecting' || state === 'off' || state === 'error') updateKeepAlive();
+    } });
+    watchingLive = true;
+  }
+  return setEnabled(!!getSettings().heyAlice);
+}
 /** For self-repair: is "Hey Alice" supposed to be on, and has it been idle (not listening) too long? */
 export const wakeWordHealth = () => ({ enabled, running, idleMs: running ? 0 : Date.now() - startedAt, busy: aliceBusy(), paused: waitForForeground || Date.now() < pauseUntil });
 export function restartWakeWord() { cancelHandoff();stop(); waitForForeground = false; pauseUntil = 0; quickFails = 0; setTimeout(() => { if (enabled && !aliceBusy()) start(); }, 300); }
@@ -129,9 +138,6 @@ export function restartWakeWord() { cancelHandoff();stop(); waitForForeground = 
 whenSleeping(() => { cancelHandoff();if (isDeepAsleep()) { stop(); keepAliveOff(); note('wake-paused-by-user', {}); } });
 whenWoken(() => { setTimeout(() => { if (enabled && !aliceBusy()) start(); updateKeepAlive(); }, 500); });
 setLiveCheck(() => live.state !== 'off' && live.state !== 'error');
-live.subscribe({ state: (state) => {
-  if (state === 'connecting' || state === 'off' || state === 'error') updateKeepAlive();
-} });
 
 // Diagnostics: each time Alice goes to the background, record whether she can still hear you there.
 AppState.addEventListener('change', (st) => {
