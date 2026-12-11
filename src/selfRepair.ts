@@ -19,7 +19,8 @@ import { glasses } from './ble';
 import { getSettings } from './settings';
 import { checkNet, offlineNow } from './netState';
 import { wakeWordHealth, restartWakeWord } from './wakeWord';
-import { note, flushDiary } from './diary';
+import { note, flushDiary, diaryEvents } from './diary';
+import {problemRegister} from './problemCore';
 
 import {RepairLedger,REPAIR_CODES,type RepairComponent} from './repairCore';
 const ledger=new RepairLedger();
@@ -68,12 +69,13 @@ export async function selfCheck(): Promise<string> {
   await perm('location', () => Location.getForegroundPermissionsAsync());
   await perm('contacts', () => contactsPerm());
   await perm('notifications', () => Notifications.getPermissionsAsync());
-  if (live.state === 'thinking' || live.state === 'connecting') { await live.stop(); did.push('restarted a stuck conversation'); }
+  // A diagnostic invoked by a live tool must not cancel its own response.
+  const problems=problemRegister(diaryEvents());
   if (getSettings().heyAlice) { if(restartWakeWord()) did.push('requested Hey Alice recovery'); else if(wakeWordHealth().paused) bad.push('Hey Alice audio access temporarily unavailable'); }
   if (glasses.wantsConnection && glasses.state !== 'connected') { glasses.connect().catch(() => {}); did.push('reconnecting the glasses'); }
   else if (glasses.state === 'connected') { ok.push('glasses'); try { (glasses as any).syncAudio?.(true); did.push('re-sent the glasses headphones setup'); } catch {} }
   note('self-check', { ok: ok.length, bad, did, fixesSoFar: fixes, offline: offlineNow() });
   flushDiary?.();
   const badText = bad.length ? ` Not working: ${bad.join(', ')}.${bad.some((b) => !b.startsWith('my server')) ? ' Turn those on in the iPhone Settings app, under Alice.' : ''}` : '';
-  return `Self-check done. Working: ${ok.join(', ')}.${badText}${did.length ? ` I also ${did.join(', ')}.` : ''} I've logged it for the next update.`;
+  return `Self-check done. Working: ${ok.join(', ')}.${badText}${did.length ? ` I also ${did.join(', ')}.` : ''} Recorded problem categories: ${problems.length?problems.map(p=>p.code+' ('+p.count+')').join(', '):'none in the retained diary'}. Unresolved software defects require a tested update.`;
 }
