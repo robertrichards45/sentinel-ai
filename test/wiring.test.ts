@@ -20,5 +20,8 @@ const home=src('screens/Home.tsx'),assist=src('screens/Assist.tsx');
 check('home voice action requests listening',home.includes("go('assist');requestListen();")&&assist.includes('onListenRequest('));
 check('home quick prompts use existing ask listener',home.includes("go('assist');requestAsk(text);")&&assist.includes('onAsk('));
 check('home retains daily productivity and monitoring', ['TodayCard','CommandCenterCard','AssignmentCard','WatchtowerCard','PageWatchCard','CouncilCard'].every(name=>home.includes('<'+name)));
+check('conversation composer stays present with guarded send',assist.includes('onSubmitEditing={submitText}')&&assist.includes('disabled={!canSend}')&&assist.includes('accessibilityLabel="Send message"'));
+check('conversation voice state always has a readable label',assist.includes('accessibilityLiveRegion="polite"')&&assist.includes('{status}'));
+check('visual mode retains camera tools',assist.includes('toolsOpen||!!attached||look||mode.wantsImage'));
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exitCode = fails ? 1 : 0;
