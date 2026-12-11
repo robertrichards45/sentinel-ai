@@ -13,10 +13,10 @@ export function parseStyleChange(input:string):StyleChange|null{
  [/^(?:lighten up|have some fun|we can joke again|let's have some fun)$/, {style:'playful',length:'auto'}],
  [/^(?:keep it|keep things|make it) (?:a little |a bit )?more (?:flirty|flirtatious)$/, {style:'flirty'}],
  [/^(?:less talking|no long explanations|just answer the question|answer directly|don't give me a long explanation|short and sweet)$/, {length:'brief'}],
- [/^(?:let's be|be|act|talk|speak|respond)(?: a little| a bit)?(?: more)? flirty(?: now| please)?$|^flirty mode$|^flirt with me$/, {style:'flirty'}],
+ [/^(?:let's be|be|act|talk|speak|respond)(?: a little| a bit)?(?: more)? flirty(?: again| now| please)?$|^flirty mode$|^flirt with me$/, {style:'flirty'}],
  [/^(?:let's be|be|act|talk|speak|respond)(?: a little| a bit)?(?: more)? (?:bold|suggestive|cheeky|explicit)(?: now| please)?$|^(?:bold|suggestive) mode$/, {style:'bold'}],
  [/^(?:let's be|be|act|talk|speak|respond|answer)(?: a little| a bit)?(?: more)? serious(?: now| please)?$|^(?:serious mode|stop joking|no (?:more )?jokes|cut the jokes)(?: now| please)?$/, {style:'serious',length:'brief'}],
- [/^(?:let's be|be|act|talk|speak|respond|answer)(?: a little| a bit)?(?: more)? playful(?: now| please)?$|^(?:playful mode|let's joke around|you can joke again)$/, {style:'playful'}],
+ [/^(?:let's be|be|act|talk|speak|respond|answer)(?: a little| a bit)?(?: more)? playful(?: again| now| please)?$|^(?:playful mode|let's joke around|you can joke again)$/, {style:'playful'}],
  [/^(?:be|let's be|act|respond)(?: more)? professional$|^professional mode$/, {style:'professional'}],
  [/^(?:be|let's be)(?: more)? supportive$|^supportive mode$/, {style:'supportive'}],
  [/^(?:back to normal|normal mode|balanced mode|be yourself)$/, {style:'balanced',length:'auto'}],
@@ -49,7 +49,7 @@ export function splitStyleRequest(input:string):{change:StyleChange;request:stri
  for(const b of boundaries){
    const i=b.index??0,change=parseStyleChange(text.slice(0,i));
    const request=text.slice(i+b[0].length).trim();
-   if(change&&request&&/^(?:tell|explain|show|find|check|give|what|why|how|when|where|who|which|can|could|would|do|is|are|help|read|play|list|calculate|summarize|answer|look|search|compare)\b/i.test(request))return {change,request};
+   if(change&&request&&/^(?:tell|explain|show|find|check|give|what|why|how|when|where|who|which|can|could|would|do|is|are|help|read|play|list|calculate|summarize|answer|look|search|compare|write|draft|create|make|review)\b/i.test(request))return {change,request};
  }
  return null;
 }
