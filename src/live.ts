@@ -642,7 +642,22 @@ class LiveSession {
   sendText(text: string, log = false) {
     if (log && this.stopFromTranscript(text)) return true;
     if (this.ws?.readyState !== 1 || !text.trim() || this.stopping || getSettings().privacyMode) return false;
+    const change=log&&this.role==='chat'&&this.sessionMode!=='translator'?parseStyleChange(text):null;
     if (log) { this.youBuf = text; this.flushYou(); }
+    if(change){
+      const ws=this.ws,epoch=this.epoch,scope=this.sessionScope;
+      const current=()=>ws===this.ws&&epoch===this.epoch&&scope===contextRevision()&&!this.stopping&&!getSettings().privacyMode;
+      this.cutOff();
+      void runAction({type:'response_style',...change},{isCurrent:current}).then(result=>{
+        if(!current())return;
+        this.ev.line({who:'done',text:result,t:Date.now()});
+        if(this.provider==='openai'){
+          ws?.send(JSON.stringify({type:'conversation.item.create',item:{type:'message',role:'user',content:[{type:'input_text',text:text.trim()}]}}));
+          this.requestOpenAIReply();
+        }else ws?.send(JSON.stringify({realtimeInput:{text:text.trim()+'\\n'+responsePolicy(getSettings().responseStyle,getSettings().responseLength)}}));
+      }).catch(()=>{if(current())this.ev.line({who:'done',text:'Could not save the response preference. Try again.',t:Date.now()});});
+      return true;
+    }
     if (this.provider === 'openai') {
       this.ws.send(JSON.stringify({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: text.trim() }] } }));
       this.requestOpenAIReply();
