@@ -30,13 +30,14 @@ import {isAdvisoryMode,ADVISORY_GUARD} from './agentCore';
 import { getSettings,onSettings,contextRevision,updateSettings } from './settings';
 import { memory } from './memory';
 import { floatToPcm16, resampleLinear, frameText, NoiseGate, openaiTools, openaiVoice, ToolCallLedger, currentLiveWork, RealtimeReplies, usableVoiceTranscript } from './liveCore';
-import { speakWakeCue } from './wakeCue';
+import { prepareWakeCue, speakWakeCue } from './wakeCue';
+import type { ConversationSource } from './recallCore';
 import { explicitMemoryFact } from './actionApprovalCore';
 import { VOICE_STYLES, setLiveSpeaker } from './voice';
 
 export type LiveState = 'off' | 'connecting' | 'listening' | 'thinking' | 'speaking' | 'error';
 export type LiveLine = { who: 'you' | 'alice' | 'done'; text: string; t: number };
-type Events = { state: (s: LiveState, detail?: string) => void; line: (l: LiveLine) => void };
+type Events = { state: (s: LiveState, detail?: string) => void; line: (l: LiveLine) => void; caption?: (value: { you: string; alice: string }) => void };
 type Sub = Partial<Events>;
 
 const NATURAL = ['Sulafat', 'Aoede', 'Laomedeia', 'Achernar', 'Vindemiatrix', 'Despina', 'Gacrux', 'Kore', 'Callirrhoe', 'Erinome', 'Leda', 'Zephyr', 'Autonoe', 'Pulcherrima'];
@@ -98,9 +99,15 @@ const TOOLS = [
   { name: 'report_problem', description: 'Add a problem report to Alice\'s diagnostic log, in the user\'s words, when they say something went wrong ("log that", "that didn\'t work", "note a problem").', parameters: { type: 'OBJECT', properties: { text: { type: 'STRING' } }, required: ['text'] } },
   { name: 'weather', description: 'Live weather and forecast. Omit place for the user\'s current location.', parameters: { type: 'OBJECT', properties: { place: { type: 'STRING' }, days: { type: 'NUMBER' } } } },
   { name: 'where_am_i', description: "Tell the user where they are (street/city).", parameters: { type: 'OBJECT', properties: {} } },
-  { name: 'agenda', description: 'Look up events across the calendars available on the phone for exact dates, past or future. Use local YYYY-MM-DD from and inclusive through (omit through for one day). Optional query matches a title, location or calendar name. Use the returned offset for another page. For general upcoming events and reminders use days (default 7).', parameters: { type: 'OBJECT', properties: {
+  { name: 'agenda', description: 'Look up calendar events by date or by remembered words such as a surname, without requiring an exact title. Local YYYY-MM-DD from and inclusive through are optional with query (default next 120 days). Use the most distinctive words for query and ask which event if there are multiple plausible matches. For general upcoming events and reminders use days (default 7).', parameters: { type: 'OBJECT', properties: {
     days: { type: 'NUMBER' }, from: { type: 'STRING' }, through: { type: 'STRING' }, query: { type: 'STRING' }, offset: { type: 'NUMBER' },
   } } },
+  { name: 'calendar_update', description: 'Only on explicit request, propose changing one existing event. Find the exact current title and local date with agenda if needed. Specify only requested changes. New start/end require ISO with UTC offset. If the start moves and no end is specified, keep the duration.', parameters: { type:'OBJECT', properties: {
+    title:{type:'STRING'}, date:{type:'STRING'}, calendar:{type:'STRING'}, time:{type:'STRING', description:'Current local start HH:MM'}, newTitle:{type:'STRING'}, location:{type:'STRING'}, start:{type:'STRING'}, end:{type:'STRING'},
+  }, required:['title','date'] } },
+  { name: 'calendar_remove', description: 'Only on explicit request, propose removing one existing event by exact title and local date. Use agenda if needed. The user must approve on screen.', parameters: { type:'OBJECT', properties: {
+    title:{type:'STRING'}, date:{type:'STRING'}, calendar:{type:'STRING'}, time:{type:'STRING', description:'Current local start HH:MM'},
+  }, required:['title','date'] } },
   { name: 'glasses_status', description: 'Glasses connection, battery and photo count.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'recall', description: 'Search saved facts, notes and past conversations. For exact conversation dates put YYYY-MM-DD or YYYY-MM-DD through YYYY-MM-DD in query along with a topic. last: N for the last N messages. who: user, assistant or any.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' }, last: { type: 'NUMBER' }, who: { type: 'STRING', enum: ['user', 'assistant', 'any'] } } } },
   { name: 'shop', description: 'Order or buy something from a store (Walmart, Target, Amazon, Instacart, Kroger, Costco, Chewy...): opens the store app at that item. Remembers the usual store, brand and pickup/delivery, so only pass what the user said. The user confirms payment themselves.', parameters: { type: 'OBJECT', properties: { item: { type: 'STRING' }, store: { type: 'STRING' }, fulfillment: { type: 'STRING', enum: ['delivery', 'pickup'] }, brand: { type: 'STRING' } }, required: ['item'] } },
@@ -190,6 +197,16 @@ class LiveSession {
   private readonly replies = new RealtimeReplies();
   private readonly heardItems = new Set<string>();
   private decodeTail = Promise.resolve();
+  private partialYou = '';
+  private partialItem: string | undefined;
+  private requestedSource: ConversationSource = 'voice';
+  private replyingSource: ConversationSource = 'voice';
+  private aliceSource: ConversationSource = 'voice';
+  private caption() {
+    if (this.role !== 'chat' || this.sessionScope !== contextRevision()) return;
+    const value = { you: (this.partialYou || this.youBuf).slice(-600).trim(), alice: this.aliceBuf.slice(-600).trim() };
+    this.subs.forEach(sub => sub.caption?.(value));
+  }
   private set(s: LiveState, detail?: string) {
     if (s === 'error' || (s === 'listening' && this.state === 'connecting')) note(s === 'error' ? 'live-error' : 'live-connected', { detail, ms: Date.now() - this.t0 }); if (this.state === 'speaking' && s !== 'speaking') this.spokeAt = Date.now(); setPhoneMic(this.useMic && s !== 'off' && s !== 'error'); if (s !== this.state) this.stateSince = Date.now(); this.state = s; this.detail = detail ?? ''; this.ev.state(s, detail); }
 
@@ -203,6 +220,7 @@ class LiveSession {
     this.toolsThisTurn={};this.muted=false;this.turnDone=true;this.youBuf='';this.aliceBuf='';
     this.useMic = opts.mic !== false;
     this.announceReady = this.useMic && opts.announceReady === true;
+    if (this.announceReady) void prepareWakeCue();
     this.stopping = false; this.handle = undefined;
     this.set('connecting');
     this.t0 = Date.now();
@@ -299,7 +317,7 @@ class LiveSession {
       'This is a live spoken conversation. Follow the current answer length preference and user request. The user can interrupt you.',
       mode.id === 'translator' ? `You are a live two-way interpreter between English and ${s.translateTo}. When you hear English, say it in ${s.translateTo}. When you hear ${s.translateTo} (or any language other than English), say it in English. Speak ONLY the translation, in the first person, with the speaker's tone; no commentary. If the user says "stop translating", call the translator tool with on:false.` : '',
       'Use the tools to take actions (reminders, events, email drafts, directions, files, memory). For any resume, document, spreadsheet or presentation use make_file: it researches official standards (like federal resume rules) and builds real Word, Excel, PowerPoint or PDF files, so never say you cannot guarantee a format. Never claim an action is done until the tool result says so.',
-      'Use agenda to read actual calendar events. Use explicit dates if the user names a day or asks for the whole day, week, or month, including earlier events. Ask which dates to check if the range is unclear. For editing or removal, direct the user to Home → Manage calendar. Only create events or reminders when explicitly requested.',
+      'Use agenda to read calendar events for exact dates, including earlier events. For an explicit request to change or remove an event, first identify the exact title and date, then use calendar_update or calendar_remove. Ask before making assumptions about which event the user means. Only create events or reminders when explicitly requested.',
       `The user's time zone is ${tzName()} (UTC${tzOffset()}). Use it for every date and time (reminders, events, alarms); never ask the user for their time zone.`,
       'When a request needs one of your tools, call the tool right away in the same turn. Do not say you will do it later and do not ask for details the tool can work out itself.',
       `Today is ${new Date().toLocaleString('en-US', { dateStyle: 'full', timeStyle: 'short' })}. For news, sports, scores, prices, people in the news, releases or anything that may have happened or changed recently, ALWAYS search first (Google Search, or the look_up tool) and answer from what you find. You DO have live internet access; never say you cannot access current information.`,
@@ -337,6 +355,8 @@ class LiveSession {
     this.replies.reset();
     this.heardItems.clear();
     this.youBuf = ''; this.aliceBuf = ''; this.muted = false; this.turnDone = true;
+    this.partialYou = ''; this.partialItem = undefined; this.requestedSource = this.replyingSource = this.aliceSource = 'voice';
+    this.caption();
     // OpenAI: the short-lived key goes in the WebSocket subprotocol (the documented way for apps).
     const ws = oai ? new WebSocket(url, ['realtime', `openai-insecure-api-key.${this.token}`]) : new WebSocket(url);
     ws.binaryType = 'arraybuffer'; // Google sends JSON in binary frames
@@ -425,7 +445,7 @@ class LiveSession {
       if ((r as any)?.status === 'error') throw new Error((r as any).message ?? 'Microphone did not start.');
       if (cuePlaying && epoch===this.epoch && !this.stopping && !getSettings().privacyMode && this.recorder === rec) {
         this.announceReady = false;
-        await speakWakeCue();
+        await speakWakeCue(() => epoch===this.epoch && !this.stopping && !getSettings().privacyMode && this.recorder === rec);
         cuePlaying = false;
       }
     } finally {
@@ -453,11 +473,17 @@ class LiveSession {
     if (sc.interrupted) { this.toolEpoch++;this.muted = false; this.newQueue(); this.flushAlice(); this.set('listening'); }
     if (sc.inputTranscription?.text) {
       this.youBuf += sc.inputTranscription.text;
+      this.requestedSource = 'voice';
+      this.caption();
       if (this.state === 'listening') this.set('thinking');
       // "Stop listening" is handled right here, not left to the AI (which once heard it as a request to translate).
       if (this.stopFromTranscript(this.youBuf)) return;
     }
-    if (sc.outputTranscription?.text && !this.muted) this.aliceBuf += sc.outputTranscription.text;
+    if (sc.outputTranscription?.text && !this.muted) {
+      if (!this.aliceBuf) this.aliceSource = this.requestedSource;
+      this.aliceBuf += sc.outputTranscription.text;
+      this.caption();
+    }
     for (const p of sc.modelTurn?.parts ?? []) {
       if (!p.inlineData?.data) continue;
       const rate = Number(/rate=(\d+)/.exec(p.inlineData.mimeType ?? '')?.[1] ?? 24000);
@@ -534,6 +560,7 @@ class LiveSession {
   private requestOpenAIReply() {
     const ws = this.ws;
     if (ws?.readyState !== 1 || this.stopping || getSettings().privacyMode || !this.replies.request()) return;
+    this.replyingSource = this.requestedSource;
     this.muted = false;
     this.turnDone = false;
     this.set('thinking');
@@ -573,6 +600,13 @@ class LiveSession {
       case 'response.created':
         this.replies.started(String(m.response?.id ?? ''));
         return;
+      case 'conversation.item.input_audio_transcription.delta':
+        if (typeof m.delta === 'string' && typeof m.item_id === 'string' && !this.heardItems.has(m.item_id)) {
+          if (this.partialItem !== m.item_id) { this.partialItem = m.item_id; this.partialYou = ''; }
+          this.partialYou = (this.partialYou + m.delta).slice(-600);
+          this.caption();
+        }
+        return;
       case 'conversation.item.input_audio_transcription.completed':
       case 'conversation.item.input_audio_transcription.failed': {
         const id = typeof m.item_id === 'string' ? m.item_id : '';
@@ -582,12 +616,14 @@ class LiveSession {
           if (oldest) this.heardItems.delete(oldest);
         }
         this.heardItems.add(id);
+        if (this.partialItem === id) { this.partialYou = ''; this.partialItem = undefined; this.caption(); }
         if (!usableVoiceTranscript(m.transcript)) {
           this.ws?.send(JSON.stringify({ type: 'conversation.item.delete', item_id: id }));
           if (this.state === 'listening') this.set('listening', 'I didn’t catch that. Try again.');
           return;
         }
         this.youBuf = m.transcript;
+        this.requestedSource = 'voice';
         if (this.stopFromTranscript(this.youBuf)) return;
         if (this.reviewMemoryFact(this.youBuf.trim())) {
           this.youBuf = '';
@@ -604,7 +640,11 @@ class LiveSession {
         return;
       }
       case 'response.output_audio_transcript.delta':
-        if (!this.muted && this.replies.accepts(m.response_id)) this.aliceBuf += String(m.delta ?? '');
+        if (!this.muted && this.replies.accepts(m.response_id)) {
+          if (!this.aliceBuf) this.aliceSource = this.replyingSource;
+          this.aliceBuf += String(m.delta ?? '');
+          this.caption();
+        }
         return;
       case 'response.output_audio.delta':
         if (m.delta && this.replies.accepts(m.response_id)) this.playChunk(m.delta, 24000);
@@ -632,10 +672,25 @@ class LiveSession {
     }
   }
 
-  private flushYou() { const t = this.youBuf.trim(); this.youBuf = ''; if(this.sessionScope!==contextRevision())return; if (t && this.role === 'chat') { this.ev.line({ who: 'you', text: t, t: Date.now() }); if (this.sessionScope===contextRevision()&&!isolated(getSettings())&&!isAdvisoryMode(this.sessionMode)&&getSettings().memoryEnabled) void memory.turn('user', t).catch(()=>{}); } }
+  private flushYou(source: ConversationSource = 'voice') {
+    const text = this.youBuf.trim();
+    this.youBuf = '';
+    this.caption();
+    if (!text || this.role !== 'chat' || this.sessionScope !== contextRevision()) return;
+    this.ev.line({ who:'you', text, t:Date.now() });
+    if (!isolated(getSettings()) && !isAdvisoryMode(this.sessionMode) && getSettings().memoryEnabled) void memory.turn('user', text, source).catch(() => {});
+  }
   private toolsThisTurn: Record<string, number> = {};
 
-  private flushAlice() { const t = this.aliceBuf.trim(); this.aliceBuf = ''; if(this.sessionScope!==contextRevision())return; if (t && this.role === 'chat' && pendingNews()) markNewsTold(); if (t && this.role === 'chat') { this.ev.line({ who: 'alice', text: t, t: Date.now() }); if (this.sessionScope===contextRevision()&&!isolated(getSettings())&&!isAdvisoryMode(this.sessionMode)&&getSettings().memoryEnabled) void memory.turn('assistant', t).catch(()=>{}); } }
+  private flushAlice() {
+    const text = this.aliceBuf.trim();
+    this.aliceBuf = '';
+    this.caption();
+    if (!text || this.role !== 'chat' || this.sessionScope !== contextRevision()) return;
+    if (pendingNews()) markNewsTold();
+    this.ev.line({ who:'alice', text, t:Date.now() });
+    if (!isolated(getSettings()) && !isAdvisoryMode(this.sessionMode) && getSettings().memoryEnabled) void memory.turn('assistant', text, this.aliceSource).catch(() => {});
+  }
 
   private async handleTools(calls: { id: string; name: string; args?: any }[]) {
     const ws=this.ws,epoch=this.epoch,toolEpoch=this.toolEpoch,ledger=this.toolLedger,provider=this.provider;
@@ -691,12 +746,18 @@ class LiveSession {
   }
 
   /** Type to Alice during a live conversation. */
-  sendText(text: string, log = false) {
+  sendText(text: string, log = false, source: ConversationSource = 'typed') {
     if (log && this.stopFromTranscript(text)) return true;
     if (this.ws?.readyState !== 1 || !text.trim() || this.stopping || getSettings().privacyMode) return false;
     if (log && this.reviewMemoryFact(text.trim())) return true;
     const change=log&&this.role==='chat'&&this.sessionMode!=='translator'?(parseStyleChange(text)??splitStyleRequest(text)?.change):null;
-    if (log) { this.youBuf = text; this.flushYou(); }
+    this.requestedSource = source;
+    if (log) {
+      this.ev.line({ who:'you', text:text.trim(), t:Date.now() });
+      if (this.sessionScope === contextRevision() && this.role === 'chat' && !isAdvisoryMode(this.sessionMode)) {
+        void memory.turn('user', text.trim(), source).catch(() => {});
+      }
+    }
     if(change){
       const ws=this.ws,epoch=this.epoch,scope=this.sessionScope;
       const current=()=>ws===this.ws&&epoch===this.epoch&&scope===contextRevision()&&!this.stopping&&!getSettings().privacyMode;
@@ -757,6 +818,7 @@ class LiveSession {
   async stop() {
     if(this.closing)return this.closing;
     this.stopping=true;this.epoch++;this.toolEpoch++;
+    this.partialYou = ''; this.partialItem = undefined;
     this.flushYou();this.flushAlice();
     this.closing=this.teardown().finally(()=>{this.closing=null;this.set('off');});
     return this.closing;

@@ -145,7 +145,7 @@ async function speakIphone(text: string, language: string, rate: number, pitch: 
   });
 }
 
-async function playWav(base64: string, gen: number): Promise<void> {
+async function playWav(base64: string, gen: number, timeoutMs = 120000): Promise<void> {
   const f = new File(Paths.cache, `alice-voice-${gen}-${Date.now()}.wav`);
   if (f.exists) f.delete();
   f.create();
@@ -157,10 +157,15 @@ async function playWav(base64: string, gen: number): Promise<void> {
     let done = false;
     const finish = () => { if (done) return; done = true; sub.remove(); clearTimeout(guard); try { p.remove(); } catch {} if (player === p) player = null; try { f.delete(); } catch {} resolve(); };
     const sub = p.addListener('playbackStatusUpdate', (st) => { if (st.didJustFinish) finish(); });
-    const guard = setTimeout(finish, 120000); // never hang the assistant
+    const guard = setTimeout(finish, timeoutMs);
     (p as any).__finish = finish;
     p.play();
   });
+}
+
+/** Wake cue playback preserves the active play-and-record session. */
+export function playWakeAudio(audioBase64: string) {
+  return playWav(audioBase64, generation, 2800);
 }
 
 /**

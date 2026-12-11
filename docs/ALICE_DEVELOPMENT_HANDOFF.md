@@ -2,6 +2,13 @@
 
 This is a public-safe engineering checkpoint, not the complete owner directive. Keep the owner-provided 597-ID V2.1 register in an authorized private workspace; do not publish personal context or the complete private specification without approval.
 
+## Alice 0.25.6
+
+- Calendar queries can find events using surnames and other meaningful words, with explicit date ranges or a 120-day upcoming search. Results report actual event titles and start and end times.
+- Voice and typed calendar changes review a single exact, writable event and recheck it before saving. Repeating events and all-day time changes use the native calendar editor. The month view includes search and event creation.
+- Live voice captions appear near the Talk controls. New conversation archive entries carry a typed or spoken source, with unclassified older entries still available in All.
+- The wake cue uses the selected natural voice with a short readiness deadline and a local voice fallback. The iPhone test of build 150 confirmed the approval sheet and wake cue before the voice change.
+
 ## Alice 0.25.5
 
 - Expanded personal memory to 2,000 facts and 1,500 notes. The Memory tab can search the existing conversation archive by topic, exact date, or date range.

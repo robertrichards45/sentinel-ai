@@ -12,6 +12,7 @@ import { listMeetings, onMeetings, deleteMeeting, resummarize, Meeting, takingNo
 import { memory } from '../memory';
 import { MAX_FACTS, MAX_NOTES } from '../memoryCore';
 import { recallText } from '../convoLog';
+import type { ConversationSource } from '../recallCore';
 import { useMemory, useSettings } from '../hooks';
 import { updateSettings } from '../settings';
 import { Btn, C, Card, S, Toggle, Field, Title } from '../ui';
@@ -26,6 +27,7 @@ export default function Memory() {
   const [archiveQuery, setArchiveQuery] = useState('');
   const [archive, setArchive] = useState('');
   const [archiveBusy, setArchiveBusy] = useState(false);
+  const [archiveSource, setArchiveSource] = useState<ConversationSource>();
   const archiveRequest = React.useRef(0);
   const [editing,setEditing]=useState<string|null>(null);
   const [edit,setEdit]=useState('');
@@ -38,7 +40,7 @@ export default function Memory() {
     const request = ++archiveRequest.current;
     setArchiveBusy(true);
     try {
-      const result = await recallText(archiveQuery.trim());
+      const result = await recallText(archiveQuery.trim(), undefined, undefined, archiveSource);
       if (request === archiveRequest.current) setArchive(result);
     } catch { if (request === archiveRequest.current) setArchive('Couldn’t read the saved conversations.'); }
     finally { if (request === archiveRequest.current) setArchiveBusy(false); }
@@ -125,9 +127,17 @@ export default function Memory() {
 
       <Card title="Conversation context">
         <Text style={S.dim}>{m.history.length} recent messages stored. Alice selects a bounded amount of relevant facts and conversation context for questions.</Text>
+        <View style={[S.row, { flexWrap: 'wrap', gap: 8 }]}>
+          {([undefined, 'typed', 'voice'] as const).map(source => (
+            <Btn key={source ?? 'all'} kind={archiveSource === source ? 'accent' : 'ghost'}
+              title={source === 'typed' ? 'Typed' : source === 'voice' ? 'Spoken' : 'All'} onPress={() => {
+                archiveRequest.current++; setArchiveSource(source); setArchive(''); setArchiveBusy(false);
+              }} />
+          ))}
+        </View>
         <Field label="Search saved conversations" value={archiveQuery} placeholder="A topic, a date (YYYY-MM-DD), or both"
           onChange={value => { archiveRequest.current++; setArchiveQuery(value); setArchive(''); setArchiveBusy(false); }} />
-        <Btn kind="ghost" title={archiveBusy ? 'Searching…' : 'Search conversations'} disabled={!archiveQuery.trim() || archiveBusy}
+        <Btn kind="ghost" title={archiveBusy ? 'Searching…' : archiveQuery.trim() ? 'Search conversations' : 'Show recent messages'} disabled={archiveBusy}
           onPress={() => { void searchArchive(); }} />
         {!!archive && <Text selectable style={S.body}>{archive}</Text>}
         <Btn kind="ghost" title="Clear conversation" onPress={() => {

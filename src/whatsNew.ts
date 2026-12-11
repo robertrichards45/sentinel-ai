@@ -12,6 +12,12 @@ import {parseRelease,updateReport,shaValid,installedBuildKey,installationNews,Se
 import {isolated} from './contextScopeCore';
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
+  { version: '0.25.6', date: '2026-12-10', items: [
+    'Calendar search understands surnames and remembered words. You can also ask to move, rename, or remove an event and review the exact change.',
+    'Home → Manage calendar includes search and a native new-event editor.',
+    'Talk shows live captions. Memory can show typed and spoken history separately.',
+    '“Hey Alice” uses your selected Alice voice for “I’m listening” when the natural voice is available.',
+  ] },
   { version: '0.25.5', date: '2026-12-10', items: [
     'Memory holds more saved facts and notes, and lets you search older conversations by topic or date.',
     'Memory approval shows the exact fact or note and gives you an Approve or Cancel button.',

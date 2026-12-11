@@ -18,6 +18,7 @@ import { explicitMemoryFact } from '../src/actionApprovalCore';
 import { actionReview } from '../src/actionReview';
 import { rosterInput } from '../src/rosterCore';
 import { recall } from '../src/recallCore';
+import { calendarMatches, calendarSearchScore, calendarTimes, checkedCalendarChange } from '../src/calendarEventCore';
 
 check('explicit memory requests preserve the proposed fact', explicitMemoryFact('Hey Alice, please remember that the gate opens at 8.') === 'the gate opens at 8.');
 check('memory review does not intercept recall or parking requests', ["Remember what we discussed", "Remember where I parked", "Remember this location as work"].every(t => explicitMemoryFact(t) === null));
@@ -27,6 +28,30 @@ check('roster requires a valid local date, person and role', rosterInput(crew)?.
 const older = { role: 'user' as const, text: 'Pick up the blue truck', t: new Date(2025, 9, 31, 10).getTime() };
 const newer = { ...older, t: new Date(2026, 9, 31, 12).getTime() };
 check('conversation archive searches the exact local day and topic', recall([older, newer], 'truck 2025-10-31')[0] === older && recall([older, newer], '2025-02-30').length === 0);
+check('typed and spoken archive views keep older unclassified records in All', (() => {
+  const typed = { ...older, source:'typed' as const }, voice = { ...newer, source:'voice' as const };
+  return recall([older, typed, voice], 'truck', { source: 'typed' })[0] === typed &&
+    recall([older, typed, voice], 'truck', { source: 'voice' })[0] === voice && recall([older, typed, voice], 'truck').length === 3;
+})());
+check('calendar accepts any meaningful name, even without ranks or exact title',
+  calendarSearchScore('When is Green starting leave?', 'LCpl Green') > 0 &&
+  calendarSearchScore('When does Garcia go on leave?', 'Sgt García Annual Leave') > 0 &&
+  calendarSearchScore('Smith shift', 'Supervisor Smith · swing') > 0 &&
+  calendarSearchScore('Green leave', 'Sgt Smith Annual Leave') === 0);
+const example = { id:'event', calendarId:'work', title:'LCpl Green', allDay:false,
+  startDate:new Date(2026,11,20,9), endDate:new Date(2026,11,20,10) };
+check('calendar writes target exact title, local day and optional start time', (() => {
+  const names = new Map([['work','Work']]);
+  return calendarMatches([example], { title:'Green', date:'2026-12-20' }, names).length === 0 &&
+    calendarMatches([example], { title:'lcpl green', date:'2026-12-20', calendar:'Work', time:'09:00' }, names)[0] === example &&
+    calendarMatches([example], { title:'LCpl Green', date:'2026-12-20', time:'09:30' }, names).length === 0;
+})());
+check('calendar move requires a timezone and preserves the duration', (() => {
+  const change = checkedCalendarChange({ start:'2026-12-20T14:00:00-05:00' });
+  const times = change && calendarTimes(example,change);
+  return !!times && times.end.getTime() - times.start.getTime() === 3600000 &&
+    !checkedCalendarChange({ start:'2026-12-20T14:00:00' }) && !checkedCalendarChange({ start:'2026-02-30T14:00:00Z' });
+})());
 
 void (async () => {
   let valid = true;
