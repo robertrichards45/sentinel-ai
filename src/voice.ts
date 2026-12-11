@@ -1,3 +1,4 @@
+import {personalityDelivery} from './responseStyleCore';
 import { note } from './diary';
 import { offlineNow } from './netState';
 import * as Speech from 'expo-speech';
@@ -187,7 +188,7 @@ export function speak(text: string, language?: string, modeId?: string, localOnl
       if (gen !== generation) return;
     }
     if (!localOnly && voice !== 'iphone' && !getSettings().privacyMode && !offlineNow()) {
-      const style = styleFor(s.voiceStyle, s.speechRate, s.voicePitch);
+      const style = styleFor(s.voiceStyle, s.speechRate, s.voicePitch)+(modeId==='translator'?'':'. '+personalityDelivery(s.responseStyle)+' This delivery direction takes priority over conflicting emotional tone, while preserving the chosen voice and accent.');
       const [first, rest] = splitForSpeech(text.slice(0, 3000));
       // Voice both parts at once; play the first as soon as it's ready.
       const tts = (t: string) => speechAudio(t, voice, style).catch(() => speechAudio(t, voice, style)); // one retry

@@ -34,5 +34,6 @@ check('conversation shows the selected personality',assist.includes('Tone: {s.re
 check('composer preserves text if live send fails',assist.includes('!live.sendText(text,true)'));
 check('compound tone requests reach live and single-turn paths',live.includes('splitStyleRequest(this.youBuf)')&&live.includes('splitStyleRequest(text)')&&src('assistant.ts').includes('you=compound.request'));
 check('compound tone command does not replace spoken task actions',src('assistant.ts').includes("spokenCompound ? turn.actions.filter(a=>a.type!=='response_style')"));
+check('personality delivery is wired into live and fallback speech',live.includes('personalityDelivery(s.responseStyle)')&&src('voice.ts').includes('personalityDelivery(s.responseStyle)'));
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exitCode = fails ? 1 : 0;

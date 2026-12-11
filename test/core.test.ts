@@ -1,4 +1,4 @@
-import {parseStyleChange,responsePolicy,splitStyleRequest} from '../src/responseStyleCore';
+import {parseStyleChange,responsePolicy,splitStyleRequest,personalityDelivery} from '../src/responseStyleCore';
 import { Buffer } from 'buffer';
 import { GLASSES, glassesInfo } from '../src/glasses/catalog';
 import { markdownToDocx, sheetsToXlsx, slidesToPptx } from '../src/officeCore';
@@ -947,6 +947,16 @@ check('isolated context suppresses automatic learning and proactive review',!may
  check('compound parser rejects embedded instruction',splitStyleRequest('My friend told me to be serious and tell him why')===null);
  check('compound parser keeps standalone preference separate',splitStyleRequest('be serious')===null);
  check('return to playful tone',parseStyleChange("Let's be playful again")?.style==='playful');
+}
+{
+ check('correct unwanted playful behavior',parseStyleChange("No, you're being too playful")?.style==='serious');
+ check('correct unwanted formality',parseStyleChange("You're too serious")?.style==='playful');
+ check('correct excessive talking',parseStyleChange('Get to the point')?.length==='brief');
+ check('correct excessive flirting',parseStyleChange('Tone down the flirting')?.style==='balanced');
+ check('correct excessive brevity',parseStyleChange("Don't be so brief")?.length==='detailed');
+ check('serious delivery suppresses laughter',personalityDelivery('serious').includes('no teasing'));
+ check('playful delivery permits natural inflection',personalityDelivery('playful').includes('lively'));
+ check('bold delivery remains context aware',personalityDelivery('bold').includes('neutral delivery'));
 }
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);

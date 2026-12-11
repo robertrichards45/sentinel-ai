@@ -8,6 +8,11 @@ export type StyleChange={style?:ResponseStyle;length?:ResponseLength};
 export function parseStyleChange(input:string):StyleChange|null{
  const t=input.toLowerCase().replace(/[’]/g,"'").trim().replace(/^(?:(?:hey )?alice[, ]+|(?:ok(?:ay)?|alright)[, ]+|please )+/,'').replace(/[.!?]+$/,'').trim();
  const patterns:[RegExp,StyleChange][]=[
+ [/^(?:no[, ]+)?(?:you're|you are) (?:being )?too (?:playful|flirty|cheeky|sarcastic|silly)(?: right now)?$|^(?:quit|stop) (?:with the )?(?:banter|sarcasm|joking around)$|^i'm not joking$|^i'm being serious$/, {style:'serious',length:'brief'}],
+ [/^(?:you're|you are) (?:being )?too (?:serious|formal|stiff)$|^(?:loosen up|relax a little|don't be so serious)$/, {style:'playful'}],
+ [/^(?:you're|you are) (?:talking too much|giving me too much detail)$|^(?:get to the point|skip the fluff|keep your responses short|don't ramble)$/, {length:'brief'}],
+ [/^(?:stop being so brief|don't be so brief|tell me more|go into more detail)$/, {length:'detailed'}],
+ [/^(?:less flirting|tone down the flirting|don't be so flirty)$/, {style:'balanced'}],
  [/^(?:i (?:need|want) you to|can you|could you|would you|i'd like you to) (?:be|act|sound|respond)(?: a little| a bit)?(?: more)? (serious|playful|flirty|professional|supportive|bold)(?: now| please)?$/, {}],
  [/^(?:stop (?:being playful|flirting|teasing)|this is serious|i need (?:a straight answer|you to take this seriously)|let's get serious|enough with the jokes)$/, {style:'serious',length:'brief'}],
  [/^(?:lighten up|have some fun|we can joke again|let's have some fun)$/, {style:'playful',length:'auto'}],
@@ -52,4 +57,18 @@ export function splitStyleRequest(input:string):{change:StyleChange;request:stri
    if(change&&request&&/^(?:tell|explain|show|find|check|give|what|why|how|when|where|who|which|can|could|would|do|is|are|help|read|play|list|calculate|summarize|answer|look|search|compare|write|draft|create|make|review)\b/i.test(request))return {change,request};
  }
  return null;
+}
+
+/** Delivery affects prosody, not voice identity, accent, consent, or factual content. */
+export function personalityDelivery(style:unknown):string{
+ const s=validStyle(style)?style:'balanced';
+ return {
+ balanced:'Use natural, conversational inflection and pauses.',
+ serious:'Use a composed, matter-of-fact delivery, measured pace, and no teasing, exaggerated excitement or laughter.',
+ playful:'Use lively, relaxed inflection and a light smile when appropriate; avoid forced laughter.',
+ professional:'Use clear, composed, confident articulation and an even pace.',
+ supportive:'Use patient, gentle, reassuring inflection without sounding theatrical.',
+ flirty:'Use warm, confident, lightly teasing inflection when invited, without exaggerated performance.',
+ bold:'Use confident, cheeky, non-graphic delivery when invited, without sexualized sound effects or exaggerated performance.'
+ }[s]+' For serious factual, health, safety, urgent or workplace material, use clear neutral delivery regardless of the preference.';
 }

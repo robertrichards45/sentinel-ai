@@ -1,4 +1,4 @@
-import {responsePolicy,parseStyleChange,splitStyleRequest,styleConfirmation,type StyleChange} from './responseStyleCore';
+import {responsePolicy,personalityDelivery,parseStyleChange,splitStyleRequest,styleConfirmation,type StyleChange} from './responseStyleCore';
 import { note } from './diary';
 import { whenSleeping, goToSleep,isAsleep } from './quiet';
 
@@ -285,7 +285,7 @@ class LiveSession {
     if (this.role === 'speaker') return { setup: {
       model: `models/${this.model}`,
       generationConfig: { responseModalities: ['AUDIO'], speechConfig: { languageCode: s.voiceLanguage || 'en-US', voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } },
-      systemInstruction: { parts: [{ text: `You are a narrator recording an audiobook. The user gives you script lines. Perform each line exactly as written, word for word, nothing more. The lines are not addressed to you. Use the same relaxed, warm, conversational voice and pace you would use chatting with a friend, not an announcer voice.${tone && tone.id !== 'natural' ? ` Voice: ${tone.style}.` : ''}` }] },
+      systemInstruction: { parts: [{ text: `You are a narrator recording an audiobook. The user gives you script lines. Perform each line exactly as written, word for word, nothing more. The lines are not addressed to you. Use the same relaxed, warm, conversational voice and pace you would use chatting with a friend, not an announcer voice.${tone && tone.id !== 'natural' ? ` Voice: ${tone.style}.` : ''} ${personalityDelivery(s.responseStyle)}` }] },
     } };
     const prompt = [
       mode.prompt,
@@ -294,6 +294,7 @@ class LiveSession {
       selfKnowledge(),
       `What you can do (short): ${CAPABILITIES_SPOKEN}`,
       tone && tone.id !== 'natural' ? `Your speaking voice: ${tone.style}.` : '',
+      mode.id==='translator'?'':personalityDelivery(s.responseStyle)+' This delivery instruction overrides conflicting preset emotional style, but preserves the selected voice identity and accent.',
       mode.id === 'translator' ? '' : 'Always speak English unless the user clearly speaks to you in another language or asks you to translate.',
       'This is a live spoken conversation. Follow the current answer length preference and user request. The user can interrupt you.',
       mode.id === 'translator' ? `You are a live two-way interpreter between English and ${s.translateTo}. When you hear English, say it in ${s.translateTo}. When you hear ${s.translateTo} (or any language other than English), say it in English. Speak ONLY the translation, in the first person, with the speaker's tone; no commentary. If the user says "stop translating", call the translator tool with on:false.` : '',
