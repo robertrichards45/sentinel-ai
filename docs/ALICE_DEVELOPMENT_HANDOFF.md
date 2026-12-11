@@ -4,6 +4,7 @@ This is a public-safe engineering checkpoint, not the complete owner directive. 
 
 ## Alice 0.25.7
 
+- Calendar lookup can return one event’s location, notes, recurrence and available attendee statuses when explicitly requested.
 - Names-only lists support regular crews, date-specific shifts, RSVPs and other named groups. The existing structured roster remains available for dated roles and assignments.
 - Build 150’s iPhone diary recorded roughly 3–8 seconds for several initial live connections and two server replies reporting cancellation after the response ended. Removed the serial health preflight and prepared the ticket alongside the audio session.
 - Added short playback buffering, playback echo recognition and separate local timings for transcription and first reply audio. Medium semantic turn detection retains the completed-transcript gate.

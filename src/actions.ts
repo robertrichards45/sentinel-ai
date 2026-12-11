@@ -436,7 +436,7 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'glasses_status':
       return glassesStatusText();
     case 'agenda':
-      return a.from || a.query ? calendarAnswer(a.from, a.through, a.query, a.offset) : agendaText(a.days ?? 7);
+      return a.from || a.query ? calendarAnswer(a.from, a.through, a.query, a.offset, a.details, a.attendees) : agendaText(a.days ?? 7);
     case 'calendar_update':
     case 'calendar_remove':
       return changeCalendarEvent(a, a.type === 'calendar_update' ? a : null,
