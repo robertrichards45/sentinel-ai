@@ -27,5 +27,7 @@ check('conversation voice state always has a readable label',assist.includes('ac
 check('visual mode retains camera tools',assist.includes('toolsOpen||!!attached||look||mode.wantsImage'));
 check('playlist discovery is available through voice and typed action',live.includes("'list_playlists'")&&intents.includes("'list_playlists'")&&actions.includes('musicControl(a.command)')&&src('music.ts').includes("command==='list_playlists'"));
 check('playlist discovery handles older native builds',src('music.ts').includes('!AliceMusic?.listPlaylists'));
+check('personality and Apple Music tools coexist', ['response_style','music_control'].every(t=>tools.includes(t)&&iCases.has(t)&&aCases.has(t))&&live.includes("'list_playlists'"));
+check('live voice and typed paths use current personality',live.includes('parseStyleChange(this.youBuf)')&&live.includes('parseStyleChange(text)')&&live.includes('responsePolicy(s.responseStyle,s.responseLength)'));
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exitCode = fails ? 1 : 0;

@@ -1,3 +1,4 @@
+import {responseStyles,responseLengths} from '../responseStyleCore';
 import { wakeWordHealth } from '../wakeWord';
 import React, { useEffect, useState, useRef } from 'react';
 import { Alert, Linking, Pressable, ScrollView, Text, View } from 'react-native';
@@ -144,6 +145,13 @@ export default function Settings() {
         )) : null}
       </Card>
 
+      <Card title="Conversation personality">
+        <Text style={S.dim}>Change how Alice responds, separately from her speaking voice. Say “be more serious” or “let’s be playful” during conversation.</Text>
+        <Text style={S.h2}>Tone</Text>
+        <View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>{responseStyles.map(v=><Chip key={v} label={v.charAt(0).toUpperCase()+v.slice(1)} on={s.responseStyle===v} onPress={()=>updateSettings({responseStyle:v})}/>)}</View>
+        <Text style={S.h2}>Answer length</Text>
+        <View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>{responseLengths.map(v=><Chip key={v} label={v.charAt(0).toUpperCase()+v.slice(1)} on={s.responseLength===v} onPress={()=>updateSettings({responseLength:v})}/>)}</View>
+      </Card>
       <Card title="Conversation">
         <Toggle label="Live conversation" hint="Talk back and forth like a phone call, and interrupt Alice any time. Turn off to ask one question at a time." value={s.liveConversation} onChange={(v) => updateSettings({ liveConversation: v })} />
       </Card>
