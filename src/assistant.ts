@@ -1,3 +1,4 @@
+import {parseStyleChange,responsePolicy} from './responseStyleCore';
 import { respond, transcribe, transcribeAudio, audioOf, Source, Attachment,connectionRevision } from './ai';
 import { parseAssistantTurn, ACTION_SCHEMA_PROMPT } from './intents';
 import { runAction, byVoice } from './actions';
@@ -80,6 +81,8 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
   if(!raw&&!opts.imageBase64&&!opts.file&&mode.id==='general'&&isCommandCenterRequest(you)){
     const result=await localReviewText();ensureCurrent();await speak(result,undefined,mode.id,true);return {you,alice:result,outcomes:[],mode:mode.id,t:Date.now(),via:'On-device review'};
   }
+  const styleChange=!raw&&!opts.imageBase64&&!opts.file&&mode.id!=='translator'?parseStyleChange(you):null;
+  if(styleChange){const result=await runAction({type:'response_style',...styleChange});ensureCurrent();await speak(result,undefined,mode.id,true);return {you,alice:result,outcomes:[],mode:mode.id,t:Date.now(),via:'On-device preference'};}
   const local = !raw && !opts.imageBase64 && !opts.file && mode.id === 'general' ? localCommand(you) : null;
   if(local){
     const result=await runAction(local).catch(e=>'Could not complete that local request: '+String(e?.message??e));
@@ -99,7 +102,7 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
     return { you, alice: out.text, outcomes: [], mode: mode.id, t: Date.now(), via: `${out.provider} · ${out.model}`, ms: out.ms };
   }
 
-  const instructions = [mode.prompt,advisory?ADVISORY_GUARD:'', selfKnowledge(), advisory?'Return one JSON object with reply text and an empty actions array.':ACTION_SCHEMA_PROMPT, !advisory && s.memoryEnabled && vocabHint(200) ? `Names and words this user often says; if what you hear sounds close to one, it is that one: ${vocabHint(200)}.` : '', `Available modes: ${allModes().map((m) => m.id).join(', ')}`, s.memoryEnabled && !advisory ? memory.prompt(you) : `Current local time: ${new Date().toString()}`].join('\n\n');
+  const instructions = [mode.prompt,responsePolicy(s.responseStyle,s.responseLength),advisory?ADVISORY_GUARD:'', selfKnowledge(), advisory?'Return one JSON object with reply text and an empty actions array.':ACTION_SCHEMA_PROMPT, !advisory && s.memoryEnabled && vocabHint(200) ? `Names and words this user often says; if what you hear sounds close to one, it is that one: ${vocabHint(200)}.` : '', `Available modes: ${allModes().map((m) => m.id).join(', ')}`, s.memoryEnabled && !advisory ? memory.prompt(you) : `Current local time: ${new Date().toString()}`].join('\n\n');
   const history = s.memoryEnabled && !advisory ? memory.history().map((h) => ({ role: h.role, text: h.text })) : [];
   const question = you || (audio ? '' : opts.file ? `Read "${opts.file.name}" to me and tell me what it is.` : mode.wantsImage ? 'What do you see?' : '');
   ensureCurrent();
