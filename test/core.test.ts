@@ -912,6 +912,12 @@ check('isolated context suppresses automatic learning and proactive review',!may
  const capped = addRule(emptyWatch(), { title: longTitle, kind: 'overdue' }, 'r', 1);
  check('truncating a Watchtower title does not leave a second spelling', !addRule(capped.store, { title: 'a'.repeat(119), kind: 'overdue' }, 'r2', 2).created);
 }
+{
+ const cases=[['play my playlist called The Best of Me','The Best of Me'],['play my Rock & Roll playlist','Rock & Roll'],['shuffle playlist named My Workout','My Workout'],['play playlist “Gym Mix” from Apple Music','Gym Mix'],['play my Road Trip playlist on shuffle','Road Trip']];
+ for(const [request,term] of cases){const p=parseMusicRequest(request);check('playlist name preserved: '+request,p.kind==='playlist'&&p.term===term,p);}
+ check('shuffle preserves literal mix in playlist name',!parseMusicRequest('play my Gym Mix playlist').shuffle);
+ check('explicit shuffle works',parseMusicRequest('shuffle my Gym Mix playlist').shuffle);
+}
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);
 
