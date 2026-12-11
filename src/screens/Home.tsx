@@ -34,11 +34,12 @@ function greeting() {
   return h < 5 ? 'Late night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
 }
 
-export default function Home({ go, section, onSection, talkBeside = false }: {
+export default function Home({ go, section, onSection, talkBeside = false, compact = false }: {
   go: (t: Tab) => void;
   section: HomeSection;
   onSection: (section: HomeSection) => void;
   talkBeside?: boolean;
+  compact?: boolean;
 }) {
   const g = useGlasses();
   const s = useSettings();
@@ -73,7 +74,7 @@ export default function Home({ go, section, onSection, talkBeside = false }: {
   }, [own, g.busy, g.busySince, g.aiListening]);
 
   return (
-    <ScrollView ref={scroll} style={S.screen} contentContainerStyle={S.pad} stickyHeaderIndices={[1]} keyboardShouldPersistTaps="handled">
+    <ScrollView ref={scroll} style={S.screen} contentContainerStyle={[S.pad, compact && { paddingHorizontal: 10, gap: 12 }]} stickyHeaderIndices={[1]} keyboardShouldPersistTaps="handled">
       <FeaturePanel>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
           <View style={{ flex: 1, gap: 6 }}>
@@ -84,7 +85,7 @@ export default function Home({ go, section, onSection, talkBeside = false }: {
             {s.privacyMode ? <Text style={S.dim}>Privacy mode is on</Text> : null}
           </View>
           <View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-            <Orb size={54} />
+            <Orb size={compact ? 40 : 54} />
           </View>
         </View>
         {!talkBeside ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -103,7 +104,7 @@ export default function Home({ go, section, onSection, talkBeside = false }: {
               onSection(id);
               scroll.current?.scrollTo({ y: 0, animated: false });
             }}
-              style={({ pressed }) => ({ flexGrow: 1, flexBasis: 62, minHeight: 50, gap: 3, alignItems: 'center', justifyContent: 'center', padding: 5, borderRadius: 15, borderWidth: 1, borderColor: selected ? C.focusLine : 'transparent', backgroundColor: selected ? C.surfaceRaised : 'transparent', opacity: pressed ? 0.75 : 1 })}>
+              style={({ pressed }) => ({ flexGrow: 1, flexBasis: compact ? '45%' : 62, minHeight: 50, gap: 3, alignItems: 'center', justifyContent: 'center', padding: 5, borderRadius: 15, borderWidth: 1, borderColor: selected ? C.focusLine : 'transparent', backgroundColor: selected ? C.surfaceRaised : 'transparent', opacity: pressed ? 0.75 : 1 })}>
               <Ionicons name={icon} size={18} color={selected ? C.lavender : C.sub} />
               <Text style={{ color: selected ? C.lavender : C.sub, fontFamily: F.semibold, fontSize: 12, textAlign: 'center' }}>{name}</Text>
             </Pressable>

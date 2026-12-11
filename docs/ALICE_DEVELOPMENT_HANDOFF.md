@@ -120,3 +120,8 @@ This is a public-safe engineering checkpoint, not the complete owner directive. 
 - Home and Talk share a quieter background, layered feature panels and lavender primary controls. Talk shows when a conversation has ended or the microphone is fully paused.
 - “Stop listening” closes the active conversation while leaving the configured wake word available. “Go to sleep” and explicit microphone-pause commands keep the wake microphone off until manual wake. Native microphone and background handoff still need device verification.
 - Talk accepts up to four selected JPEG photos in one review, within an 8 MB encoded budget. Analysis runs only when requested. The screen asks what to do or offers a calendar event, reminder or note for explicit review through the existing approval checks. Photo review requires the updated gateway. Provider calls are mocked in automated tests.
+
+## Violet orb and folding layouts
+
+- One Skia material draws the violet sphere and halo. Listening, thinking, and speaking use distinct lighting and an orbit accent. Reduced Motion freezes the presentation, and the small Home orb stays still. Rendered all four states with CanvasKit.
+- Unfolded panes account for both side insets, rail width, divider, and font scale. Tight or large-text configurations keep a single content pane. The cover clock, transcript, and camera scroll above a fixed dock. Added offline layout tests for asymmetric Duo insets, large text, and the camera view. Physical fold and unfold testing remains open.
