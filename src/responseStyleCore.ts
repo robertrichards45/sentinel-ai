@@ -7,11 +7,12 @@ export const validLength=(v:unknown):v is ResponseLength=>responseLengths.includ
 export type StyleChange={style?:ResponseStyle;length?:ResponseLength};
 export function parseStyleChange(input:string):StyleChange|null{
  const t=input.toLowerCase().replace(/[’]/g,"'").trim().replace(/^(?:(?:hey )?alice[, ]+|(?:ok(?:ay)?|alright)[, ]+|please )+/,'').replace(/[.!?]+$/,'').trim();
+ const persistent=t.replace(/^(?:always|from now on[, ]+)\s*/,'').replace(/\s+(?:from now on|going forward|until i say otherwise)$/,'');
  const patterns:[RegExp,StyleChange][]=[
  [/^(?:no[, ]+)?(?:you're|you are) (?:being )?too (?:playful|flirty|cheeky|sarcastic|silly)(?: right now)?$|^(?:quit|stop) (?:with the )?(?:banter|sarcasm|joking around)$|^i'm not joking$|^i'm being serious$/, {style:'serious',length:'brief'}],
  [/^(?:you're|you are) (?:being )?too (?:serious|formal|stiff)$|^(?:loosen up|relax a little|don't be so serious)$/, {style:'playful'}],
  [/^(?:you're|you are) (?:talking too much|giving me too much detail)$|^(?:get to the point|skip the fluff|keep your responses short|don't ramble)$/, {length:'brief'}],
- [/^(?:stop being so brief|don't be so brief|tell me more|go into more detail)$/, {length:'detailed'}],
+ [/^(?:stop being so brief|don't be so brief)$/, {length:'detailed'}],
  [/^(?:less flirting|tone down the flirting|don't be so flirty)$/, {style:'balanced'}],
  [/^(?:i (?:need|want) you to|can you|could you|would you|i'd like you to) (?:be|act|sound|respond)(?: a little| a bit)?(?: more)? (serious|playful|flirty|professional|supportive|bold)(?: now| please)?$/, {}],
  [/^(?:stop (?:being playful|flirting|teasing)|this is serious|i need (?:a straight answer|you to take this seriously)|let's get serious|enough with the jokes)$/, {style:'serious',length:'brief'}],
@@ -26,9 +27,9 @@ export function parseStyleChange(input:string):StyleChange|null{
  [/^(?:be|let's be)(?: more)? supportive$|^supportive mode$/, {style:'supportive'}],
  [/^(?:back to normal|normal mode|balanced mode|be yourself)$/, {style:'balanced',length:'auto'}],
  [/^(?:just (?:give me )?(?:the )?straight answers?|give me (?:a )?straight answers?|keep (?:it|your answers) (?:short|brief)|short answers?|be concise|just the facts|no fluff)(?: please| now)?$/, {style:'serious',length:'brief'}],
- [/^(?:give me more detail|be more detailed|detailed answers|explain (?:that )?in more detail|explain in detail)(?: please)?$/, {length:'detailed'}],
+ [/^(?:be more detailed|detailed answers)(?: please)?$/, {length:'detailed'}],
  ];
- for(const [re,change] of patterns){const match=t.match(re);if(!match)continue;if(validStyle(match[1]))return match[1]==='serious'?{style:'serious',length:'brief'}:{style:match[1]};return change;}
+ for(const [re,change] of patterns){const match=persistent.match(re);if(!match)continue;if(validStyle(match[1]))return match[1]==='serious'?{style:'serious',length:'brief'}:{style:match[1]};return change;}
  return null;
 }
 export function responsePolicy(style:unknown,length:unknown):string{
@@ -71,4 +72,22 @@ export function personalityDelivery(style:unknown):string{
  flirty:'Use warm, confident, lightly teasing inflection when invited, without exaggerated performance.',
  bold:'Use confident, cheeky, non-graphic delivery when invited, without sexualized sound effects or exaggerated performance.'
  }[s]+' For serious factual, health, safety, urgent or workplace material, use clear neutral delivery regardless of the preference.';
+}
+
+/** Explicitly temporary instructions are never persisted. A follow-up request
+ * for more detail must produce an answer, not a settings confirmation. */
+export function temporaryStyle(input:string):StyleChange|null{
+ const t=input.trim().toLowerCase().replace(/[’]/g,"'");
+ if(!t||/["“”]/.test(t)||/\b(?:always|from now on|going forward|until i say otherwise)\b/.test(t))return null;
+ if(/^(?:please[, ]+)?(?:tell me more|give me more detail|go into more detail|explain (?:that )?in (?:more )?detail)[.!?]*$/.test(t))return {length:'detailed'};
+ if(/\b(?:this (?:answer|question|time)|for (?:this|the next) (?:answer|question)|just this once)\b/.test(t)){
+   if(/\b(?:brief|short|concise|quick)\b/.test(t))return {length:'brief'};
+   if(/\b(?:detailed|detail|thorough)\b/.test(t))return {length:'detailed'};
+   if(/\b(?:serious|direct|straight)\b/.test(t))return {style:'serious'};
+   if(/\bprofessional\b/.test(t))return {style:'professional'};
+ }
+ return null;
+}
+export function effectiveStyle(saved:{responseStyle:ResponseStyle;responseLength:ResponseLength},change:StyleChange|null|undefined){
+ return {style:change?.style??saved.responseStyle,length:change?.length??saved.responseLength};
 }
