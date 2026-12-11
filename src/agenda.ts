@@ -47,7 +47,8 @@ export async function agendaItems(days = 7, access?: { calendar: boolean; remind
   return items.sort((a, b) => a.when.getTime() - b.when.getTime());
 }
 
-export async function calendarAnswer(from?: string, through?: string, query?: string, offset = 0): Promise<string> {
+export async function calendarAnswer(from?: string, through?: string, query?: string, offset = 0,
+  details = false, attendees = false): Promise<string> {
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const future = new Date(today); future.setDate(future.getDate() + 120);
   const window = from ? calendarWindow(from, through) : { start: today, end: future };
@@ -78,8 +79,33 @@ export async function calendarAnswer(from?: string, through?: string, query?: st
       return `${startLabel}${endLabel} · ${e.title || 'Untitled event'} · ${names.get(e.calendarId) ?? 'Calendar'}`;
     });
     const next = offset + rows.length;
-    return [`${events.length} event(s) found${from ? '' : ' in the next 120 days'}. Showing ${rows.length ? offset + 1 : 0}–${next}.`, ...rows,
-      next < events.length ? `More events available. Use offset ${next} for the next page.` : ''].filter(Boolean).join('\n');
+    const output = [`${events.length} event(s) found${from ? '' : ' in the next 120 days'}. Showing ${rows.length ? offset + 1 : 0}–${next}.`, ...rows,
+      next < events.length ? `More events available. Use offset ${next} for the next page.` : ''];
+    if (details || attendees) {
+      if (events.length !== 1) output.push('More than one event matches. Ask which event the user means before reading its details.');
+      else {
+        const event = events[0];
+        if (details) {
+          output.push('Event fields (calendar data): ' + JSON.stringify({
+            location: event.location || null,
+            notes: event.notes?.slice(0, 1800) || null,
+            url: event.url || null,
+            repeats: event.recurrenceRule ?? null,
+            status: event.status ?? null,
+            timeZone: event.timeZone || null,
+          }));
+        }
+        if (attendees) {
+          try {
+            const guests = await event.getAttendees();
+            output.push(guests.length ? 'Attendee names and RSVP statuses (calendar data): ' + JSON.stringify(
+              guests.slice(0, 50).map(({ name, status }) => ({ name, status }))) : 'The calendar did not provide any attendee records.');
+            if (guests.length > 50) output.push(`The calendar has ${guests.length} attendees. Showing the first 50.`);
+          } catch { output.push('Attendees are unavailable for this event on the device.'); }
+        }
+      }
+    }
+    return output.filter(Boolean).join('\n');
   } catch {
     return 'Couldn’t read the events. In Home → Manage calendar, check that Alice has Full Access.';
   }
