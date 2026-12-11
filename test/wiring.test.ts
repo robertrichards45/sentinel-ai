@@ -38,7 +38,7 @@ check('personality delivery is wired into live and fallback speech',live.include
 check('OpenAI interrupts playback at speech onset',live.includes("case 'input_audio_buffer.speech_started':")&&live.includes("this.cutOff(); note('live-barge-in')"));
 check('Gemini interrupts on sustained near-field speech',live.includes("this.cutOff();note('live-barge-in')")&&live.includes('this.sendPcm(ws, bargeLead)'));
 const repair=src('selfRepair.ts');
-check('diagnostic watchdog suspends during active diagnostic work',repair.includes('if(diagnosticRun)return;')&&repair.includes('diagnosticRun?false:action()'));
+check('diagnostic watchdog suspends during active diagnostic work',repair.includes('if(!ledgerReady||diagnosticRun)return;')&&repair.includes('diagnosticRun||!ledgerReady?false:action()'));
 check('diagnostic requests coalesce and release guard',repair.includes('if(diagnosticRun)return diagnosticRun;')&&repair.includes('finally(()=>{diagnosticRun=null;})'));
 check('diagnostics defer active audio probes and repair',repair.includes("if(activeVoice())ok.push")&&repair.includes("if (activeVoice()) {did.push")&&repair.includes("if (!activeVoice() && glasses.wantsConnection"));
 check('diagnostic probes bounded and errors handled',repair.includes('Promise.race')&&repair.includes("note('self-check-error')"));
