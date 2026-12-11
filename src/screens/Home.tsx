@@ -11,6 +11,7 @@ import { Btn, C, Card, F, FeaturePanel, Glass, Ionicons, Line, Pill, S, Toggle, 
 import type { Tab } from '../../App';
 import { TodayCard } from './TodayCard';
 import { AssignmentCard } from './AssignmentCard';
+import { RosterCard } from './RosterCard';
 import { WatchtowerCard } from './WatchtowerCard';
 import {PageWatchCard} from './PageWatchCard';
 import {CouncilCard} from './CouncilCard';
@@ -140,6 +141,7 @@ export default function Home({ go, section, onSection, talkBeside = false, compa
       <View style={{ display: section === 'plan' ? 'flex' : 'none', gap: 16 }}>
         <CommandCenterCard />
         <AssignmentCard />
+        <RosterCard />
       </View>
       <View style={{ display: section === 'tools' ? 'flex' : 'none', gap: 16 }}>
         <WatchtowerCard />

@@ -14,6 +14,33 @@ import {goToSleep,isAsleep,isDeepAsleep,wakeUp} from '../src/quiet';
 import { RealtimeReplies, usableVoiceTranscript } from '../src/liveCore';
 import { calendarWindow, monthWindow } from '../src/calendarRange';
 import { requestListen, onListenRequest, wake } from '../src/triggers';
+import { explicitMemoryFact } from '../src/actionApprovalCore';
+import { actionReview } from '../src/actionReview';
+import { rosterInput } from '../src/rosterCore';
+import { recall } from '../src/recallCore';
+
+check('explicit memory requests preserve the proposed fact', explicitMemoryFact('Hey Alice, please remember that the gate opens at 8.') === 'the gate opens at 8.');
+check('memory review does not intercept recall or parking requests', ["Remember what we discussed", "Remember where I parked", "Remember this location as work"].every(t => explicitMemoryFact(t) === null));
+
+const crew = { kind: 'event', roster: 'Open house', date: '2026-12-13', person: ' Alex ', role: 'Host' };
+check('roster requires a valid local date, person and role', rosterInput(crew)?.person === 'Alex' && !rosterInput({ ...crew, date: '2026-02-30' }) && !rosterInput({ ...crew, role: '' }));
+const older = { role: 'user' as const, text: 'Pick up the blue truck', t: new Date(2025, 9, 31, 10).getTime() };
+const newer = { ...older, t: new Date(2026, 9, 31, 12).getTime() };
+check('conversation archive searches the exact local day and topic', recall([older, newer], 'truck 2025-10-31')[0] === older && recall([older, newer], '2025-02-30').length === 0);
+
+void (async () => {
+  let valid = true;
+  const review = actionReview.request('Save fact?', 'Gate opens at 8', () => valid);
+  const shown = actionReview.get();
+  check('approval exposes the pending fact for review', shown?.body === 'Gate opens at 8');
+  check('approval does not replace a pending request', !await actionReview.request('Other?', 'Other', () => valid));
+  valid = false;
+  shown?.finish(true);
+  check('approval rejects a tap after the original request expired', !await review && actionReview.get() === null);
+  const nextReview = actionReview.request('Save fact?', 'Gate opens at 8', () => true);
+  actionReview.get()?.finish(true);
+  check('approval grants a current request with one explicit tap', await nextReview);
+})().catch(error => { console.error(error); process.exitCode = 1; });
 
 check('noise-only transcripts do not start a live reply', ['[Music]', '(applause)', '...', 'Thank you for watching.', 'Um.'].every(t => !usableVoiceTranscript(t)));
 check('short replies and other languages count as speech', ['No.', 'Sí.', 'はい', 'Stop listening'].every(usableVoiceTranscript));

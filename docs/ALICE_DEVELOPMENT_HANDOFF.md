@@ -2,6 +2,13 @@
 
 This is a public-safe engineering checkpoint, not the complete owner directive. Keep the owner-provided 597-ID V2.1 register in an authorized private workspace; do not publish personal context or the complete private specification without approval.
 
+## Alice 0.25.5
+
+- Expanded personal memory to 2,000 facts and 1,500 notes. The Memory tab can search the existing conversation archive by topic, exact date, or date range.
+- Added an in-app approval sheet for model-proposed memory changes. Explicit typed and OpenAI live “remember” commands route directly to review.
+- Work and event rosters use an on-device SQLite store. Add, edit and remove individual entries in Home → Plan. Alice can answer roster questions and propose additions for review.
+- Physical iPhone testing is required for approval presentation and the native SQLite store.
+
 ## Alice 0.25.4
 
 - The “Hey Alice” handoff plays a local readiness cue after voice setup. Live microphone frames stay out of the conversation while the cue plays.

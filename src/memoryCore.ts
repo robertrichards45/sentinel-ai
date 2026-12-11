@@ -6,7 +6,8 @@ export type Note = { id: string; text: string; created: number; image?: string }
 export type MemoryState = { facts: Fact[]; history: Turn[]; notes: Note[]; learnAfter?:number };
 
 export const EMPTY: MemoryState = { facts: [], history: [], notes: [] };
-export const MAX_FACTS = 200;
+export const MAX_FACTS = 2000;
+export const MAX_NOTES = 1500;
 export const MAX_HISTORY = 40; // turns kept for conversational context
 
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
@@ -66,7 +67,7 @@ export function forget(m: MemoryState, match: string): { state: MemoryState; rem
 
 export function addNote(m: MemoryState, text: string, now = Date.now(), image?: string): MemoryState {
   if(!text.trim()&&!image)throw Error('Enter a note or attach an image.');
-  if(m.notes.length>=500)throw Error('Notes are full. Review existing notes before adding another.');
+  if(m.notes.length>=MAX_NOTES)throw Error('Notes are full. Review existing notes before adding another.');
   return { ...m, notes: [...m.notes, { id: id(now,m.notes), text, created: now, ...(image ? { image } : {}) }] };
 }
 

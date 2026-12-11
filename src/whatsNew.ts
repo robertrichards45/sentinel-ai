@@ -12,6 +12,11 @@ import {parseRelease,updateReport,shaValid,installedBuildKey,installationNews,Se
 import {isolated} from './contextScopeCore';
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
+  { version: '0.25.5', date: '2026-12-10', items: [
+    'Memory holds more saved facts and notes, and lets you search older conversations by topic or date.',
+    'Memory approval shows the exact fact or note and gives you an Approve or Cancel button.',
+    'Home → Plan includes a work and event roster for people, roles, and assignments. Ask Alice who’s on the roster, or have her propose a new entry.',
+  ] },
   { version: '0.25.4', date: '2026-12-10', items: [
     'Say “Hey Alice” and listen for “I’m listening” before speaking.',
     'Live voice gives you longer to finish and waits for a completed transcript before answering on OpenAI.',

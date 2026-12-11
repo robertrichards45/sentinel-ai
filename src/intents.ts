@@ -5,6 +5,8 @@ import {validStyle,validLength,type ResponseStyle,type ResponseLength} from './r
  * Pure TypeScript (no React Native imports) so it is unit-tested on the PC.
  */
 import { validDue, AssignmentStatus,AssignmentPriority,assignmentPriorities } from './assignmentCore';
+import { rosterInput, type RosterInput, type RosterKind } from './rosterCore';
+import { calendarDate } from './calendarRange';
 
 import { WatchKind,watchKinds,validDays } from './watchCore';
 
@@ -13,6 +15,8 @@ export type Action =
   | {type:'watch_review'}
   | { type: 'assignment_create'; title:string; due?:string; followUp?:string; nextStep?:string; priority?:AssignmentPriority; dependsOn?:string[] }
   | { type: 'assignment_list' }
+  | ({ type: 'roster_add' } & RosterInput)
+  | { type: 'roster_list'; query?: string; date?: string; kind?: RosterKind; offset?: number }
   | { type: 'repwright_status' }
   | { type: 'assignment_update'; ref:string; status?:AssignmentStatus; due?:string|null; followUp?:string|null; nextStep?:string; priority?:AssignmentPriority; dependsOn?:string[] }
   | { type: 'remember'; fact: string }
@@ -106,6 +110,17 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
     case 'watch_review': return {type:'watch_review'};
     case 'watch_draft': {const title=str(a.title,120);if(!title||!watchKinds.includes(a.kind)||(a.days!==undefined&&!validDays(a.days))||(a.expires!==undefined&&!validDue(a.expires)))return null;return {type:'watch_draft',title,kind:a.kind,...(a.days!==undefined?{days:a.days}:{}),...(a.expires?{expires:a.expires}:{})};}
     case 'assignment_list': return {type:'assignment_list'};
+    case 'roster_add': {
+      const entry = rosterInput(a);
+      return entry ? { type: 'roster_add', ...entry } : null;
+    }
+    case 'roster_list': {
+      const { date, kind, offset } = a;
+      if (date !== undefined && (typeof date !== 'string' || !calendarDate(date))) return null;
+      if (kind !== undefined && kind !== 'work' && kind !== 'event') return null;
+      if (offset !== undefined && (!Number.isSafeInteger(offset) || offset < 0)) return null;
+      return { type: 'roster_list', query: str(a.query, 100), date, kind, offset };
+    }
     case 'repwright_status': return {type:'repwright_status'};
     case 'assignment_update': {
       const ref=str(a.ref,160),nextStep=typeof a.nextStep==='string'?a.nextStep.trim().slice(0,240):undefined;
@@ -257,6 +272,8 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 "actions" may be empty. Allowed actions (use ISO 8601 with the user's UTC offset for times):
 {"type":"assignment_create","title":"Follow up on application","due":"2026-12-15","nextStep":"Check reply"} only when explicitly asked to track an ongoing assignment; due, followUp (separate local YYYY-MM-DD date), nextStep, priority (low/normal/high), and dependsOn (array of exact existing assignment titles) optional, due local YYYY-MM-DD. Tracking does not perform external actions.
 {"type":"assignment_list"} "show my assignments"
+{"type":"roster_list","query":"optional roster name, person or role","date":"YYYY-MM-DD","kind":"work","offset":0}   use for questions about Alice's internal crew or event roster. All filters optional, kind is work or event.
+{"type":"roster_add","kind":"event","roster":"Open house","date":"YYYY-MM-DD","person":"Alex","role":"Host","assignment":"Main entrance"}   only when explicitly asked to add a person to Alice's roster. Ask for any missing required fields. Assignment is optional; the app requests approval before saving. For edit or remove, direct the user to Home → Plan → Work and event roster.
 {"type":"watch_draft","title":"Upcoming deadlines","kind":"due_soon","days":3} only on explicit user request to draft a LOCAL assignment automation. kind due_soon, overdue, waiting, or follow_up (days 1–30; optional expires local YYYY-MM-DD). Draft only; user enables on screen. No external website/email polling, no guaranteed background alerts.
 {"type":"watch_review"} "check my local Watchtower alerts"
 {"type":"repwright_status"} "what is my imported RepWright workout plan/status?" (read-only local export; no live sync)
@@ -304,7 +321,7 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"agenda","days":7}   what's coming up (calendar + reminders)
 {"type":"agenda","from":"YYYY-MM-DD","through":"YYYY-MM-DD","query":"optional title/location/calendar name","offset":0}   events on a specific day or range, past or future. Omit through for one date. To see the next page use the offset from the result.
 {"type":"set_mode","mode":"<mode id>"}
-{"type":"recall","query":"truck","last":3,"who":"user"}   search past conversations ("what did I tell you about…", "the last 3 things I sent you", "what did we talk about yesterday"); query optional when using last
+{"type":"recall","query":"truck","last":3,"who":"user"}   search past conversations, saved facts or notes. For exact conversation dates include YYYY-MM-DD or YYYY-MM-DD through YYYY-MM-DD in query. Use last only when the user wants a count of recent messages.
 {"type":"shop","item":"dog food","store":"Walmart","fulfillment":"pickup","brand":"Blue Buffalo"}   "order me dog food from Walmart for pickup"; store/brand/fulfillment only if said (she remembers them)
 {"type":"explain"}   "why did you do that?", "what did you just do?"
 {"type":"coach","on":true,"exercise":"bench press"}   workout coach with the camera ("coach my bench", "watch my form"); on false to stop
