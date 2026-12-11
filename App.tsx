@@ -170,7 +170,7 @@ function Shell() {
       }
     })();
     // Hands-free starts: alice://talk (Siri shortcut, Action Button) and the glasses' button.
-    const talk = () => { setTab('assist'); setCoverFull(false); requestListen(); };
+    const talk = (announceReady = false) => { setTab('assist'); setCoverFull(false); requestListen(announceReady); };
     const offWake = onWake(talk);
     const offSetup = onSettings((st) => { if (!st.glassesModel) setNeedsSetup(true); });
     wakeWordReady();

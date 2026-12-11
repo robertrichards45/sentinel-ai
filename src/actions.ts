@@ -32,7 +32,7 @@ import { callContact, textContact, setTimer, setAlarm, cancelTimers, playMusic }
 import { restartLiveSoon } from './liveRestart';
 import { respond } from './ai';
 import { readJson, writeJson } from './storage';
-import { agendaText } from './agenda';
+import { agendaText, calendarAnswer } from './agenda';
 import {calendarWrite} from './calendarWriteQueue';
 import { strictCalendarConflicts } from './calendarConflictCore';
 import { assignments } from './assignments';
@@ -401,7 +401,7 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'glasses_status':
       return glassesStatusText();
     case 'agenda':
-      return agendaText(a.days ?? 7);
+      return a.from ? calendarAnswer(a.from, a.through, a.query, a.offset) : agendaText(a.days ?? 7);
     case 'set_mode':
       await updateSettings({ activeMode: a.mode });
       return `Switched to ${a.mode} mode.`;

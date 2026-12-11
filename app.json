@@ -2,7 +2,7 @@
   "expo": {
     "name": "Alice",
     "slug": "alice",
-    "version": "0.25.3",
+    "version": "0.25.4",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -22,7 +22,7 @@
         "NSLocationWhenInUseUsageDescription": "Alice tells you where you are and starts directions when you ask.",
         "NSRemindersFullAccessUsageDescription": "Alice creates reminders you ask for, after you confirm.",
         "NSRemindersUsageDescription": "Alice creates reminders you ask for, after you confirm.",
-        "NSCalendarsFullAccessUsageDescription": "Alice adds calendar events you ask for, after you confirm.",
+        "NSCalendarsFullAccessUsageDescription": "Alice reads your calendars and lets you add, edit, or remove events you choose.",
         "NSCalendarsWriteOnlyAccessUsageDescription": "Alice adds calendar events you ask for, after you confirm.",
         "NSCalendarsUsageDescription": "Alice adds calendar events you ask for, after you confirm.",
         "NSAppTransportSecurity": {

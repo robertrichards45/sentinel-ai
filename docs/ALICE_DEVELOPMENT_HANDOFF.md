@@ -2,6 +2,13 @@
 
 This is a public-safe engineering checkpoint, not the complete owner directive. Keep the owner-provided 597-ID V2.1 register in an authorized private workspace; do not publish personal context or the complete private specification without approval.
 
+## Alice 0.25.4
+
+- The “Hey Alice” handoff plays a local readiness cue after voice setup. Live microphone frames stay out of the conversation while the cue plays.
+- OpenAI live replies wait for final, non-noise transcriptions before responding or interrupting. Playback decodes in order. Gemini and glasses give users longer to finish speaking.
+- Home includes a calendar browser with month navigation, native editing, and confirmed removal of individual occurrences. Explicit calendar queries support past and future date ranges across calendars available to iOS.
+- Physical iPhone acceptance remains open for wake-cue playback, microphone and glasses routing, and native calendar editing and removal.
+
 ## Baseline
 
 - Main baseline: da6203ecb845c49b9af51fecc09658a10793eba4.

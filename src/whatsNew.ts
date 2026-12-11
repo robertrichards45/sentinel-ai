@@ -12,6 +12,12 @@ import {parseRelease,updateReport,shaValid,installedBuildKey,installationNews,Se
 import {isolated} from './contextScopeCore';
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
+  { version: '0.25.4', date: '2026-12-10', items: [
+    'Say “Hey Alice” and listen for “I’m listening” before speaking.',
+    'Live voice gives you longer to finish and waits for a completed transcript before answering on OpenAI.',
+    'Home → Manage calendar shows past and future events from the calendars available on your iPhone. Tap an event to edit or remove it when its calendar allows changes.',
+    'Ask Alice for events on specific dates, including past events.',
+  ] },
   { version: '0.25.3', date: '2026-12-10', items: [
     'The Alice orb has a deeper violet glass finish and distinct lighting for listening, thinking, and speaking',
     'On the unfolded Duo, Talk can sit beside your current tab when both panes fit',

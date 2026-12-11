@@ -1,5 +1,6 @@
 /** What's coming up: calendar events and unfinished reminders for the next few days, spoken naturally. */
 import * as Calendar from 'expo-calendar';
+import { calendarWindow } from './calendarRange';
 
 const day = (d: Date) => {
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -18,7 +19,7 @@ export async function agendaItems(days = 7, access?: { calendar: boolean; remind
   try {
     if ((await Calendar.getCalendarPermissions()).status === 'granted' || (askPermission && (await Calendar.requestCalendarPermissions()).status === 'granted')) {
       const cals = await Calendar.getCalendars('event' as any);
-      const events = await Calendar.listEvents(cals, from, to);
+      const events = cals.length ? await Calendar.listEvents(cals, from, to) : [];
       if (access) access.calendar = true;
       for (const e of events as any[]) {
         const start = new Date(e.startDate);
@@ -43,6 +44,31 @@ export async function agendaItems(days = 7, access?: { calendar: boolean; remind
     }
   } catch {}
   return items.sort((a, b) => a.when.getTime() - b.when.getTime());
+}
+
+export async function calendarAnswer(from: string, through?: string, query?: string, offset = 0): Promise<string> {
+  const window = calendarWindow(from, through);
+  if (!window) return 'Choose a valid calendar range of up to one year.';
+  try {
+    const access = await Calendar.getCalendarPermissions();
+    const permission = !access.granted && access.canAskAgain ? await Calendar.requestCalendarPermissions() : access;
+    if (!permission.granted) return 'Calendar access is needed. Open Home, then Manage calendar to check access.';
+    const calendars = await Calendar.getCalendars(Calendar.EntityTypes.EVENT);
+    const names = new Map(calendars.map(c => [c.id, c.title]));
+    const term = query?.trim().toLocaleLowerCase();
+    const events = (calendars.length ? await Calendar.listEvents(calendars, window.start, window.end) : [])
+      .filter(e => !term || [e.title, e.location, names.get(e.calendarId)].some(v => v?.toLocaleLowerCase().includes(term)))
+      .sort((a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime());
+    if (!events.length) return 'No matching events on the calendars available on this phone for those dates.';
+    const date = (value: string | Date) => new Date(value).toLocaleDateString([], { dateStyle: 'full' });
+    const rows = events.slice(offset, offset + 20).map(e =>
+      `${date(e.startDate)} · ${e.allDay ? 'All day' : time(new Date(e.startDate))} · ${e.title || 'Untitled event'} · ${names.get(e.calendarId) ?? 'Calendar'}`);
+    const next = offset + rows.length;
+    return [`${events.length} event(s) found. Showing ${rows.length ? offset + 1 : 0}–${next}.`, ...rows,
+      next < events.length ? `More events available. Use offset ${next} for the next page.` : ''].filter(Boolean).join('\n');
+  } catch {
+    return 'Couldn’t read the events. In Home → Manage calendar, check that Alice has Full Access.';
+  }
 }
 
 export async function agendaText(days = 7): Promise<string> {

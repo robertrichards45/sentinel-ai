@@ -4,16 +4,20 @@
  *  - the glasses' button (EXPERIMENTAL until its Bluetooth command is captured)
  * A request made before the Talk screen is mounted is kept and delivered when it mounts.
  */
-type Fn = () => void;
-let listener: Fn | null = null;
-let pending = false;
+type ListenFn = (announceReady: boolean) => void;
+let listener: ListenFn | null = null;
+let pending: boolean | null = null;
 
-export function requestListen() {
-  if (listener) listener(); else pending = true;
+export function requestListen(announceReady = false) {
+  if (listener) listener(announceReady); else pending = announceReady || pending === true;
 }
-export function onListenRequest(fn: Fn) {
+export function onListenRequest(fn: ListenFn) {
   listener = fn;
-  if (pending) { pending = false; setTimeout(fn, 300); }
+  if (pending !== null) {
+    const cue = pending;
+    pending = null;
+    setTimeout(() => { if (listener) listener(cue); else pending = cue; }, 300);
+  }
   return () => { if (listener === fn) listener = null; };
 }
 export const isTalkLink = (url?: string | null) => !!url && /^alice:\/\/(talk|listen)/i.test(url);
@@ -30,9 +34,9 @@ export function parseAliceLink(url?: string | null): { kind: 'read'; url?: strin
 }
 
 /** "Hey Alice" heard: the app opens the Talk screen and starts listening. */
-let wakeHandler: Fn | null = null;
-export const onWake = (fn: Fn) => { wakeHandler = fn; return () => { if (wakeHandler === fn) wakeHandler = null; }; };
-export const wake = () => { if (wakeHandler) wakeHandler(); else requestListen(); };
+let wakeHandler: ((announceReady?: boolean) => void) | null = null;
+export const onWake = (fn: (announceReady?: boolean) => void) => { wakeHandler = fn; return () => { if (wakeHandler === fn) wakeHandler = null; }; };
+export const wake = () => { if (wakeHandler) wakeHandler(true); else requestListen(true); };
 
 /** Open / close the live camera view ("Show Alice"), e.g. when you ask "what am I looking at?". */
 type LookFn = (on: boolean) => void;

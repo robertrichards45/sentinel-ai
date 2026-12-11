@@ -11,6 +11,32 @@ check('does not hide ordinary capture errors', !cannotInterruptOthers({ error: '
 
 import {VoiceGeneration,canWake,canFollowUp,voiceStopMode} from '../src/voiceLifecycleCore';
 import {goToSleep,isAsleep,isDeepAsleep,wakeUp} from '../src/quiet';
+import { RealtimeReplies, usableVoiceTranscript } from '../src/liveCore';
+import { calendarWindow, monthWindow } from '../src/calendarRange';
+import { requestListen, onListenRequest, wake } from '../src/triggers';
+
+check('noise-only transcripts do not start a live reply', ['[Music]', '(applause)', '...', 'Thank you for watching.', 'Um.'].every(t => !usableVoiceTranscript(t)));
+check('short replies and other languages count as speech', ['No.', 'Sí.', 'はい', 'Stop listening'].every(usableVoiceTranscript));
+const replies = new RealtimeReplies();
+check('only one response starts while reply requests overlap', replies.request() && !replies.request() && !replies.request());
+replies.started('first');
+check('stale output does not finish the active reply', !replies.accepts('old') && replies.finished('old') === null);
+check('completion releases one pending reply', replies.finished('first') === true && replies.request());
+replies.started('next');
+check('a completed reply without pending work does not start another', replies.finished('next') === false && !replies.active);
+
+const cues: boolean[] = [];
+const unsubscribe = onListenRequest(cue => cues.push(cue));
+requestListen();
+wake();
+unsubscribe();
+check('only a hotword listen request asks for the spoken cue', cues.join(',') === 'false,true');
+
+const dst = calendarWindow('2026-03-08');
+check('exact calendar dates include the whole local day', dst?.start.getDate() === 8 && dst.start.getHours() === 0 && dst.end.getDate() === 9 && dst.end.getHours() === 0);
+check('calendar dates reject overflow, reverse ranges and ranges over one year', !calendarWindow('2026-02-30') && !calendarWindow('2026-06-01', '2026-05-31') && !calendarWindow('2026-01-01', '2027-01-01'));
+const previous = monthWindow(new Date(2026, 0, 31), -1);
+check('month navigation crosses a year at the month boundary', previous.start.getFullYear() === 2025 && previous.start.getMonth() === 11 && previous.end.getMonth() === 0);
 const g=new VoiceGeneration(),first=g.begin();check('active token',g.current(first));g.invalidate();check('stopped work invalidated',!g.current(first));const next=g.begin();check('new turn does not revive prior work',g.current(next)&&!g.current(first));
 const ready={enabled:true,running:true,busy:false,pending:false,deep:false,elapsed:4000};
 check('eligible wake',canWake(ready));check('wake rejects disabled, stopped, busy, pending, deep and debounce',!canWake({...ready,enabled:false})&&!canWake({...ready,running:false})&&!canWake({...ready,busy:true})&&!canWake({...ready,pending:true})&&!canWake({...ready,deep:true})&&!canWake({...ready,elapsed:3999}));

@@ -9,6 +9,7 @@ import { useKeepAwake } from 'expo-keep-awake';
 import { ask, Exchange } from '../assistant';
 import { allModes } from '../modeStore';
 import { onListenRequest } from '../triggers';
+import { speakWakeCue } from '../wakeCue';
 import { setLastAttachment } from '../attachments';
 import { offlineNow, checkNet } from '../netState';
 import { offlineTurn,offlineListening,onOfflineListening,cancelOffline } from '../offline';
@@ -92,13 +93,13 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
     exchange: (ex) => setLog((l) => [ex, ...l].slice(0, 30)),
     error: (m) => setErr(m),
   }), []);
-  const toggleLive = async () => {
+  const toggleLive = async (announceReady = false) => {
     if(offlineListening()){goToSleep();cancelOffline();return;}
     if(live.state!=='off'&&live.state!=='error'){goToSleep();await live.stop();return;}
     if(starting.current){goToSleep();return;}
     starting.current=true;wakeUp();
-    try{if(s.privacyMode||offlineNow()||!(await checkNet())){if(!isAsleep())void offlineTurn();return;}
-    if(isAsleep())return;stopSpeaking();setErr('');setLiveNote('');await live.start();}finally{starting.current=false;}
+    try{if(s.privacyMode||offlineNow()||!(await checkNet())){if(!isAsleep())void offlineTurn(announceReady);return;}
+    if(isAsleep())return;stopSpeaking();setErr('');setLiveNote('');await live.start({ announceReady });}finally{starting.current=false;}
   };
   const mode = allModes().find((m) => m.id === s.activeMode) ?? allModes()[0];
   const listeningRef = useRef(false);
@@ -129,12 +130,12 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
       else if (!heard && now - t0 > 7000) { cancel(); }
     }, 150);
   };
-  const listenHandsFree = async () => {
+  const listenHandsFree = async (announceReady = false) => {
     if(isAsleep()||listeningRef.current||busy||offlineListening())return;
-    if(s.privacyMode||offlineNow()){void offlineTurn();return;}
+    if(s.privacyMode||offlineNow()){void offlineTurn(announceReady);return;}
     handsFreeRef.current = true; setHandsFree(true);
     pressingRef.current = true;
-    await start(true);
+    await start(true, announceReady);
     pressingRef.current = false;
     if (listeningRef.current) watchSilence();
   };
@@ -153,9 +154,9 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
   const askRef = useRef<(t: string) => void>(() => {});
   askRef.current = (t: string) => { if (liveOn) live.sendText(t, true); else run({ text: t }); };
   useEffect(() => onAsk((t) => askRef.current(t)), []);
-  useEffect(() => onListenRequest(() => {if(offlineListening())return;wakeUp();if(s.privacyMode||offlineNow())void offlineTurn();else if(useLive){if(!liveOn)void toggleLive();}else void listenHandsFree();}));
+  useEffect(() => onListenRequest(announceReady => {if(offlineListening())return;wakeUp();if(s.privacyMode||offlineNow())void offlineTurn(announceReady);else if(useLive){if(!liveOn)void toggleLive(announceReady);}else void listenHandsFree(announceReady);}));
 
-  const start = async (fromHandsFree = false) => {
+  const start = async (fromHandsFree = false, announceReady = false) => {
     const scope=contextRevision();
     if(!fromHandsFree){wakeUp();pressedAt.current=Date.now();handsFreeRef.current=false;}
     if(isAsleep()||offlineListening()||s.privacyMode)return;
@@ -165,6 +166,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
       await enableVoiceSession();
       const fmt = await prepareRecorder(rec);
       setMic(`${await chooseInput(rec)}, ${fmt}`);
+      if (announceReady && scope===contextRevision() && !isAsleep() && pressingRef.current) await speakWakeCue();
       if (scope!==contextRevision()||isAsleep()||(!pressingRef.current && !handsFreeRef.current)) return; // cancelled while preparing: no stray recording
       rec.record(); setPhoneMic(true);
       listeningRef.current = true; setListening(true);
@@ -237,7 +239,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
     return (
       <CoverGlance state={state} status={status} lastAlice={err || lastAlice} lastYou={err ? undefined : lastYou} isError={!!err}
         talking={active} voiceActive={localOn||(useLive ? liveState === 'listening' : listening)}
-        onTalk={localOn||s.privacyMode||offlineNow()||useLive ? toggleLive : () => (listeningRef.current ? finish() : speaking ? stopSpeaking() : listenHandsFree())}
+        onTalk={localOn||s.privacyMode||offlineNow()||useLive ? () => toggleLive() : () => (listeningRef.current ? finish() : speaking ? stopSpeaking() : listenHandsFree())}
         look={look} onLook={() => setLook(!look)} cameraHidden={s.cameraHidden}
         onOpenApp={onOpenApp} />
     );
