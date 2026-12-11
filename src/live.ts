@@ -1,4 +1,4 @@
-import {responsePolicy,parseStyleChange} from './responseStyleCore';
+import {responsePolicy,parseStyleChange,styleConfirmation,type StyleChange} from './responseStyleCore';
 import { note } from './diary';
 import { whenSleeping, goToSleep,isAsleep } from './quiet';
 
@@ -27,7 +27,7 @@ import { CAPABILITIES_SPOKEN } from './capabilities';
 import { runAction, byVoice } from './actions';
 import { allModes } from './modeStore';
 import {isAdvisoryMode,ADVISORY_GUARD} from './agentCore';
-import { getSettings,onSettings,contextRevision } from './settings';
+import { getSettings,onSettings,contextRevision,updateSettings } from './settings';
 import { memory } from './memory';
 import { floatToPcm16, resampleLinear, frameText, NoiseGate, openaiTools, openaiVoice, ToolCallLedger, currentLiveWork, RealtimeReplies, usableVoiceTranscript } from './liveCore';
 import { speakWakeCue } from './wakeCue';
@@ -493,6 +493,22 @@ class LiveSession {
     } };
   }
 
+  /** Explicit style commands are applied locally, before asking the model to answer. */
+  private async applySpokenPreference(change:StyleChange):Promise<boolean>{
+    const epoch=this.epoch,ws=this.ws,scope=this.sessionScope;
+    const current=()=>epoch===this.epoch&&ws===this.ws&&scope===contextRevision()&&!this.stopping&&!getSettings().privacyMode;
+    if(!current())return false;
+    try{
+      await updateSettings({...(change.style?{responseStyle:change.style}:{}),...(change.length?{responseLength:change.length}:{})});
+      if(!current())return false;
+      this.ev.line({who:'done',text:styleConfirmation(change),t:Date.now()});
+      return true;
+    }catch{
+      if(current())this.ev.line({who:'done',text:'Could not save the response preference. Try again.',t:Date.now()});
+      return false;
+    }
+  }
+
   private oaiConfigured = false;
   private reviewMemoryFact(text: string) {
     if (this.role !== 'chat' || this.sessionMode !== 'general') return false;
@@ -580,7 +596,9 @@ class LiveSession {
         const change=this.role==='chat'&&this.sessionMode!=='translator'?parseStyleChange(this.youBuf):null;
         this.flushYou();
         this.cutOff();
-        if(change){try{await runAction({type:'response_style',...change},{isCurrent:()=>!this.stopping&&!getSettings().privacyMode&&this.sessionScope===contextRevision()});}catch{}}
+        const epoch=this.epoch,ws=this.ws;
+        if(change)await this.applySpokenPreference(change);
+        if(epoch!==this.epoch||ws!==this.ws||this.stopping)return;
         this.requestOpenAIReply();
         return;
       }
@@ -682,13 +700,12 @@ class LiveSession {
       const ws=this.ws,epoch=this.epoch,scope=this.sessionScope;
       const current=()=>ws===this.ws&&epoch===this.epoch&&scope===contextRevision()&&!this.stopping&&!getSettings().privacyMode;
       this.cutOff();
-      void runAction({type:'response_style',...change},{isCurrent:current}).then(result=>{
-        if(!current())return;
-        this.ev.line({who:'done',text:result,t:Date.now()});
+      void this.applySpokenPreference(change).then(saved=>{
+        if(!current()||!saved)return;
         if(this.provider==='openai'){
           ws?.send(JSON.stringify({type:'conversation.item.create',item:{type:'message',role:'user',content:[{type:'input_text',text:text.trim()}]}}));
           this.requestOpenAIReply();
-        }else ws?.send(JSON.stringify({realtimeInput:{text:text.trim()+'\\n'+responsePolicy(getSettings().responseStyle,getSettings().responseLength)}}));
+        }else ws?.send(JSON.stringify({realtimeInput:{text:text.trim()+'\n'+responsePolicy(getSettings().responseStyle,getSettings().responseLength)}}));
       }).catch(()=>{if(current())this.ev.line({who:'done',text:'Could not save the response preference. Try again.',t:Date.now()});});
       return true;
     }
