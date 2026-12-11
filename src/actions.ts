@@ -10,7 +10,7 @@ import { CAPABILITIES_SPOKEN } from './capabilities';
 import { coach, logSet, workoutHistory } from './coach';
 import { foresightText } from './foresight';
 import { shop } from './shop';
-import { selfCheck } from './selfRepair';
+import { selfCheck, repairStatus } from './selfRepair';
 import { recallText, logTurn, recentActions } from './convoLog';
 import { dateRange } from './recallCore';
 import { openApp } from './apps';
@@ -364,6 +364,7 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'learn_word': return learnWord(a.word);
     case 'open_app': return openApp(a.name);
     case 'self_check': return selfCheck();
+    case 'repair_status': return repairStatus();
     case 'shop': return shop(a.item, a.store, a.fulfillment, a.brand);
     case 'recall': {
       if(!getSettings().memoryEnabled)return 'Personal memory is turned off.';
