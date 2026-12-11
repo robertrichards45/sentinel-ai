@@ -11,7 +11,7 @@ import { allModes } from '../modeStore';
 import { onListenRequest } from '../triggers';
 import { prepareWakeCue, speakWakeCue } from '../wakeCue';
 import { setLastAttachment } from '../attachments';
-import { offlineNow, checkNet } from '../netState';
+import { offlineNow } from '../netState';
 import { offlineTurn,offlineListening,onOfflineListening,cancelOffline } from '../offline';
 import { live, LiveState, LiveLine, liveBlocked } from '../live';
 import { onGlassesVoice } from '../glassesVoice';
@@ -83,7 +83,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
   useEffect(() => live.subscribe({
     state: (st, detail) => {
       setLiveState(st);
-      if (st === 'error' && liveBlocked()) { setErr(''); setLiveNote(detail ?? ''); setTimeout(() => fallbackRef.current(), 400); return; } // carry on without live voice
+      if (st === 'error' && (liveBlocked() || offlineNow())) { setErr(''); setLiveNote(detail ?? ''); setTimeout(() => fallbackRef.current(), 400); return; }
       if (st === 'error') setErr(detail ?? 'The conversation stopped.'); else setLiveNote(detail ?? '');
     },
     line: () => setLines(live.lines),
@@ -100,7 +100,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
     if(live.state!=='off'&&live.state!=='error'){goToSleep();await live.stop();return;}
     if(starting.current){goToSleep();return;}
     starting.current=true;wakeUp();
-    try{if(s.privacyMode||offlineNow()||!(await checkNet())){if(!isAsleep())void offlineTurn(announceReady);return;}
+    try{if(s.privacyMode||offlineNow()){if(!isAsleep())void offlineTurn(announceReady);return;}
     if(isAsleep())return;stopSpeaking();setErr('');setLiveNote('');await live.start({ announceReady });}finally{starting.current=false;}
   };
   const mode = allModes().find((m) => m.id === s.activeMode) ?? allModes()[0];

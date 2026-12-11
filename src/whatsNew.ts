@@ -12,6 +12,11 @@ import {parseRelease,updateReport,shaValid,installedBuildKey,installationNews,Se
 import {isolated} from './contextScopeCore';
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
+  { version: '0.25.7', date: '2026-12-10', items: [
+    'Save a list of names for your regular shift, a date-specific lineup, an RSVP list or any group.',
+    'Live voice prepares the connection and microphone together, with short buffering to smooth uneven audio.',
+    'Alice waits for a completed transcript and ignores phrases that match her own recent playback.',
+  ] },
   { version: '0.25.6', date: '2026-12-10', items: [
     'Calendar search understands surnames and remembered words. You can also ask to move, rename, or remove an event and review the exact change.',
     'Home → Manage calendar includes search and a native new-event editor.',
