@@ -1,5 +1,5 @@
 import {parseStyleChange,responsePolicy,splitStyleRequest} from './responseStyleCore';
-import { respond, transcribe, transcribeAudio, audioOf, Source, Attachment,connectionRevision } from './ai';
+import { respond, transcribe, transcribeAudio, audioOf, Source, Attachment,connectionRevision,isProviderUnavailable } from './ai';
 import { parseAssistantTurn, ACTION_SCHEMA_PROMPT } from './intents';
 import { runAction, byVoice } from './actions';
 import { vocabHint } from './vocab';
@@ -123,7 +123,15 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
   const history = s.memoryEnabled && !advisory ? memory.history().map((h) => ({ role: h.role, text: h.text })) : [];
   const question = you || (audio ? '' : opts.file ? `Read "${opts.file.name}" to me and tell me what it is.` : mode.wantsImage ? 'What do you see?' : '');
   ensureCurrent();
-  const ans = await respond(mode.id, instructions, history, question, opts.imageBase64, opts.file, audio);
+  let ans:Awaited<ReturnType<typeof respond>>;
+  try{ans=await respond(mode.id,instructions,history,question,opts.imageBase64,opts.file,audio);}
+  catch(e){
+    ensureCurrent();
+    if(!isProviderUnavailable(e))throw e;
+    const reply='My cloud AI is temporarily unavailable because of a payment, quota or service limit. Local functions are still available. I have not performed the requested cloud action.';
+    await speak(reply,undefined,mode.id,true).catch(()=>{});
+    return {you:question||'(spoken question)',alice:reply,outcomes:[],mode:mode.id,t:Date.now(),via:'On-device fallback'};
+  }
   ensureRemote();
   if(getSettings().privacyMode && !startedPrivate)throw Error('Privacy mode was enabled. The pending AI answer was discarded.');
   const turn = parseAssistantTurn(ans.text, allModes().map((m) => m.id));
