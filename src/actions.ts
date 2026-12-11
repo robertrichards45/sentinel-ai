@@ -40,7 +40,8 @@ import {calendarWrite} from './calendarWriteQueue';
 import { strictCalendarConflicts } from './calendarConflictCore';
 import { assignments } from './assignments';
 import { roster } from './roster';
-import { rosterEntryText } from './rosterCore';
+import { REGULAR_SHIFT, rosterEntryText, rosterKey, shiftNames } from './rosterCore';
+import { localDate } from './assignmentCore';
 import { watchtower } from './watchtower';
 import { importedRepwrightStatus } from './repwrightBridge';
 import { goToSleep } from './quiet';
@@ -133,7 +134,7 @@ export async function runAction(a: Action,ctx?:ActionContext): Promise<string> {
 }
 function logAction(a: Action, result: string) {
   if (a.type === 'calendar_update' || a.type === 'calendar_remove') return;
-  if (a.type === 'roster_add' || a.type === 'roster_list') return;
+  if (a.type === 'roster_add' || a.type === 'roster_list' || a.type === 'names_save' || a.type === 'names_list') return;
   if (isolated(getSettings())||!getSettings().memoryEnabled||getSettings().privacyMode||memoryApproval(a)) return;
   const { type, ...rest } = a as any;
   const args = Object.entries(rest).filter(([k]) => k !== 'content').map(([k, v]) => `${k}: ${String(v).slice(0, 60)}`).join(', ');
@@ -158,6 +159,21 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'watch_review': return watchtower.describe();
     case 'assignment_list': return assignments.describe();
     case 'roster_list': return roster.describe(a);
+    case 'names_list':
+      return !a.label || rosterKey(a.label) === rosterKey(REGULAR_SHIFT)
+        ? roster.describeShift(a.date ?? localDate(new Date())) : roster.describeNames(a.label, a.date);
+    case 'names_save': {
+      const label = a.label ?? REGULAR_SHIFT;
+      const existing = await roster.loadNames(label, a.date);
+      const names = shiftNames(a.append && existing ? [...existing.names, ...a.names] : a.names);
+      if (!names) return 'A names list can hold up to 50 people.';
+      const heading = existing && !a.append ? 'Replace the names on this list?' : 'Save these names?';
+      const detail = [label, a.date, '', ...names].filter(line => line !== undefined).join('\n');
+      const guard = await confirm(heading, detail, ctx ?? { isCurrent: () => current(ctx) }, true);
+      if (!guard) return 'Names list not approved.';
+      await roster.saveNames(label, names, a.date, existing?.stamp ?? null, guard);
+      return `Saved ${names.length} names in ${label}${a.date ? ' for ' + a.date : ''}.`;
+    }
     case 'roster_add': {
       const guard = await confirm('Add this person to the roster?', rosterEntryText(a), ctx, true);
       if (!guard) return 'Roster entry not approved. Nothing was saved.';

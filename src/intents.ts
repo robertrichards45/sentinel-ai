@@ -5,7 +5,7 @@ import {validStyle,validLength,type ResponseStyle,type ResponseLength} from './r
  * Pure TypeScript (no React Native imports) so it is unit-tested on the PC.
  */
 import { validDue, AssignmentStatus,AssignmentPriority,assignmentPriorities } from './assignmentCore';
-import { rosterInput, type RosterInput, type RosterKind } from './rosterCore';
+import { rosterInput, shiftNames, type RosterInput, type RosterKind } from './rosterCore';
 import { calendarDate } from './calendarRange';
 import { checkedCalendarChange, checkedCalendarTarget, type CalendarChange, type CalendarTarget } from './calendarEventCore';
 
@@ -18,6 +18,8 @@ export type Action =
   | { type: 'assignment_list' }
   | ({ type: 'roster_add' } & RosterInput)
   | { type: 'roster_list'; query?: string; date?: string; kind?: RosterKind; offset?: number }
+  | { type: 'names_save'; label?: string; names: string[]; date?: string; append?: boolean }
+  | { type: 'names_list'; label?: string; date?: string }
   | { type: 'repwright_status' }
   | { type: 'assignment_update'; ref:string; status?:AssignmentStatus; due?:string|null; followUp?:string|null; nextStep?:string; priority?:AssignmentPriority; dependsOn?:string[] }
   | { type: 'remember'; fact: string }
@@ -116,6 +118,16 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
     case 'roster_add': {
       const entry = rosterInput(a);
       return entry ? { type: 'roster_add', ...entry } : null;
+    }
+    case 'names_save':
+    case 'names_list': {
+      const { date, label, append } = a;
+      if (date !== undefined && (typeof date !== 'string' || !calendarDate(date))) return null;
+      if (label !== undefined && (typeof label !== 'string' || !label.trim() || label.length > 120)) return null;
+      if (a.type === 'names_list') return { type:'names_list', date, label:label?.trim() };
+      const names = shiftNames(a.names);
+      if (!names || (append !== undefined && typeof append !== 'boolean')) return null;
+      return { type:'names_save', names, date, label:label?.trim(), append };
     }
     case 'roster_list': {
       const { date, kind, offset } = a;
@@ -285,6 +297,8 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"assignment_create","title":"Follow up on application","due":"2026-12-15","nextStep":"Check reply"} only when explicitly asked to track an ongoing assignment; due, followUp (separate local YYYY-MM-DD date), nextStep, priority (low/normal/high), and dependsOn (array of exact existing assignment titles) optional, due local YYYY-MM-DD. Tracking does not perform external actions.
 {"type":"assignment_list"} "show my assignments"
 {"type":"roster_list","query":"optional roster name, person or role","date":"YYYY-MM-DD","kind":"work","offset":0}   use for questions about Alice's internal crew or event roster. All filters optional, kind is work or event.
+{"type":"names_save","label":"optional list name, defaults to My shift","names":["Alex","Sam"],"date":"optional YYYY-MM-DD","append":false}   use to save names for a work crew, RSVPs, or any group. Names are the only required details for the shift. For other lists use the event or group name provided, or ask which list to use if unclear. Include a date only if the user gave one. Use append for explicit additions to an existing list. No roles are required.
+{"type":"names_list","label":"optional list name, defaults to My shift","date":"optional YYYY-MM-DD"}   use for who is working, who is on the shift, who RSVP’d, or who is in a named group. Date for the default shift is today when omitted.
 {"type":"roster_add","kind":"event","roster":"Open house","date":"YYYY-MM-DD","person":"Alex","role":"Host","assignment":"Main entrance"}   only when explicitly asked to add a person to Alice's roster. Ask for any missing required fields. Assignment is optional; the app requests approval before saving. For edit or remove, direct the user to Home → Plan → Work and event roster.
 {"type":"watch_draft","title":"Upcoming deadlines","kind":"due_soon","days":3} only on explicit user request to draft a LOCAL assignment automation. kind due_soon, overdue, waiting, or follow_up (days 1–30; optional expires local YYYY-MM-DD). Draft only; user enables on screen. No external website/email polling, no guaranteed background alerts.
 {"type":"watch_review"} "check my local Watchtower alerts"

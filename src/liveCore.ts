@@ -68,6 +68,12 @@ export function usableVoiceTranscript(value: unknown): boolean {
   return !/^(?:uh+|um+|hmm+|mm+|ah+|music|applause|inaudible|thank(?:s| you) for (?:watching|listening)|subtitles by .+)[.!?,\s]*$/i.test(text);
 }
 
+export function isPlaybackEcho(input: string, output: string): boolean {
+  const words = (value: string) => value.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const heard = words(input);
+  return heard.length >= 4 && (` ${words(output).join(' ')} `).includes(` ${heard.join(' ')} `);
+}
+
 /** One provider response at a time even when speech completions or text sends overlap. */
 export class RealtimeReplies {
   private busy = false;

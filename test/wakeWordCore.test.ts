@@ -11,12 +11,12 @@ check('does not hide ordinary capture errors', !cannotInterruptOthers({ error: '
 
 import {VoiceGeneration,canWake,canFollowUp,voiceStopMode} from '../src/voiceLifecycleCore';
 import {goToSleep,isAsleep,isDeepAsleep,wakeUp} from '../src/quiet';
-import { RealtimeReplies, usableVoiceTranscript } from '../src/liveCore';
+import { RealtimeReplies, isPlaybackEcho, usableVoiceTranscript } from '../src/liveCore';
 import { calendarWindow, monthWindow } from '../src/calendarRange';
 import { requestListen, onListenRequest, wake } from '../src/triggers';
 import { explicitMemoryFact } from '../src/actionApprovalCore';
 import { actionReview } from '../src/actionReview';
-import { rosterInput } from '../src/rosterCore';
+import { explicitNamesList, rosterInput, shiftNames } from '../src/rosterCore';
 import { recall } from '../src/recallCore';
 import { calendarMatches, calendarSearchScore, calendarTimes, checkedCalendarChange } from '../src/calendarEventCore';
 
@@ -25,6 +25,12 @@ check('memory review does not intercept recall or parking requests', ["Remember 
 
 const crew = { kind: 'event', roster: 'Open house', date: '2026-12-13', person: ' Alex ', role: 'Host' };
 check('roster requires a valid local date, person and role', rosterInput(crew)?.person === 'Alex' && !rosterInput({ ...crew, date: '2026-02-30' }) && !rosterInput({ ...crew, role: '' }));
+check('a shift crew only needs names and duplicates are collapsed',
+  explicitNamesList('Remember who’s on my shift: Alex, Sam and alex.')?.names.join(',') === 'Alex,Sam' &&
+  explicitMemoryFact('Remember who’s on my shift: Alex, Sam') === null);
+check('RSVP names use the named list without a date or role',
+  explicitNamesList('Save the fundraiser RSVPs: García, Green')?.label === 'the fundraiser RSVPs' &&
+  !explicitNamesList('Who RSVP’d to the fundraiser?') && shiftNames(['  ', 'Sam']) === null);
 const older = { role: 'user' as const, text: 'Pick up the blue truck', t: new Date(2025, 9, 31, 10).getTime() };
 const newer = { ...older, t: new Date(2026, 9, 31, 12).getTime() };
 check('conversation archive searches the exact local day and topic', recall([older, newer], 'truck 2025-10-31')[0] === older && recall([older, newer], '2025-02-30').length === 0);
@@ -69,6 +75,10 @@ void (async () => {
 
 check('noise-only transcripts do not start a live reply', ['[Music]', '(applause)', '...', 'Thank you for watching.', 'Um.'].every(t => !usableVoiceTranscript(t)));
 check('short replies and other languages count as speech', ['No.', 'Sí.', 'はい', 'Stop listening'].every(usableVoiceTranscript));
+check('only a verbatim multiword playback fragment is ignored as echo',
+  isPlaybackEcho('calendar starts tomorrow morning', 'Your calendar starts tomorrow morning at nine.') &&
+  !isPlaybackEcho('Stop listening', 'You can say stop listening now') &&
+  !isPlaybackEcho('when does the calendar start', 'Your calendar starts tomorrow morning.'));
 const replies = new RealtimeReplies();
 check('only one response starts while reply requests overlap', replies.request() && !replies.request() && !replies.request());
 replies.started('first');

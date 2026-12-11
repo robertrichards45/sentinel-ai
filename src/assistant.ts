@@ -18,6 +18,7 @@ import {advisoryRequest,isAdvisoryMode,ADVISORY_GUARD,advisoryLabel} from './age
 import { goToSleep } from './quiet';
 import { voiceStopMode } from './voiceLifecycleCore';
 import { explicitMemoryFact } from './actionApprovalCore';
+import { explicitNamesList } from './rosterCore';
 
 export type Exchange = { you: string; alice: string; outcomes: string[]; mode: string; t: number; via?: string; ms?: number; sources?: Source[] };
 
@@ -92,8 +93,10 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
   }
   const local = !raw && !opts.imageBase64 && !opts.file && mode.id === 'general' ? localCommand(you) : null;
   const fact = !raw && !opts.imageBase64 && !opts.file && mode.id === 'general' ? explicitMemoryFact(you) : null;
-  if (fact && !s.privacyMode) {
-    const result = await runAction({type:'remember', fact},context).catch(e => String(e?.message ?? e));
+  const names = !raw && !opts.imageBase64 && !opts.file && mode.id === 'general' ? explicitNamesList(you) : null;
+  const memoryAction = names ? { type:'names_save' as const, ...names } : fact ? { type:'remember' as const, fact } : null;
+  if (memoryAction && !s.privacyMode) {
+    const result = await runAction(memoryAction,context).catch(e => String(e?.message ?? e));
     ensureCurrent();
     await speak(result,undefined,mode.id,true);
     return {you,alice:result,outcomes:[result],mode:mode.id,t:Date.now(),via:'On-device action'};
@@ -133,8 +136,10 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
   const spokenCompound=audio&&!opts.file&&!opts.imageBase64?splitStyleRequest(asked):null;
   if(spokenCompound){await runAction({type:'response_style',...spokenCompound.change},context);ensureRemote();}
   const spokenFact=audio&&mode.id==='general'&&!opts.file&&!opts.imageBase64&&ans.heard?explicitMemoryFact(ans.heard):null;
+  const spokenNames=audio&&mode.id==='general'&&!opts.file&&!opts.imageBase64&&ans.heard?explicitNamesList(ans.heard):null;
   const proposed = spokenStyle ? [{type:'response_style' as const,...spokenStyle}]
     : advisory ? []
+    : spokenNames ? [{type:'names_save' as const,...spokenNames}]
     : spokenFact ? [{type:'remember' as const,fact:spokenFact}]
     : mode.id==='general'&&!opts.file&&!opts.imageBase64&&isUpdateRequest(asked) ? [{type:'whats_new' as const}]
     : spokenCompound ? turn.actions.filter(a=>a.type!=='response_style') : turn.actions;
