@@ -13,10 +13,10 @@ export function parseStyleChange(input:string):StyleChange|null{
  [/^(?:lighten up|have some fun|we can joke again|let's have some fun)$/, {style:'playful',length:'auto'}],
  [/^(?:keep it|keep things|make it) (?:a little |a bit )?more (?:flirty|flirtatious)$/, {style:'flirty'}],
  [/^(?:less talking|no long explanations|just answer the question|answer directly|don't give me a long explanation|short and sweet)$/, {length:'brief'}],
- [/^(?:let's be|be|act|talk|speak|respond)(?: a little| a bit)?(?: more)? flirty(?: now| please)?$|^flirty mode$|^flirt with me$/, {style:'flirty'}],
+ [/^(?:let's be|be|act|talk|speak|respond)(?: a little| a bit)?(?: more)? flirty(?: again| now| please)?$|^flirty mode$|^flirt with me$/, {style:'flirty'}],
  [/^(?:let's be|be|act|talk|speak|respond)(?: a little| a bit)?(?: more)? (?:bold|suggestive|cheeky|explicit)(?: now| please)?$|^(?:bold|suggestive) mode$/, {style:'bold'}],
  [/^(?:let's be|be|act|talk|speak|respond|answer)(?: a little| a bit)?(?: more)? serious(?: now| please)?$|^(?:serious mode|stop joking|no (?:more )?jokes|cut the jokes)(?: now| please)?$/, {style:'serious',length:'brief'}],
- [/^(?:let's be|be|act|talk|speak|respond|answer)(?: a little| a bit)?(?: more)? playful(?: now| please)?$|^(?:playful mode|let's joke around|you can joke again)$/, {style:'playful'}],
+ [/^(?:let's be|be|act|talk|speak|respond|answer)(?: a little| a bit)?(?: more)? playful(?: again| now| please)?$|^(?:playful mode|let's joke around|you can joke again)$/, {style:'playful'}],
  [/^(?:be|let's be|act|respond)(?: more)? professional$|^professional mode$/, {style:'professional'}],
  [/^(?:be|let's be)(?: more)? supportive$|^supportive mode$/, {style:'supportive'}],
  [/^(?:back to normal|normal mode|balanced mode|be yourself)$/, {style:'balanced',length:'auto'}],
@@ -30,9 +30,26 @@ export function responsePolicy(style:unknown,length:unknown):string{
  const s=validStyle(style)?style:'balanced',l=validLength(length)?length:'auto';
  const tone={balanced:'Natural, warm and context-aware; humor is optional, never forced.',serious:'Be serious and direct. No jokes, teasing, flirtation, banter, punchlines or playful framing.',playful:'Light, friendly humor is welcome when appropriate; never sacrifice accuracy or joke about serious situations.',professional:'Use respectful, clear, work-appropriate language; no banter or flirtation.',supportive:'Be patient, warm and practical without forced humor.',flirty:'Use warm, playful compliments and light flirtatious banter when invited. Keep it non-graphic, respectful and natural; stop immediately when asked.',bold:'When invited, use confident teasing, cheeky double meanings and somewhat more suggestive but non-graphic banter. Avoid explicit sexual descriptions, pressure, or pretending to be a human partner. Switch to direct factual answers when the topic or user calls for it.'}[s];
  const size={auto:'Match detail to the question; lead with the answer.',brief:'Give the answer first, normally one or two concise sentences. Include essential safety or accuracy context only; do not add filler.',detailed:'Provide useful explanation and steps when relevant, without filler.'}[l];
- return 'CURRENT USER RESPONSE PREFERENCE (overrides personality defaults, not safety or task requirements): '+tone+' '+size+' Honor a direct request for a different tone or detail immediately; for ongoing changes use the response_style action. Do not announce a saved change unless the action succeeds.';
+ return 'CURRENT USER RESPONSE PREFERENCE (overrides personality defaults, not safety or task requirements): '+tone+' '+size+' Explicit current instructions override earlier conversation tone. For serious work, health, safety, distress or urgent factual questions, drop flirtation and humor regardless of the saved style. Honor a direct request for a different tone or detail immediately; for ongoing changes use the response_style action. For a one-question request, change only that answer, not the saved preference. Do not announce a saved change unless the action succeeds.';
 }
 export function styleConfirmation(change:StyleChange):string{
  const wording={balanced:'Back to normal.',serious:'Understood. Straight answers.',playful:'Okay, let’s have some fun.',professional:'Understood. I’ll keep it professional.',supportive:'Of course. I’ll keep it supportive.',flirty:'A little flirting it is.',bold:'A little bolder, understood.'};
  return [change.style?wording[change.style]:'',change.length&&!(change.style==='serious'&&change.length==='brief')?({auto:'I’ll adjust the detail as needed.',brief:'I’ll keep it short.',detailed:'I’ll explain in more detail.'}[change.length]):''].filter(Boolean).join(' ');
+}
+
+/** Separate a leading explicit tone instruction from a substantive request.
+ * Only split clearly delimited commands, never quoted or embedded speech. */
+export function splitStyleRequest(input:string):{change:StyleChange;request:string}|null{
+ const text=input.trim();
+ if(!text||text.length>2000||/["“”]/.test(text))return null;
+ const match=text.match(/^(.+?)(?:\s*,\s*|\s*;\s*|\s*\.\s+|\s+and\s+)(\S[\s\S]*)$/i);
+ if(!match)return null;
+ // A greeting or introductory "okay" can contain a delimiter; inspect subsequent boundaries too.
+ const boundaries=Array.from(text.matchAll(/\s*,\s*|\s*;\s*|\s*\.\s+|\s+and\s+/gi));
+ for(const b of boundaries){
+   const i=b.index??0,change=parseStyleChange(text.slice(0,i));
+   const request=text.slice(i+b[0].length).trim();
+   if(change&&request&&/^(?:tell|explain|show|find|check|give|what|why|how|when|where|who|which|can|could|would|do|is|are|help|read|play|list|calculate|summarize|answer|look|search|compare|write|draft|create|make|review)\b/i.test(request))return {change,request};
+ }
+ return null;
 }

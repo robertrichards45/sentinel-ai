@@ -225,7 +225,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
   const state: OrbState = localOn || listening ? 'listening' : busy ? 'thinking' : liveOn && useLive ? liveOrb[liveState] : speaking ? 'speaking' : 'idle';
   const status = localOn ? 'Local voice session · tap to stop' : listening ? (handsFree ? 'Listening… just talk' : 'Listening… let go to send') : busy ? 'Thinking…' : liveOn && useLive ? liveStatus[liveState] : speaking ? 'Speaking · tap Alice to stop' : idleMode === 'sleeping' ? 'Microphone paused' : idleMode === 'standby' ? 'Conversation ended' : useLive && liveState==='error' ? 'Ready to try again' : 'Ready when you are';
   const routeLabel=restricted?'Isolated session':s.privacyMode||offlineNow()||localOn?'Local voice':useLive?'Live voice':'Voice & text';
-  const submitText=()=>{const text=typed.trim();if(!text||busy||listening||localOn||offlineListening())return; if(liveOn){if(liveState==='connecting')return;live.sendText(text,true);}else void run({text});setTyped('');};
+  const submitText=()=>{const text=typed.trim();if(!text||busy||listening||localOn||offlineListening())return; if(liveOn){if(liveState==='connecting'||!live.sendText(text,true))return;}else void run({text});setTyped('');};
   const canSend=!!typed.trim()&&!busy&&!listening&&!localOn&&(!liveOn||liveState!=='connecting');
   const hint = restricted?'Isolated · one question at a time, no saved personal context or assistant actions.':mode.id === 'translator' ? `Speak, and Alice says it in ${s.translateTo}.` : HINT[mode.id] ?? mode.prompt.slice(0, 90);
   const standbyHint = !localOn && !listening && !busy && !liveOn && !speaking
@@ -247,7 +247,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
 
   return (
     <ScrollView style={S.screen} contentContainerStyle={[S.pad, compact && { paddingHorizontal: sidePadding, gap: 12 }]} keyboardShouldPersistTaps="handled">
-      <View style={{ gap: 4 }}><Text accessibilityRole="header" style={S.h1}>Talk to Alice</Text><Text style={S.dim}>{routeLabel} · {mode.name}</Text></View>
+      <View style={{ gap: 4 }}><Text accessibilityRole="header" style={S.h1}>Talk to Alice</Text><Text style={S.dim}>{routeLabel} · {mode.name}</Text>{!restricted&&mode.id!=='translator'?<Text accessibilityLiveRegion="polite" style={{color:C.cyan,fontFamily:F.medium,fontSize:13}}>Tone: {s.responseStyle} · {s.responseLength==='auto'?'Adaptive':s.responseLength} answers</Text>:null}</View>
       {restricted?<Text style={S.dim}>Isolated conversation · current question only. Uses online AI; not Privacy mode. Change in Settings.</Text>:null}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: sidePadding, paddingTop: 4 }} style={{ marginHorizontal: -sidePadding }}>
         {(restricted?[]:allModes()).map((m) => {
