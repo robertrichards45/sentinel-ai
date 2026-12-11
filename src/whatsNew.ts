@@ -12,6 +12,11 @@ import {parseRelease,updateReport,shaValid,installedBuildKey,installationNews,Se
 import {isolated} from './contextScopeCore';
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
+  { version: '0.25.3', date: '2026-12-10', items: [
+    'The Alice orb has a deeper violet glass finish and distinct lighting for listening, thinking, and speaking',
+    'On the unfolded Duo, Talk can sit beside your current tab when both panes fit',
+    'On the folded screen, the Talk, camera, and app controls stay reachable while content scrolls',
+  ] },
   { version: '0.25.2', date: '2026-12-10', items: [
     'Home and Talk have quieter colors, clearer surfaces, and lavender primary controls',
     '“Stop listening” ends the conversation while keeping “Hey Alice” available when enabled',

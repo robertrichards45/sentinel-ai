@@ -39,7 +39,9 @@ const HINT: Record<string, string> = {
   navigator: 'Try "where am I" or "walking directions to…".',
 };
 
-export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: { variant?: 'full' | 'cover'; onOpenApp?: () => void; orbSize?: number } = {}) {
+export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, paneWidth }: {
+  variant?: 'full' | 'cover'; onOpenApp?: () => void; orbSize?: number; paneWidth?: number;
+} = {}) {
   useKeepAwake();
   const s = useSettings();
   const rec = useAudioRecorder(VOICE_PRESET);
@@ -52,7 +54,9 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
   const [mic, setMic] = useState('');
   const [typed, setTyped] = useState('');
   const {width,height,fontScale}=useWindowDimensions();
-  const displayOrb = Math.min(orbSize, Math.max(84, Math.round(Math.min(width * 0.32, height * 0.17))));
+  const displayOrb = Math.min(orbSize, Math.max(1, Math.round(Math.min((paneWidth ?? width) * 0.33, height * 0.17))));
+  const compact = paneWidth !== undefined && paneWidth < 340;
+  const sidePadding = compact ? 10 : 20;
   const [photoOpen, setPhotoOpen] = useState(false);
   const [idleMode, setIdleMode] = useState(() => isDeepAsleep() ? 'sleeping' : isAsleep() ? 'standby' : 'ready');
   useEffect(() => {
@@ -240,10 +244,10 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
   }
 
   return (
-    <ScrollView style={S.screen} contentContainerStyle={S.pad} keyboardShouldPersistTaps="handled">
+    <ScrollView style={S.screen} contentContainerStyle={[S.pad, compact && { paddingHorizontal: sidePadding, gap: 12 }]} keyboardShouldPersistTaps="handled">
       <View style={{ gap: 4 }}><Text accessibilityRole="header" style={S.h1}>Talk to Alice</Text><Text style={S.dim}>{routeLabel} · {mode.name}</Text></View>
       {restricted?<Text style={S.dim}>Isolated conversation · current question only. Uses online AI; not Privacy mode. Change in Settings.</Text>:null}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingRight: 20, paddingTop: 4 }} style={{ marginHorizontal: -20, paddingLeft: 20 }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: sidePadding, paddingTop: 4 }} style={{ marginHorizontal: -sidePadding }}>
         {(restricted?[]:allModes()).map((m) => {
           const on = m.id === mode.id;
           return (
@@ -298,7 +302,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
         <View style={{flexDirection:'row',alignItems:'center',gap:10}}><Ionicons name="construct-outline" size={20} color={C.cyan}/><Text style={[S.h2,{flex:1}]}>Conversation tools</Text><Ionicons name={toolsOpen?'chevron-up':'chevron-down'} size={20} color={C.sub}/></View>
       </Pressable>
       {(toolsOpen||!!attached||look||mode.wantsImage)?<>
-      <View style={S.row}>
+      <View style={[S.row, compact && { flexWrap: 'wrap' }]}>
         <Btn style={{ flex: 1 }} kind="ghost" icon="document-text-outline" title={attached ? 'Read another file' : 'Read a file'} disabled={restricted} onPress={pickFile} />
         {attached ? <Btn kind="ghost" icon="close" title="Done" onPress={() => setAttached(null)} /> : null}
       </View>
@@ -306,13 +310,13 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
 
       {look&&!restricted ? <LiveCamera hidden={s.cameraHidden} onClose={() => setLook(false)} /> : null}
       {useLive ? (
-        <View style={S.row}>
+        <View style={[S.row, compact && { flexWrap: 'wrap' }]}>
           <Btn style={{ flex: 1 }} kind={look ? 'primary' : 'ghost'} icon={look ? 'eye-off-outline' : 'eye-outline'} title={look ? 'Stop showing Alice' : 'Show Alice (live camera)'} onPress={() => setLook(!look)} />
           <Btn kind="ghost" icon={s.cameraHidden ? 'videocam-outline' : 'videocam-off-outline'} title={s.cameraHidden ? 'Show view' : 'Hide view'} onPress={() => updateSettings({ cameraHidden: !s.cameraHidden })} />
         </View>
       ) : null}
       {mode.wantsImage || liveOn ? (
-        <View style={S.row}>
+        <View style={[S.row, compact && { flexWrap: 'wrap' }]}>
           <Btn style={{ flex: 1 }} icon="camera-outline" title="Take photo" onPress={async () => { const i = await snap(false); if (i) (liveOn ? live.sendImage(i) : run({ imageBase64: i })); }} />
           <Btn style={{ flex: 1 }} kind="ghost" icon="images-outline" title="Glasses photo" onPress={async () => { const i = await snap(true); if (i) (liveOn ? live.sendImage(i) : run({ imageBase64: i })); }} />
         </View>
