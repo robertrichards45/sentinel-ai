@@ -9,7 +9,7 @@ import { useKeepAwake } from 'expo-keep-awake';
 import { ask, Exchange } from '../assistant';
 import { allModes } from '../modeStore';
 import { onListenRequest } from '../triggers';
-import { speakWakeCue } from '../wakeCue';
+import { prepareWakeCue, speakWakeCue } from '../wakeCue';
 import { setLastAttachment } from '../attachments';
 import { offlineNow, checkNet } from '../netState';
 import { offlineTurn,offlineListening,onOfflineListening,cancelOffline } from '../offline';
@@ -73,6 +73,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
   const [liveState, setLiveState] = useState<LiveState>(live.state);
   const [liveNote, setLiveNote] = useState(live.detail);
   const [lines, setLines] = useState<LiveLine[]>(live.lines);
+  const [caption, setCaption] = useState({ you: '', alice: '' });
   const liveOn = liveState !== 'off' && liveState !== 'error';
   // Live voice is used unless it's turned off or Google refused it (out of credit): then one question at a time.
   const restricted=isolated(s);
@@ -86,6 +87,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
       if (st === 'error') setErr(detail ?? 'The conversation stopped.'); else setLiveNote(detail ?? '');
     },
     line: () => setLines(live.lines),
+    caption: setCaption,
   }), []);
   const [glassesNote, setGlassesNote] = useState('');
   useEffect(() => onGlassesVoice({
@@ -160,13 +162,14 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
     const scope=contextRevision();
     if(!fromHandsFree){wakeUp();pressedAt.current=Date.now();handsFreeRef.current=false;}
     if(isAsleep()||offlineListening()||s.privacyMode)return;
+    if (announceReady) void prepareWakeCue();
     pressingRef.current = true; setErr('');
     try {
       stopSpeaking();
       await enableVoiceSession();
       const fmt = await prepareRecorder(rec);
       setMic(`${await chooseInput(rec)}, ${fmt}`);
-      if (announceReady && scope===contextRevision() && !isAsleep() && pressingRef.current) await speakWakeCue();
+      if (announceReady) await speakWakeCue(() => scope===contextRevision() && !isAsleep() && pressingRef.current);
       if (scope!==contextRevision()||isAsleep()||(!pressingRef.current && !handsFreeRef.current)) return; // cancelled while preparing: no stray recording
       rec.record(); setPhoneMic(true);
       listeningRef.current = true; setListening(true);
@@ -232,9 +235,11 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
     ? idleMode === 'sleeping' ? 'Tap Start talking to wake Alice.' : idleMode === 'standby' && s.heyAlice ? 'Say “Hey Alice” or tap Start talking.' : undefined
     : undefined;
 
+  const latestVoice = (who: 'you' | 'alice') => liveOn
+    ? caption[who] || lines.find(line => line.who === who)?.text
+    : who === 'you' ? log[0]?.you : log[0]?.alice;
+  const lastAlice = latestVoice('alice'), lastYou = latestVoice('you');
   if (variant === 'cover') {
-    const lastAlice = useLive ? [...lines].reverse().find((l) => l.who === 'alice')?.text : log[0]?.alice;
-    const lastYou = useLive ? [...lines].reverse().find((l) => l.who === 'you')?.text : log[0]?.you;
     const active = localOn || (useLive ? liveOn : listening);
     return (
       <CoverGlance state={state} status={status} lastAlice={err || lastAlice} lastYou={err ? undefined : lastYou} isError={!!err}
@@ -282,6 +287,12 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
       </View>
 
       <Btn kind={localOn || liveOn ? 'ghost' : 'accent'} title={localOn||liveOn?'End conversation':listening?'Send recording':speaking?'Stop speaking':'Start talking'} icon={localOn||liveOn||listening||speaking?'stop-circle-outline':'mic'} disabled={busy&&!liveOn&&!listening&&!localOn} onPress={()=>{if(localOn||liveOn)void toggleLive();else if(listening)finish();else if(speaking)stopSpeaking();else if(useLive||localRoute)void toggleLive();else{wakeUp();void listenHandsFree();}}}/>
+      {(liveOn || localOn || listening || busy || speaking) && (lastYou || lastAlice) ? (
+        <Glass style={{ padding: 12, gap: 5 }}>
+          {lastYou ? <Text style={S.body} numberOfLines={4}>You · {lastYou}</Text> : null}
+          {lastAlice ? <Text style={S.body} numberOfLines={5}>Alice · {lastAlice}</Text> : null}
+        </Glass>
+      ) : null}
       </FeaturePanel>
       <View style={{gap:6}}>
         <Text accessibilityRole="header" style={S.h2}>Message Alice</Text>
@@ -336,13 +347,13 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
         </Card>
       ) : null}
 
-      {useLive ? lines.map((l) => (
+      {lines.map((l, index) => (
         l.who === 'you'
-          ? <View key={l.t + l.who} style={{alignSelf:'flex-end',maxWidth:'92%',gap:4,backgroundColor:C.violetSoft,borderRadius:18,padding:12}}><Text style={{color:C.cyan,fontFamily:F.semibold,fontSize:11}}>YOU</Text><Text style={S.body} selectable>{l.text}</Text></View>
+          ? <View key={l.t + l.who + index} style={{alignSelf:'flex-end',maxWidth:'92%',gap:4,backgroundColor:C.violetSoft,borderRadius:18,padding:12}}><Text style={{color:C.cyan,fontFamily:F.semibold,fontSize:11}}>YOU</Text><Text style={S.body} selectable>{l.text}</Text></View>
           : l.who === 'done'
             ? <View key={l.t + l.who} style={S.row}><Ionicons name="checkmark-circle" size={16} color={C.mint} /><Text style={[S.dim, { color: C.mint, flex: 1 }]}>{l.text}</Text></View>
             : <Glass key={l.t + l.who} style={{ padding: 16,gap:5 }}><Text style={{color:C.cyan,fontFamily:F.semibold,fontSize:11}}>ALICE</Text><Text style={S.body} selectable>{l.text}</Text></Glass>
-      )) : null}
+      ))}
 
       {log.map((e) => (
         <View key={e.t} style={{ gap: 10 }}>

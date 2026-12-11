@@ -148,7 +148,7 @@ async function finish() {
       const [text, ready] = await Promise.all([transcribeAudio(audio), liveReady()]); // in parallel
       if(!current(t))return;
       const tHeard = Date.now();
-      if (text && ready) { if(!live.sendText(text, true)){if(!isAsleep())emit('error','Conversation disconnected before the request was sent.');endSession();return;} const first = await waitLiveReply(t); note('reply-timing', { path: 'live', transcribeMs: tHeard - tEnd, firstVoiceMs: first ? first - tEnd : null }); }
+      if (text && ready) { if(!live.sendText(text, true, 'voice')){if(!isAsleep())emit('error','Conversation disconnected before the request was sent.');endSession();return;} const first = await waitLiveReply(t); note('reply-timing', { path: 'live', transcribeMs: tHeard - tEnd, firstVoiceMs: first ? first - tEnd : null }); }
       else if (text) { const ex = await ask({ text,isCurrent:()=>current(t) }); if(current(t))emit('exchange', ex); note('reply-timing', { path: 'fallback', liveReady: ready, totalMs: Date.now() - tEnd }); }
       else note('reply-timing', { path: 'live', heard: false, transcribeMs: tHeard - tEnd });
     } else {

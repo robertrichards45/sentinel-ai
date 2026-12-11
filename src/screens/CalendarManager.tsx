@@ -3,12 +3,13 @@ import { Alert, FlatList, Linking, Modal, Pressable, Text, TextInput, View } fro
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Calendar from 'expo-calendar';
 import { calendarDate, monthWindow } from '../calendarRange';
+import { calendarEventKey as eventKey, calendarSearchScore } from '../calendarEventCore';
+import { eventWhen as when } from '../calendarEvents';
 import { Btn, C, Glass, Ionicons, S } from '../ui';
 
 type Event = Awaited<ReturnType<typeof Calendar.listEvents>>[number];
 type EventRow = { event: Event; calendar: string; writable: boolean };
 type CalendarState = 'loading' | 'permission' | 'settings' | 'unavailable' | EventRow[];
-const eventKey = (e: Event) => JSON.stringify([e.calendarId, e.id, new Date(e.startDate).getTime()]);
 
 async function monthEvents(month: Date): Promise<CalendarState> {
   try {
@@ -30,15 +31,11 @@ async function monthEvents(month: Date): Promise<CalendarState> {
   } catch { return 'unavailable'; }
 }
 
-function when(event: Event) {
-  return new Date(event.startDate).toLocaleString([], event.allDay
-    ? { dateStyle: 'medium' } : { dateStyle: 'medium', timeStyle: 'short' }) + (event.allDay ? ' · All day' : '');
-}
-
 export function CalendarManager({ close, changed }: { close: () => void; changed: () => void }) {
   const [month, setMonth] = useState(() => monthWindow(new Date()).start);
   const [rows, setRows] = useState<CalendarState>('loading');
   const [jump, setJump] = useState('');
+  const [search, setSearch] = useState('');
   const [notice, setNotice] = useState('');
   const [selected, setSelected] = useState<EventRow>();
   const [busy, setBusy] = useState(false);
@@ -54,6 +51,8 @@ export function CalendarManager({ close, changed }: { close: () => void; changed
     void load();
     return () => { pending.latest++; };
   }, [load]);
+  const filtered = Array.isArray(rows) ? rows.filter(row => !search.trim() ||
+    calendarSearchScore(search, row.event.title || '', row.event.location, row.calendar, row.event.notes) > 0) : [];
   const showMonth = (value: Date) => {
     if (action.current) return;
     setSelected(undefined);
@@ -98,6 +97,27 @@ export function CalendarManager({ close, changed }: { close: () => void; changed
     [{ text: 'Cancel', style: 'cancel' }, { text: 'Remove event', style: 'destructive', onPress: () => { void modify(row, true); } }],
   );
   const dismiss = () => { if (!action.current) close(); };
+  const add = async () => {
+    if (action.current) return;
+    action.current = true;
+    setBusy(true);
+    setNotice('');
+    try {
+      const calendars = await Calendar.getCalendars(Calendar.EntityTypes.EVENT);
+      let preferred: (typeof calendars)[number] | undefined;
+      try { preferred = Calendar.getDefaultCalendarSync(); } catch {}
+      const writable = calendars.find(c => c.allowsModifications && c.id === preferred?.id) ?? calendars.find(c => c.allowsModifications);
+      if (!writable) { setNotice('No writable calendar is available on this phone.'); return; }
+      const now = new Date();
+      const date = now.getMonth() === month.getMonth() && now.getFullYear() === month.getFullYear() ? now : month;
+      const start = new Date(date.getFullYear(), date.getMonth(), date.getDate(), date === now ? now.getHours() + 1 : 9);
+      const result = await writable.addEventWithForm({ startDate: start, endDate: new Date(start.getTime() + 3600000) });
+      if (result.action === 'saved') setNotice('Event added.');
+      await load();
+      changed();
+    } catch { setNotice('Couldn’t open the calendar form. Check calendar access and try again.'); }
+    finally { action.current = false; setBusy(false); }
+  };
   const jumpToMonth = () => {
     const date = calendarDate(`${jump.trim()}-01`);
     if (!date) { setNotice('Enter a month in YYYY-MM format.'); return; }
@@ -110,7 +130,10 @@ export function CalendarManager({ close, changed }: { close: () => void; changed
       <SafeAreaView style={{ flex: 1, backgroundColor: '#090916', paddingHorizontal: 16, paddingTop: 8, gap: 12 }}>
         <View style={[S.row, { justifyContent: 'space-between' }]}>
           <Text style={S.h2} accessibilityRole="header">Calendar</Text>
-          <Btn title="Done" kind="ghost" disabled={busy} onPress={dismiss} />
+          <View style={[S.row, { gap: 5 }]}>
+            <Btn title="New event" icon="add" disabled={busy || !Array.isArray(rows)} onPress={() => { void add(); }} />
+            <Btn title="Done" kind="ghost" disabled={busy} onPress={dismiss} />
+          </View>
         </View>
         <View style={[S.row, { justifyContent: 'space-between' }]}>
           <Pressable disabled={busy} accessibilityRole="button" accessibilityLabel="Previous month" hitSlop={4} style={{ padding: 12 }}
@@ -127,11 +150,15 @@ export function CalendarManager({ close, changed }: { close: () => void; changed
           <Btn title="This month" kind="ghost" disabled={busy} onPress={() => showMonth(monthWindow(new Date()).start)} />
         </View>
         {!!notice && <Text style={S.dim} accessibilityLiveRegion="polite">{notice}</Text>}
+        {Array.isArray(rows) && <TextInput accessibilityLabel="Search events in this month" placeholder="Search this month" placeholderTextColor={C.sub}
+          value={search} onChangeText={value => { setSelected(undefined); setSearch(value); }} editable={!busy}
+          style={[S.body, { padding: 10, borderWidth: 1, borderColor: C.line, borderRadius: 12 }]} />}
         {selected && (
           <Glass style={{ padding: 12, gap: 8 }}>
             <Text style={S.h2}>{selected.event.title || 'Untitled event'}</Text>
             <Text style={S.dim}>{when(selected.event)} · {selected.calendar}</Text>
             {selected.event.location ? <Text style={S.body}>{selected.event.location}</Text> : null}
+            {selected.event.notes ? <Text style={S.body} numberOfLines={4}>{selected.event.notes}</Text> : null}
             {selected.writable ? (
               <View style={[S.row, { flexWrap: 'wrap', gap: 8 }]}>
                 <Btn title="Edit event" icon="create-outline" disabled={busy} onPress={() => { void modify(selected, false); }} />
@@ -142,9 +169,9 @@ export function CalendarManager({ close, changed }: { close: () => void; changed
           </Glass>
         )}
         {Array.isArray(rows) ? (
-          <FlatList data={rows} keyExtractor={r => eventKey(r.event)} keyboardShouldPersistTaps="handled"
+          <FlatList data={filtered} keyExtractor={r => eventKey(r.event)} keyboardShouldPersistTaps="handled"
             contentContainerStyle={{ gap: 8, paddingBottom: 16 }}
-            ListEmptyComponent={<Text style={S.dim}>No events this month.</Text>}
+            ListEmptyComponent={<Text style={S.dim}>{search.trim() ? 'No matching events this month.' : 'No events this month.'}</Text>}
             renderItem={({ item }) => (
               <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setNotice(''); setSelected(item); }}>
                 <Glass radius={14} style={{ padding: 12, gap: 4 }}>

@@ -1,6 +1,7 @@
 /** What's coming up: calendar events and unfinished reminders for the next few days, spoken naturally. */
 import * as Calendar from 'expo-calendar';
 import { calendarWindow } from './calendarRange';
+import { calendarSearchScore } from './calendarEventCore';
 
 const day = (d: Date) => {
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -46,8 +47,10 @@ export async function agendaItems(days = 7, access?: { calendar: boolean; remind
   return items.sort((a, b) => a.when.getTime() - b.when.getTime());
 }
 
-export async function calendarAnswer(from: string, through?: string, query?: string, offset = 0): Promise<string> {
-  const window = calendarWindow(from, through);
+export async function calendarAnswer(from?: string, through?: string, query?: string, offset = 0): Promise<string> {
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const future = new Date(today); future.setDate(future.getDate() + 120);
+  const window = from ? calendarWindow(from, through) : { start: today, end: future };
   if (!window) return 'Choose a valid calendar range of up to one year.';
   try {
     const access = await Calendar.getCalendarPermissions();
@@ -55,16 +58,27 @@ export async function calendarAnswer(from: string, through?: string, query?: str
     if (!permission.granted) return 'Calendar access is needed. Open Home, then Manage calendar to check access.';
     const calendars = await Calendar.getCalendars(Calendar.EntityTypes.EVENT);
     const names = new Map(calendars.map(c => [c.id, c.title]));
-    const term = query?.trim().toLocaleLowerCase();
+    const term = query?.trim();
     const events = (calendars.length ? await Calendar.listEvents(calendars, window.start, window.end) : [])
-      .filter(e => !term || [e.title, e.location, names.get(e.calendarId)].some(v => v?.toLocaleLowerCase().includes(term)))
-      .sort((a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime());
-    if (!events.length) return 'No matching events on the calendars available on this phone for those dates.';
+      .map(event => ({ event, score: term ? calendarSearchScore(term, event.title || '', event.location, names.get(event.calendarId), event.notes) : 1 }))
+      .filter(row => row.score > 0)
+      .sort((a, b) => b.score - a.score || new Date(a.event.startDate).getTime() - new Date(b.event.startDate).getTime())
+      .map(row => row.event);
+    if (!events.length) return from ? 'No matching events on the calendars available on this phone for those dates.'
+      : 'No matching events in the next 120 days. Give a specific date range to check earlier or later events.';
     const date = (value: string | Date) => new Date(value).toLocaleDateString([], { dateStyle: 'full' });
-    const rows = events.slice(offset, offset + 20).map(e =>
-      `${date(e.startDate)} · ${e.allDay ? 'All day' : time(new Date(e.startDate))} · ${e.title || 'Untitled event'} · ${names.get(e.calendarId) ?? 'Calendar'}`);
+    const rows = events.slice(offset, offset + 20).map(e => {
+      const start = new Date(e.startDate), end = new Date(e.endDate);
+      const inclusiveEnd = e.allDay && end.getHours() === 0 && end.getMinutes() === 0 && end.getTime() > start.getTime()
+        ? new Date(end.getTime() - 1) : end;
+      const startLabel = `${date(start)}${e.allDay ? ' (all day)' : ' at ' + time(start)}`;
+      const endLabel = !Number.isFinite(end.getTime()) || end <= start ? '' : e.allDay
+        ? (inclusiveEnd.toDateString() === start.toDateString() ? '' : ` through ${date(inclusiveEnd)}`)
+        : ` to ${end.toDateString() === start.toDateString() ? '' : date(end) + ' at '}${time(end)}`;
+      return `${startLabel}${endLabel} · ${e.title || 'Untitled event'} · ${names.get(e.calendarId) ?? 'Calendar'}`;
+    });
     const next = offset + rows.length;
-    return [`${events.length} event(s) found. Showing ${rows.length ? offset + 1 : 0}–${next}.`, ...rows,
+    return [`${events.length} event(s) found${from ? '' : ' in the next 120 days'}. Showing ${rows.length ? offset + 1 : 0}–${next}.`, ...rows,
       next < events.length ? `More events available. Use offset ${next} for the next page.` : ''].filter(Boolean).join('\n');
   } catch {
     return 'Couldn’t read the events. In Home → Manage calendar, check that Alice has Full Access.';

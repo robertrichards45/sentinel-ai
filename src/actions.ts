@@ -35,6 +35,7 @@ import { restartLiveSoon } from './liveRestart';
 import { respond } from './ai';
 import { readJson, writeJson } from './storage';
 import { agendaText, calendarAnswer } from './agenda';
+import { changeCalendarEvent } from './calendarEvents';
 import {calendarWrite} from './calendarWriteQueue';
 import { strictCalendarConflicts } from './calendarConflictCore';
 import { assignments } from './assignments';
@@ -118,7 +119,8 @@ const fmt = (iso?: string) => (iso ? new Date(iso).toLocaleString() : 'no time s
 /** Runs one action. Returns a short sentence to speak about the outcome (truthful). */
 /** Every action Alice takes is logged (with what came of it), so "why did you do that?" has an answer. */
 function executeAction(a: Action,ctx?:ActionContext): Promise<string> {
-  return a.type==='event'?calendarWrite(()=>runActionInner(a,ctx)):runActionInner(a,ctx);
+  return a.type==='event'||a.type==='calendar_update'||a.type==='calendar_remove'
+    ? calendarWrite(()=>runActionInner(a,ctx)):runActionInner(a,ctx);
 }
 export async function runAction(a: Action,ctx?:ActionContext): Promise<string> {
   if(isolated(getSettings()))return 'Actions are disabled in isolated conversation. Switch to personal conversation to use assistant tools.';
@@ -130,6 +132,7 @@ export async function runAction(a: Action,ctx?:ActionContext): Promise<string> {
   return out;
 }
 function logAction(a: Action, result: string) {
+  if (a.type === 'calendar_update' || a.type === 'calendar_remove') return;
   if (a.type === 'roster_add' || a.type === 'roster_list') return;
   if (isolated(getSettings())||!getSettings().memoryEnabled||getSettings().privacyMode||memoryApproval(a)) return;
   const { type, ...rest } = a as any;
@@ -417,7 +420,11 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'glasses_status':
       return glassesStatusText();
     case 'agenda':
-      return a.from ? calendarAnswer(a.from, a.through, a.query, a.offset) : agendaText(a.days ?? 7);
+      return a.from || a.query ? calendarAnswer(a.from, a.through, a.query, a.offset) : agendaText(a.days ?? 7);
+    case 'calendar_update':
+    case 'calendar_remove':
+      return changeCalendarEvent(a, a.type === 'calendar_update' ? a : null,
+        (title, description) => confirm(title, description, ctx ?? { isCurrent: () => current(ctx) }, true));
     case 'set_mode':
       await updateSettings({ activeMode: a.mode });
       return `Switched to ${a.mode} mode.`;

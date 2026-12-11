@@ -7,6 +7,7 @@ import {validStyle,validLength,type ResponseStyle,type ResponseLength} from './r
 import { validDue, AssignmentStatus,AssignmentPriority,assignmentPriorities } from './assignmentCore';
 import { rosterInput, type RosterInput, type RosterKind } from './rosterCore';
 import { calendarDate } from './calendarRange';
+import { checkedCalendarChange, checkedCalendarTarget, type CalendarChange, type CalendarTarget } from './calendarEventCore';
 
 import { WatchKind,watchKinds,validDays } from './watchCore';
 
@@ -87,6 +88,8 @@ export type Action =
   | { type: 'find_spot'; label?: string }
   | { type: 'glasses_status' }
   | { type: 'agenda'; days?: number; from?: string; through?: string; query?: string; offset?: number }
+  | ({ type: 'calendar_update' } & CalendarTarget & CalendarChange)
+  | ({ type: 'calendar_remove' } & CalendarTarget)
   | { type: 'set_mode'; mode: string }
   | { type: 'document'; title: string; format: 'pdf' | 'text'; content: string };
 
@@ -215,9 +218,18 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
       return { type: 'weather', ...(place ? { place } : {}), ...(Number.isFinite(d) && d >= 1 && d <= 7 ? { days: Math.round(d) } : {}) };
     }
     case 'glasses_status': return { type: 'glasses_status' };
+    case 'calendar_remove': {
+      const target = checkedCalendarTarget(a);
+      return target ? { type: 'calendar_remove', ...target } : null;
+    }
+    case 'calendar_update': {
+      const target = checkedCalendarTarget(a), change = checkedCalendarChange(a);
+      return target && change ? { type: 'calendar_update', ...target, ...change } : null;
+    }
     case 'agenda': {
       if (a.from !== undefined || a.through !== undefined || a.query !== undefined || a.offset !== undefined) {
-        if (typeof a.from !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(a.from)) return null;
+        if (a.from !== undefined && (typeof a.from !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(a.from))) return null;
+        if (a.from === undefined && (!str(a.query, 120) || a.through !== undefined)) return null;
         if (a.through !== undefined && (typeof a.through !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(a.through))) return null;
         if (a.query !== undefined && (typeof a.query !== 'string' || a.query.length > 120)) return null;
         if (a.offset !== undefined && (!Number.isSafeInteger(a.offset) || a.offset < 0)) return null;
@@ -320,6 +332,9 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"glasses_status"}
 {"type":"agenda","days":7}   what's coming up (calendar + reminders)
 {"type":"agenda","from":"YYYY-MM-DD","through":"YYYY-MM-DD","query":"optional title/location/calendar name","offset":0}   events on a specific day or range, past or future. Omit through for one date. To see the next page use the offset from the result.
+{"type":"agenda","query":"person surname or event words"}   find an event by remembered words without needing its exact name. With no dates this searches the next 120 days. Use the most distinctive words from the request, such as a surname. Report the actual title found and ask if several candidates could be meant.
+{"type":"calendar_update","title":"exact current title","date":"YYYY-MM-DD","newTitle":"optional","location":"optional","start":"optional ISO with UTC offset","end":"optional ISO with UTC offset","calendar":"optional exact calendar name","time":"optional existing HH:MM"}   only when asked to change an existing event. Find the exact title and date first. Include only requested edits. Moving the start keeps duration unless an end is specified.
+{"type":"calendar_remove","title":"exact current title","date":"YYYY-MM-DD","calendar":"optional exact name","time":"optional existing HH:MM"}   only when asked to remove one existing event. Find the exact title and date first. The app asks for approval.
 {"type":"set_mode","mode":"<mode id>"}
 {"type":"recall","query":"truck","last":3,"who":"user"}   search past conversations, saved facts or notes. For exact conversation dates include YYYY-MM-DD or YYYY-MM-DD through YYYY-MM-DD in query. Use last only when the user wants a count of recent messages.
 {"type":"shop","item":"dog food","store":"Walmart","fulfillment":"pickup","brand":"Blue Buffalo"}   "order me dog food from Walmart for pickup"; store/brand/fulfillment only if said (she remembers them)
