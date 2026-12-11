@@ -7,3 +7,12 @@ export function cannotInterruptOthers(error: unknown): boolean {
   const text = `${e?.code ?? ''} ${e?.message ?? ''}`;
   return e?.error === 'audio-capture' && (text.includes(String(CANNOT_INTERRUPT_OTHERS)) || /cannot\s*interrupt/i.test(text));
 }
+
+/** Activation failures cannot be resolved by hammering the native recorder. */
+export function activationBlocked(error:unknown):boolean {
+ const e=error as {error?:unknown;code?:unknown;message?:unknown}|null;
+ return e?.error==='audio-capture'&&(cannotInterruptOthers(e)||/561017449|2003329396|insufficient.?priority|session activation failed|failed to activate audio session/i.test(String(e.code??'')+' '+String(e.message??'')));
+}
+export function wakeRecoveryDelay(failures:number):number {
+ return Math.min(300000,5000*2**Math.min(6,Math.max(0,failures-1)));
+}

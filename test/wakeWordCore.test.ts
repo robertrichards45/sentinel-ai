@@ -1,4 +1,4 @@
-import { cannotInterruptOthers } from '../src/wakeWordCore';
+import { cannotInterruptOthers, activationBlocked, wakeRecoveryDelay } from '../src/wakeWordCore';
 
 const check = (name: string, ok: boolean) => {
   if (!ok) throw new Error(`FAIL: ${name}`);
@@ -135,3 +135,7 @@ check('daily review reconciliation retains unrelated alarms and one matching req
 check('daily review denial cancels only owned notifications',!reconcileReview(schedule,requests,false).create&&reconcileReview(schedule,requests,false).cancel.length===3);
 check('daily review change schedules replacement',reconcileReview({...schedule,hour:10},requests,true).create);
 check('daily review invalid hour rejected',!validReview({...schedule,hour:24}));
+
+check('all logged audio activation errors defer recovery', ['Session activation failed','OSStatus error 560557684','com.apple.coreaudio.avfaudio error 2003329396','[InsufficientPriority] Failed to activate audio session, code: 561017449'].every(message=>activationBlocked({error:'audio-capture',message})));
+check('ordinary recognition and network errors do not trigger activation restriction', !activationBlocked({error:'network',message:'Session activation failed'})&&!activationBlocked({error:'no-speech'}));
+check('wake recovery delay increases and is bounded', wakeRecoveryDelay(1)===5000&&wakeRecoveryDelay(2)===10000&&wakeRecoveryDelay(100)===300000);

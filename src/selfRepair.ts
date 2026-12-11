@@ -31,7 +31,7 @@ function tick() {
     else if (live.state === 'connecting' && age > 25000) { live.stop(); fixed('live-stuck-connecting', { age }); }
     else if (live.state === 'speaking' && age > 120000) { live.cutOff(); fixed('live-stuck-speaking', { age }); }
     const w = wakeWordHealth();
-    if (getSettings().heyAlice && w.enabled && !w.running && !w.busy && !w.paused && w.idleMs > 20000) { restartWakeWord(); fixed('wake-word-restart', { idleMs: w.idleMs }); }
+    if (getSettings().heyAlice && w.enabled && !w.running && !w.busy && !w.paused && w.idleMs > 20000) { if(restartWakeWord()) fixed('wake-word-restart', { idleMs: w.idleMs }); }
     if (glasses.wantsConnection && glasses.state === 'error') { glasses.connect().catch(() => {}); fixed('glasses-reconnect'); }
   } catch (e: any) { note('self-repair-error', { msg: String(e?.message ?? e) }); }
 }
@@ -51,7 +51,7 @@ export async function selfCheck(): Promise<string> {
   await perm('contacts', () => contactsPerm());
   await perm('notifications', () => Notifications.getPermissionsAsync());
   if (live.state === 'thinking' || live.state === 'connecting') { await live.stop(); did.push('restarted a stuck conversation'); }
-  if (getSettings().heyAlice) { restartWakeWord(); did.push('restarted Hey Alice'); }
+  if (getSettings().heyAlice) { if(restartWakeWord()) did.push('requested Hey Alice recovery'); else if(wakeWordHealth().paused) bad.push('Hey Alice audio access temporarily unavailable'); }
   if (glasses.wantsConnection && glasses.state !== 'connected') { glasses.connect().catch(() => {}); did.push('reconnecting the glasses'); }
   else if (glasses.state === 'connected') { ok.push('glasses'); try { (glasses as any).syncAudio?.(true); did.push('re-sent the glasses headphones setup'); } catch {} }
   note('self-check', { ok: ok.length, bad, did, fixesSoFar: fixes, offline: offlineNow() });
