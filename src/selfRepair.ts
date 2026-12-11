@@ -21,19 +21,37 @@ import { checkNet, offlineNow } from './netState';
 import { wakeWordHealth, restartWakeWord } from './wakeWord';
 import { note, flushDiary } from './diary';
 
-let fixes = 0;
-const fixed = (what: string, d: Record<string, unknown> = {}) => { fixes++; note('self-repair', { what, ...d }); };
-
-function tick() {
-  try {
-    const age = Date.now() - live.stateSince;
-    if (live.state === 'thinking' && age > 30000) { live.cutOff(); fixed('live-stuck-thinking', { age }); }
-    else if (live.state === 'connecting' && age > 25000) { live.stop(); fixed('live-stuck-connecting', { age }); }
-    else if (live.state === 'speaking' && age > 120000) { live.cutOff(); fixed('live-stuck-speaking', { age }); }
-    const w = wakeWordHealth();
-    if (getSettings().heyAlice && w.enabled && !w.running && !w.busy && !w.paused && w.idleMs > 20000) { if(restartWakeWord()) fixed('wake-word-restart', { idleMs: w.idleMs }); }
-    if (glasses.wantsConnection && glasses.state === 'error') { glasses.connect().catch(() => {}); fixed('glasses-reconnect'); }
-  } catch (e: any) { note('self-repair-error', { msg: String(e?.message ?? e) }); }
+import {RepairLedger,REPAIR_CODES,type RepairComponent} from './repairCore';
+const ledger=new RepairLedger();
+export const repairSnapshot=()=>ledger.snapshot();
+let fixes=0;
+function recover(component:RepairComponent,_what:string,action:()=>boolean|void|Promise<unknown>,verify:()=>boolean){
+ if(!ledger.begin(component,Date.now()))return;
+ const finish=(outcome:'verified'|'failed'|'deferred')=>{
+  const result=ledger.finish(component,outcome,Date.now());
+  if(!result)return;
+  if(outcome==='verified')fixes++;
+  note('repair-outcome',{code:REPAIR_CODES[component],attempt:result.attempts,count:result.failures,success:outcome==='verified',status:outcome==='verified'?1:outcome==='failed'?2:3});
+ };
+ Promise.resolve().then(action).then(accepted=>{
+  if(accepted===false){finish('deferred');return;}
+  setTimeout(()=>{try{finish(verify()?'verified':'failed');}catch{finish('failed');}},5000);
+ },()=>finish('failed'));
+ setTimeout(()=>finish('failed'),30000);
+ note('repair-attempt',{code:REPAIR_CODES[component]});
+}
+function tick(){
+ try{
+  const age=Date.now()-live.stateSince;
+  if((live.state==='thinking'&&age>30000)||(live.state==='connecting'&&age>25000)||(live.state==='speaking'&&age>120000)){
+   recover('live','live-stalled',()=>live.stop(),()=>live.state==='off');
+  }
+  const w=wakeWordHealth();
+  if(getSettings().heyAlice&&w.enabled&&!w.running&&!w.busy&&!w.paused&&w.idleMs>20000)
+   recover('wake','wake-word-restart',()=>restartWakeWord(),()=>wakeWordHealth().running);
+  if(glasses.wantsConnection&&glasses.state==='error')
+   recover('glasses','glasses-reconnect',()=>glasses.connect(),()=>glasses.state==='connected');
+ }catch{note('self-repair-error');}
 }
 setInterval(tick, 15000);
 
