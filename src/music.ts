@@ -28,7 +28,20 @@ export async function playAppleMusic(query: string): Promise<string | null> {
   return `${r.term} isn't in your library, so I opened it in Apple Music. Tap play, or add it to your library and next time I'll play it straight away.`;
 }
 
+export async function listApplePlaylists(): Promise<string> {
+  if (!AliceMusic?.listPlaylists) return 'This installed build does not support playlist discovery. Update Alice on your iPhone first.';
+  const ok=await AliceMusic.authorize().catch(()=>false);
+  if(!ok)return 'Allow Media & Apple Music access for Alice in iPhone Settings.';
+  const result=await AliceMusic.listPlaylists().catch(()=>null);
+  if(!result)return 'I could not read the Apple Music library. Try again.';
+  if(!result.authorized)return 'Apple Music library access is not authorized.';
+  if(!result.playlists.length)return 'Apple Music returned no playlists in the library available to Alice. Check Sync Library and that your playlists are saved.';
+  const names=result.playlists.slice(0,20).map(p=>p.name+' ('+p.count+' tracks)').join('; ');
+  return 'I can see '+result.total+' Apple Music playlists. '+names+(result.total>20?'; showing the first 20. Ask me to play one by name.':'.');
+}
+
 export async function musicControl(command: string): Promise<string> {
+  if(command==='list_playlists')return listApplePlaylists();
   if (!AliceMusic) return Platform.OS === 'android' ? "On Android, use the music app's own controls or your glasses button for pause and skip. I can start any song for you." : "This version can't control music yet.";
   if (command === 'now_playing') {
     const n = await AliceMusic.nowPlaying().catch(() => null);
