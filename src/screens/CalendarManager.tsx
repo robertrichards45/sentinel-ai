@@ -43,22 +43,23 @@ export function CalendarManager({ close, changed }: { close: () => void; changed
   const [selected, setSelected] = useState<EventRow>();
   const [busy, setBusy] = useState(false);
   const action = useRef(false);
-  const current = useRef(0);
+  const requests = useRef({ latest: 0 });
   const load = useCallback(async () => {
-    const id = ++current.current;
+    const id = ++requests.current.latest;
     const result = await monthEvents(month);
-    if (id === current.current) setRows(result);
+    if (id === requests.current.latest) setRows(result);
   }, [month]);
   useEffect(() => {
+    const pending = requests.current;
     void load();
-    return () => { current.current++; };
+    return () => { pending.latest++; };
   }, [load]);
   const showMonth = (value: Date) => {
     if (action.current) return;
     setSelected(undefined);
     setNotice('');
     if (value.getTime() === month.getTime()) return;
-    current.current++;
+    requests.current.latest++;
     setRows('loading');
     setMonth(value);
   };

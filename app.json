@@ -103,7 +103,7 @@
       [
         "expo-calendar",
         {
-          "calendarPermission": "Alice adds calendar events you ask for, after you confirm.",
+          "calendarPermission": "Alice reads your calendars and lets you add, edit, or remove events you choose.",
           "remindersPermission": "Alice creates reminders you ask for, after you confirm."
         }
       ],
