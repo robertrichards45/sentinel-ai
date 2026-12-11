@@ -43,6 +43,17 @@ import {RepairLedger,REPAIR_CODES,type RepairComponent} from './repairCore';
 const ledger=new RepairLedger();
 export const repairSnapshot=()=>ledger.snapshot();
 let fixes=0;
+export async function repairStatus():Promise<string>{
+ await checkpointLoad;
+ const events=diaryEvents();
+ const latest=new Map<number,{t:number;status:number}>();
+ for(const e of events){const code=e.d?.code,status=e.d?.status;if(e.k==='repair-outcome'&&typeof code==='number'&&[1,2,3].includes(code)&&typeof status==='number'&&[1,2,3].includes(status)){const old=latest.get(code);if(!old||e.t>=old.t)latest.set(code,{t:e.t,status});}}
+ const labels:Record<number,string>={1:'wake word',2:'live conversation',3:'glasses'};
+ const records=[...latest].map(([code,r])=>labels[code]+': '+(r.status===1?(code===2?'stalled session closed; new conversation not verified':'recovery observed at the time of the check'):r.status===2?'attempt failed':'deferred')+' ('+new Date(r.t).toLocaleString()+')');
+ const pending=ledger.snapshot().filter(r=>r.outcome==='pending').map(r=>r.component);
+ const problems=problemRegister(events);
+ return ['Repair evidence, not a guarantee of current health.',records.length?records.join('; '):'No verified repair outcomes in the retained diary.',pending.length?'Pending: '+pending.join(', '):'',checkpoint.quarantined.length?'Isolated checks: '+checkpoint.quarantined.join(', '):'',problems.length?'Recorded problem categories (not proof they are still active): '+problems.map(p=>p.code).join(', '):'','Software upgrades are not performed by runtime diagnostics. I cannot confirm everything is fixed.'].filter(Boolean).join(' ');
+}
 let diagnosticRun:Promise<string>|null=null;
 function recover(component:RepairComponent,_what:string,action:()=>boolean|void|Promise<unknown>,verify:()=>boolean){
  if(!ledger.begin(component,Date.now()))return;
