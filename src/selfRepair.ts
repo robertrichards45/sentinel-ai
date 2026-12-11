@@ -19,21 +19,40 @@ import { glasses } from './ble';
 import { getSettings } from './settings';
 import { checkNet, offlineNow } from './netState';
 import { wakeWordHealth, restartWakeWord } from './wakeWord';
-import { note, flushDiary } from './diary';
+import { note, flushDiary, diaryEvents } from './diary';
+import {problemRegister} from './problemCore';
 
-let fixes = 0;
-const fixed = (what: string, d: Record<string, unknown> = {}) => { fixes++; note('self-repair', { what, ...d }); };
-
-function tick() {
-  try {
-    const age = Date.now() - live.stateSince;
-    if (live.state === 'thinking' && age > 30000) { live.cutOff(); fixed('live-stuck-thinking', { age }); }
-    else if (live.state === 'connecting' && age > 25000) { live.stop(); fixed('live-stuck-connecting', { age }); }
-    else if (live.state === 'speaking' && age > 120000) { live.cutOff(); fixed('live-stuck-speaking', { age }); }
-    const w = wakeWordHealth();
-    if (getSettings().heyAlice && w.enabled && !w.running && !w.busy && !w.paused && w.idleMs > 20000) { if(restartWakeWord()) fixed('wake-word-restart', { idleMs: w.idleMs }); }
-    if (glasses.wantsConnection && glasses.state === 'error') { glasses.connect().catch(() => {}); fixed('glasses-reconnect'); }
-  } catch (e: any) { note('self-repair-error', { msg: String(e?.message ?? e) }); }
+import {RepairLedger,REPAIR_CODES,type RepairComponent} from './repairCore';
+const ledger=new RepairLedger();
+export const repairSnapshot=()=>ledger.snapshot();
+let fixes=0;
+function recover(component:RepairComponent,_what:string,action:()=>boolean|void|Promise<unknown>,verify:()=>boolean){
+ if(!ledger.begin(component,Date.now()))return;
+ const finish=(outcome:'verified'|'failed'|'deferred')=>{
+  const result=ledger.finish(component,outcome,Date.now());
+  if(!result)return;
+  if(outcome==='verified')fixes++;
+  note('repair-outcome',{code:REPAIR_CODES[component],attempt:result.attempts,count:result.failures,success:outcome==='verified',status:outcome==='verified'?1:outcome==='failed'?2:3});
+ };
+ Promise.resolve().then(action).then(accepted=>{
+  if(accepted===false){finish('deferred');return;}
+  setTimeout(()=>{try{finish(verify()?'verified':'failed');}catch{finish('failed');}},5000);
+ },()=>finish('failed'));
+ setTimeout(()=>finish('failed'),30000);
+ note('repair-attempt',{code:REPAIR_CODES[component]});
+}
+function tick(){
+ try{
+  const age=Date.now()-live.stateSince;
+  if((live.state==='thinking'&&age>30000)||(live.state==='connecting'&&age>25000)||(live.state==='speaking'&&age>120000)){
+   recover('live','live-stalled',()=>live.stop(),()=>live.state==='off');
+  }
+  const w=wakeWordHealth();
+  if(getSettings().heyAlice&&w.enabled&&!w.running&&!w.busy&&!w.paused&&w.idleMs>20000)
+   recover('wake','wake-word-restart',()=>restartWakeWord(),()=>wakeWordHealth().running);
+  if(glasses.wantsConnection&&glasses.state==='error')
+   recover('glasses','glasses-reconnect',()=>glasses.connect(),()=>glasses.state==='connected');
+ }catch{note('self-repair-error');}
 }
 setInterval(tick, 15000);
 
@@ -50,12 +69,13 @@ export async function selfCheck(): Promise<string> {
   await perm('location', () => Location.getForegroundPermissionsAsync());
   await perm('contacts', () => contactsPerm());
   await perm('notifications', () => Notifications.getPermissionsAsync());
-  if (live.state === 'thinking' || live.state === 'connecting') { await live.stop(); did.push('restarted a stuck conversation'); }
+  // A diagnostic invoked by a live tool must not cancel its own response.
+  const problems=problemRegister(diaryEvents());
   if (getSettings().heyAlice) { if(restartWakeWord()) did.push('requested Hey Alice recovery'); else if(wakeWordHealth().paused) bad.push('Hey Alice audio access temporarily unavailable'); }
   if (glasses.wantsConnection && glasses.state !== 'connected') { glasses.connect().catch(() => {}); did.push('reconnecting the glasses'); }
   else if (glasses.state === 'connected') { ok.push('glasses'); try { (glasses as any).syncAudio?.(true); did.push('re-sent the glasses headphones setup'); } catch {} }
   note('self-check', { ok: ok.length, bad, did, fixesSoFar: fixes, offline: offlineNow() });
   flushDiary?.();
   const badText = bad.length ? ` Not working: ${bad.join(', ')}.${bad.some((b) => !b.startsWith('my server')) ? ' Turn those on in the iPhone Settings app, under Alice.' : ''}` : '';
-  return `Self-check done. Working: ${ok.join(', ')}.${badText}${did.length ? ` I also ${did.join(', ')}.` : ''} I've logged it for the next update.`;
+  return `Self-check done. Working: ${ok.join(', ')}.${badText}${did.length ? ` I also ${did.join(', ')}.` : ''} Recorded problem categories: ${problems.length?problems.map(p=>p.code+' ('+p.count+')').join(', '):'none in the retained diary'}. Unresolved software defects require a tested update.`;
 }

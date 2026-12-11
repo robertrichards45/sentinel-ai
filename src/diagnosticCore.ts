@@ -1,5 +1,5 @@
 // Only allow fixed event names and numeric/boolean telemetry. Never forward arbitrary text or nested data.
-const EVENTS=new Set(['app-start','app-foreground','app-background','js-error','ai-error','live-error','live-connected','live-resume','tool-loop','translator-blocked','learned','learn-error','foresight','wake-word','offline-heard','offline-button','stream-no-reply','reply-timing','glasses-turn-error']);
+const EVENTS=new Set(['app-start','app-foreground','app-background','js-error','ai-error','live-error','live-connected','live-resume','tool-loop','translator-blocked','learned','learn-error','foresight','wake-word','offline-heard','offline-button','stream-no-reply','reply-timing','glasses-turn-error','repair-attempt','repair-outcome','live-barge-in']);
 const NUMBERS=new Set(['ms','chars','count','dropped','n','duration','elapsed','bytes','frames','attempt','retries','code','status']);
 const BOOLS=new Set(['fatal','ok','success']);
 export function diagnosticSummary(raw:unknown):{t:number;k:string;d?:Record<string,number|boolean>}|null{

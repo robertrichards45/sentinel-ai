@@ -1061,3 +1061,18 @@ import {resolveContact,safePhone,timerSeconds,futureAlarm,selectCancellation,sam
  check('changed notification target invalidates approval',!sameCancellation(t,{...t,title:'Changed'}));
  check('offline cancellation preserves alarm scope',(parseOffline('cancel all alarms') as any)?.action?.kind==='alarm'&&(parseOffline('cancel all alarms') as any)?.action?.all===true&&(parseOffline('cancel my timer') as any)?.action?.all===false);
 }
+
+import {RepairLedger} from '../src/repairCore';
+import {diagnosticRequest,problemRegister} from '../src/problemCore';
+{
+ const l=new RepairLedger(1000);
+ check('repair ledger prevents overlapping attempts',l.begin('wake',1000)&&!l.begin('wake',1001));
+ check('repair failure applies cooldown',l.finish('wake','failed',2000)?.next===4000&&!l.begin('wake',3999));
+ check('verified repair resets failure count',l.begin('wake',4000)&&l.finish('wake','verified',5000)?.failures===0);
+ check('duplicate completion ignored',l.finish('wake','failed',5001)===null);
+ check('diagnostics recognize natural complaints',diagnosticRequest("why aren't you listening to me")==='audio'&&diagnosticRequest("you wouldn't stop talking")==='interruption'&&diagnosticRequest("you keep cutting out")==='connection');
+ check('diagnostic command routes locally',(parseOffline('work on your problems') as any)?.action?.type==='self_check');
+ check('diagnostics exclude instructional questions',diagnosticRequest('how do I fix yourself')===null);
+ const p=problemRegister([{t:1,k:'wake-error'},{t:2,k:'wake-bg-blocked'},{t:3,k:'user-report',d:{text:'calendar event failed'}}]);
+ check('problem register consolidates repeated failures',p.length===2&&p.find(x=>x.code==='wake-audio')?.count===2);
+}
