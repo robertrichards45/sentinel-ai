@@ -1,4 +1,4 @@
-import {parseStyleChange,responsePolicy} from '../src/responseStyleCore';
+import {parseStyleChange,responsePolicy,splitStyleRequest} from '../src/responseStyleCore';
 import { Buffer } from 'buffer';
 import { GLASSES, glassesInfo } from '../src/glasses/catalog';
 import { markdownToDocx, sheetsToXlsx, slidesToPptx } from '../src/officeCore';
@@ -935,6 +935,18 @@ check('isolated context suppresses automatic learning and proactive review',!may
  check('stop flirtation switches to serious',parseStyleChange('stop flirting')?.style==='serious');
  check('ordinary concise request',parseStyleChange('no long explanations')?.length==='brief');
  check('lighten up switches tone',parseStyleChange('lighten up')?.style==='playful');
+}
+{
+ const serious=splitStyleRequest('Okay, Alice, be serious and tell me what happened');
+ check('compound serious request retains question',serious?.change.style==='serious'&&serious.request==='tell me what happened',serious);
+ const brief=splitStyleRequest('Keep it brief and explain why');
+ check('compound brief request retains question',brief?.change.length==='brief'&&brief.request==='explain why',brief);
+ const professional=splitStyleRequest('Be professional and write this email');
+ check('compound professional writing request',professional?.change.style==='professional'&&professional.request==='write this email',professional);
+ check('compound parser rejects quoted command',splitStyleRequest('Explain "be serious and tell me why"')===null);
+ check('compound parser rejects embedded instruction',splitStyleRequest('My friend told me to be serious and tell him why')===null);
+ check('compound parser keeps standalone preference separate',splitStyleRequest('be serious')===null);
+ check('return to playful tone',parseStyleChange("Let's be playful again")?.style==='playful');
 }
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);
