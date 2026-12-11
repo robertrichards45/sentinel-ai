@@ -115,7 +115,8 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
   if (stopped) return stopped;
 
   const outcomes: string[] = [];
-  const proposed=advisory?[]:mode.id==='general'&&!opts.file&&!opts.imageBase64&&isUpdateRequest(asked)?[{type:'whats_new' as const}]:turn.actions;
+  const spokenStyle=audio&&!opts.file&&!opts.imageBase64?parseStyleChange(asked):null;
+  const proposed=spokenStyle?[{type:'response_style' as const,...spokenStyle}]:advisory?[]:mode.id==='general'&&!opts.file&&!opts.imageBase64&&isUpdateRequest(asked)?[{type:'whats_new' as const}]:turn.actions;
   if(!proposed.length&&turn.reply)await speak(mode.speakFull||opts.file?turn.reply:turn.reply.slice(0,1200),undefined,mode.id);
   for (const a of proposed) {
     ensureRemote();
