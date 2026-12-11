@@ -1,4 +1,4 @@
-import {parseStyleChange,responsePolicy,splitStyleRequest,personalityDelivery} from '../src/responseStyleCore';
+import {parseStyleChange,responsePolicy,splitStyleRequest,personalityDelivery,temporaryStyle,effectiveStyle} from '../src/responseStyleCore';
 import { Buffer } from 'buffer';
 import { GLASSES, glassesInfo } from '../src/glasses/catalog';
 import { markdownToDocx, sheetsToXlsx, slidesToPptx } from '../src/officeCore';
@@ -927,7 +927,7 @@ check('isolated context suppresses automatic learning and proactive review',!may
  check('quoted style command not applied',parseStyleChange('what does "be serious" mean?')===null);
  check('serious policy bans banter',responsePolicy('serious','brief').includes('No jokes'));
  check('bold policy remains non-graphic',responsePolicy('bold','auto').includes('non-graphic'));
- check('detail remains independently selectable',parseStyleChange('give me more detail')?.length==='detailed');
+ check('detail remains independently selectable',temporaryStyle('give me more detail')?.length==='detailed');
 }
 {
  check('natural serious request',parseStyleChange('I need you to be more serious')?.style==='serious');
@@ -957,6 +957,17 @@ check('isolated context suppresses automatic learning and proactive review',!may
  check('serious delivery suppresses laughter',personalityDelivery('serious').includes('no teasing'));
  check('playful delivery permits natural inflection',personalityDelivery('playful').includes('lively'));
  check('bold delivery remains context aware',personalityDelivery('bold').includes('neutral delivery'));
+}
+{
+ check('lasting serious preference',parseStyleChange('be serious from now on')?.style==='serious');
+ check('lasting brevity preference',parseStyleChange('always keep your answers short')?.length==='brief');
+ check('one-answer brevity',temporaryStyle('keep this answer short')?.length==='brief');
+ check('one-answer serious tone',temporaryStyle('give me a serious answer to this')?.style==='serious');
+ check('follow-up asks for answer rather than settings change',temporaryStyle('tell me more')?.length==='detailed'&&parseStyleChange('tell me more')===null);
+ check('explicit permanent preference is not temporary',temporaryStyle('always keep your answers short')===null);
+ const saved={responseStyle:'playful' as const,responseLength:'auto' as const};
+ const next=effectiveStyle(saved,{style:'serious',length:'brief'});
+ check('temporary style does not mutate preferences',next.style==='serious'&&next.length==='brief'&&saved.responseStyle==='playful'&&saved.responseLength==='auto');
 }
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);
