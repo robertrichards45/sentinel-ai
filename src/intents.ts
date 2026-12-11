@@ -154,7 +154,7 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
     case 'email_send': { const to = str(a.to, 120), subject = str(a.subject, 200) ?? '', body = str(a.body, 5000); return to && body ? { type: 'email_send', to, subject, body } : null; }
     case 'email_reply': { const body = str(a.body, 5000), w = str(String(a.which ?? ''), 80); return body ? { type: 'email_reply', body, ...(w ? { which: w } : {}) } : null; }
     case 'email_archive': { const w = str(String(a.which ?? ''), 80); return { type: 'email_archive', ...(w ? { which: w } : {}) }; }
-    case 'music_control': { const c = String(a.command ?? '').toLowerCase().replace(/[\s-]+/g, '_'); const map: Record<string, string> = { play: 'resume', unpause: 'resume', skip: 'next', next_song: 'next', back: 'previous', previous_song: 'previous', whats_playing: 'now_playing', what_is_playing: 'now_playing', shuffle: 'shuffle_on' }; const cmd = map[c] ?? c; return ['pause', 'resume', 'next', 'previous', 'restart', 'shuffle_on', 'shuffle_off', 'repeat_on', 'repeat_off', 'stop', 'now_playing'].includes(cmd) ? { type: 'music_control', command: cmd } : null; }
+    case 'music_control': { const c = String(a.command ?? '').toLowerCase().replace(/[\s-]+/g, '_'); const map: Record<string, string> = { play: 'resume', unpause: 'resume', skip: 'next', next_song: 'next', back: 'previous', previous_song: 'previous', whats_playing: 'now_playing', what_is_playing: 'now_playing', shuffle: 'shuffle_on', playlists: 'list_playlists', list_my_playlists: 'list_playlists' }; const cmd = map[c] ?? c; return ['pause', 'resume', 'next', 'previous', 'restart', 'shuffle_on', 'shuffle_off', 'repeat_on', 'repeat_off', 'stop', 'now_playing', 'list_playlists'].includes(cmd) ? { type: 'music_control', command: cmd } : null; }
     case 'home_control': { const c = str(a.command, 300); return c ? { type: 'home_control', command: c } : null; }
     case 'ifttt': { const e = str(a.event, 60); const v = str(a.value, 300); return e ? { type: 'ifttt', event: e, ...(v ? { value: v } : {}) } : null; }
     case 'webhook': { const n = str(a.name, 60); const v = str(a.value, 300); return n ? { type: 'webhook', name: n, ...(v ? { value: v } : {}) } : null; }
@@ -310,7 +310,7 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"home_control","command":"turn off the kitchen lights"}   smart home through Home Assistant (lights, locks, thermostat, garage, TV, car...)
 {"type":"ifttt","event":"start_car"}   request an IFTTT applet by exact event identifier; on-screen confirmation required
 {"type":"webhook","name":"Morning routine"}   request one of the user's exact-name custom connections; on-screen confirmation required
-{"type":"music_control","command":"next"}   Apple Music: pause, resume, next, previous, restart, shuffle_on, shuffle_off, repeat_on, repeat_off, stop, now_playing ("what's playing?")
+{"type":"music_control","command":"next"}   Apple Music: pause, resume, next, previous, restart, shuffle_on, shuffle_off, repeat_on, repeat_off, stop, list_playlists (list my Apple Music playlists), now_playing ("what's playing?")
 {"type":"email_check","query":"from:kylee"}   Gmail: "any new emails?" (no query = unread), or a Gmail search
 {"type":"email_read","which":"2"}   read one from the last list ("read the second one", "read Kylee's")
 {"type":"email_reply","body":"..."}   reply to the email just read — ONLY after reading the reply back to the user and they say send

@@ -43,6 +43,14 @@ public class AliceMusicModule: Module {
       return ["found": false, "reason": "not-in-library"]
     }.runOnQueue(.main)
 
+    AsyncFunction("listPlaylists") { () -> [String: Any] in
+      guard MPMediaLibrary.authorizationStatus() == .authorized else { return ["authorized": false, "playlists": [], "total": 0] }
+      let playlists = (MPMediaQuery.playlists().collections ?? []).compactMap { $0 as? MPMediaPlaylist }
+      let sorted = playlists.sorted { ($0.name ?? "").localizedStandardCompare($1.name ?? "") == .orderedAscending }
+      let entries = sorted.prefix(250).map { ["name": $0.name ?? "Unnamed playlist", "count": $0.items.count] as [String: Any] }
+      return ["authorized": true, "playlists": entries, "total": playlists.count]
+    }.runOnQueue(.main)
+
     AsyncFunction("control") { (command: String) -> Bool in
       switch command {
       case "pause": self.player.pause()

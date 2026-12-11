@@ -25,5 +25,7 @@ check('Home calendar uses the current Expo API', today.includes('Calendar.listEv
 check('conversation composer stays present with guarded send',assist.includes('onSubmitEditing={submitText}')&&assist.includes('disabled={!canSend}')&&assist.includes('accessibilityLabel="Send message"'));
 check('conversation voice state always has a readable label',assist.includes('accessibilityLiveRegion="polite"')&&assist.includes('{status}'));
 check('visual mode retains camera tools',assist.includes('toolsOpen||!!attached||look||mode.wantsImage'));
+check('playlist discovery is available through voice and typed action',live.includes("'list_playlists'")&&intents.includes("'list_playlists'")&&actions.includes('musicControl(a.command)')&&src('music.ts').includes("command==='list_playlists'"));
+check('playlist discovery handles older native builds',src('music.ts').includes('!AliceMusic?.listPlaylists'));
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exitCode = fails ? 1 : 0;
