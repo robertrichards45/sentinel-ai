@@ -44,7 +44,7 @@ type SettingsGroup=typeof SETTINGS_GROUPS[number]['id'];
 export default function Settings({openTraining=false,onTrainingOpened}:{openTraining?:boolean;onTrainingOpened?:()=>void}={}) {
   const s = useSettings();
   const [group,setGroup]=useState<SettingsGroup|null>(null);
-  const scroll=useRef<ScrollView>(null);
+  const scroll=useRef<React.ComponentRef<typeof ScrollView>>(null);
   const openGroup=(id:SettingsGroup|null)=>{tick('select');setGroup(id);scroll.current?.scrollTo({y:0,animated:false});};
   useEffect(()=>{if(openTraining){setGroup('devices');scroll.current?.scrollTo({y:0,animated:false});onTrainingOpened?.();}},[openTraining,onTrainingOpened]);
   useEffect(()=>{if(!group)return;const back=BackHandler.addEventListener('hardwareBackPress',()=>{setGroup(null);scroll.current?.scrollTo({y:0,animated:false});return true;});return()=>back.remove();},[group]);
