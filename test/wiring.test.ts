@@ -16,5 +16,9 @@ check('offline commands all handled', offTypes.every((t) => aCases.has(t)), offT
 check(`typed-chat schema (${new Set(schema).size} actions) all handled`, schema.every((t) => aCases.has(t)), schema.filter((t) => !aCases.has(t)));
 check('new Watchtower tools included', ['watch_draft','watch_review'].every(t=>tools.includes(t)), tools);
 check('no duplicate live tool names', new Set(tools).size === tools.length, tools.filter((t, i) => tools.indexOf(t) !== i));
+const home=src('screens/Home.tsx'),assist=src('screens/Assist.tsx');
+check('home voice action requests listening',home.includes("go('assist');requestListen();")&&assist.includes('onListenRequest('));
+check('home quick prompts use existing ask listener',home.includes("go('assist');requestAsk(text);")&&assist.includes('onAsk('));
+check('home retains daily productivity and monitoring', ['TodayCard','CommandCenterCard','AssignmentCard','WatchtowerCard','PageWatchCard','CouncilCard'].every(name=>home.includes('<'+name)));
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exitCode = fails ? 1 : 0;
