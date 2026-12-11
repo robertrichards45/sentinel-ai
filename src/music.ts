@@ -15,9 +15,15 @@ export async function playAppleMusic(query: string): Promise<string | null> {
   if (!ok) return 'I need access to your music. In the iPhone Settings app, open Alice and turn on Media & Apple Music.';
   const r = parseMusicRequest(query);
   if (!r.term) return 'What should I play?';
-  const res = await AliceMusic.play(r.kind, r.term, r.shuffle).catch(() => ({ found: false } as any));
+  const res = await AliceMusic.play(r.kind, r.term, r.shuffle).catch(() => ({ found: false, reason: 'native-error' } as Awaited<ReturnType<NonNullable<typeof AliceMusic>['play']>>));
   note('music-play', { found: res.found, kind: res.kind });
-  if (res.found) return `Playing ${res.kind === 'playlist' ? `your ${r.term} playlist` : res.kind === 'artist' ? `${res.artist || r.term}${r.shuffle ? ', shuffled' : ''}` : res.kind === 'album' ? `the album ${r.term}` : `${res.title}${res.artist ? ' by ' + res.artist : ''}`}.`;
+  if (res.found && res.kind === 'playlist') return `I requested playback of your ${res.playlistName || r.term} playlist${r.shuffle ? ', shuffled' : ''}${res.count ? ' (' + res.count + ' tracks)' : ''}.`;
+  if (res.reason === 'ambiguous-playlist') return `I found multiple matching playlists: ${(res.matches ?? []).join(', ')}. Which exact playlist should I play?`;
+  if (res.reason === 'empty-playlist') return `I found ${res.playlistName || r.term}, but Apple Music returned no playable library tracks.`;
+  if (res.reason === 'native-error') return 'Apple Music could not complete the request. Try again after checking music access.';
+  if (res.reason === 'permission') return 'Apple Music access is not authorized.';
+  if (r.kind === 'playlist') return `I could not find your ${r.term} playlist in the music library available to Alice. Check the exact playlist name and that it is saved in your Apple Music library.`;
+  if (res.found) return `Playing ${res.kind === 'artist' ? `${res.artist || r.term}${r.shuffle ? ', shuffled' : ''}` : res.kind === 'album' ? `the album ${r.term}` : `${res.title}${res.artist ? ' by ' + res.artist : ''}`}.`;
   await Linking.openURL(`music://music.apple.com/us/search?term=${encodeURIComponent(r.term)}`).catch(() => {});
   return `${r.term} isn't in your library, so I opened it in Apple Music. Tap play, or add it to your library and next time I'll play it straight away.`;
 }
