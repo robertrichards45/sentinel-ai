@@ -1,3 +1,4 @@
+import {parseStyleChange,responsePolicy} from '../src/responseStyleCore';
 import { Buffer } from 'buffer';
 import { GLASSES, glassesInfo } from '../src/glasses/catalog';
 import { markdownToDocx, sheetsToXlsx, slidesToPptx } from '../src/officeCore';
@@ -917,6 +918,16 @@ check('isolated context suppresses automatic learning and proactive review',!may
  for(const [request,term] of cases){const p=parseMusicRequest(request);check('playlist name preserved: '+request,p.kind==='playlist'&&p.term===term,p);}
  check('shuffle preserves literal mix in playlist name',!parseMusicRequest('play my Gym Mix playlist').shuffle);
  check('explicit shuffle works',parseMusicRequest('shuffle my Gym Mix playlist').shuffle);
+}
+{
+ check('serious voice request selects serious and brief',parseStyleChange('Okay, Alice, be more serious')?.style==='serious'&&parseStyleChange('be more serious')?.length==='brief');
+ check('playful conversational request',parseStyleChange("Okay, let's be playful")?.style==='playful');
+ check('flirty conversational request',parseStyleChange('be more flirty')?.style==='flirty');
+ check('bold banter opt-in',parseStyleChange('be a little more suggestive')?.style==='bold');
+ check('quoted style command not applied',parseStyleChange('what does "be serious" mean?')===null);
+ check('serious policy bans banter',responsePolicy('serious','brief').includes('No jokes'));
+ check('bold policy remains non-graphic',responsePolicy('bold','auto').includes('non-graphic'));
+ check('detail remains independently selectable',parseStyleChange('give me more detail')?.length==='detailed');
 }
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);
