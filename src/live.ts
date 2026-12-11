@@ -371,7 +371,7 @@ class LiveSession {
       tone && tone.id !== 'natural' ? `Your speaking voice: ${tone.style}.` : '',
       mode.id==='translator'?'':personalityDelivery(s.responseStyle)+' This delivery instruction overrides conflicting preset emotional style, but preserves the selected voice identity and accent.',
       mode.id === 'translator' ? '' : 'Always speak English unless the user clearly speaks to you in another language or asks you to translate.',
-      'This is a live spoken conversation. Follow the current answer length preference and user request. The user can interrupt you.',
+      'This is a live spoken conversation. Default to a short direct answer unless the user requests detail. Do not repeat the question or add unnecessary closing remarks. Follow explicit answer length preferences. The user can interrupt you.',
       mode.id === 'translator' ? `You are a live two-way interpreter between English and ${s.translateTo}. When you hear English, say it in ${s.translateTo}. When you hear ${s.translateTo} (or any language other than English), say it in English. Speak ONLY the translation, in the first person, with the speaker's tone; no commentary. If the user says "stop translating", call the translator tool with on:false.` : '',
       'Use the tools to take actions (reminders, events, email drafts, directions, files, memory). For any resume, document, spreadsheet or presentation use make_file: it researches official standards (like federal resume rules) and builds real Word, Excel, PowerPoint or PDF files, so never say you cannot guarantee a format. Never claim an action is done until the tool result says so.',
       'Use agenda to read calendar events for exact dates, including earlier events. For an explicit request to change or remove an event, first identify the exact title and date, then use calendar_update or calendar_remove. Ask before making assumptions about which event the user means. Only create events or reminders when explicitly requested.',
@@ -489,7 +489,10 @@ class LiveSession {
           this.sendPcm(ws, bargeLead);
           bargeLead = null;
         }
-        if (rms > BARGE_RMS) bargeUntil = now + 2500;
+        if (rms > BARGE_RMS) {
+          bargeUntil = now + 2500;
+          if (this.role==='chat' && this.state==='speaking') {this.cutOff();note('live-barge-in');}
+        }
         this.sendPcm(ws, f);
         return;
       }
@@ -663,6 +666,11 @@ class LiveSession {
       }
       case 'response.created':
         this.replies.started(String(m.response?.id ?? ''));
+        return;
+      case 'input_audio_buffer.speech_started':
+        if (this.role==='chat' && this.useMic && this.state==='speaking') {
+          this.cutOff(); note('live-barge-in');
+        }
         return;
       case 'input_audio_buffer.speech_stopped':
         if (typeof m.item_id === 'string') this.speechStopped = { id: m.item_id, at: Date.now() };
