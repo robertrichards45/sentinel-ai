@@ -2,6 +2,12 @@
 import type {Action} from './intents';
 export type ActionContext={isCurrent:()=>boolean};
 export const approvalLifetime=60000;
+export function explicitMemoryFact(input: string): string | null {
+  const match = /^(?:(?:hey )?alice[, ]+)?(?:please )?remember(?: that)?[: ,]+([^\r\n]+)$/i.exec(input.trim());
+  const fact = match?.[1].trim();
+  return fact && fact.length <= 1000 && !/[?]$/.test(fact) &&
+    !/^(?:(?:what|when|where|why|how|whether)\b|my (?:parking spot|car)(?:[.!]|$)|this (?:place|spot|location)\b)/i.test(fact) ? fact : null;
+}
 export const approvalValid=(accepted:boolean,current:boolean,foreground:boolean,privateMode:boolean,elapsed:number)=>accepted&&current&&foreground&&!privateMode&&Number.isFinite(elapsed)&&elapsed>=0&&elapsed<approvalLifetime;
 export function memoryApproval(a:Action):{title:string;body:string}|null{
  switch(a.type){

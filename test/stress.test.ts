@@ -78,8 +78,9 @@ const log = Array.from({ length: 20000 }, (_, i) => ({ t: Date.now() - (20000 - 
 const hit = time('recall over 20,000 turns', 600, () => recall(log, 'what color is my Ford F-150'));
 check('recall finds the needle', hit.some((x) => x.text.includes('midnight blue')), hit.slice(0, 2));
 time('last 3 things I said, 20,000 turns', 100, () => recall(log, '', { last: 3, who: 'user' }));
-let m = EMPTY, rejected=0; for (let i = 0; i < 600; i++) {try{m = addFact(m, `fact number ${i} about ${pick(['cars', 'family', 'food'])}`);}catch(e:any){if(String(e?.message).startsWith('Memory is full'))rejected++;else throw e;}}
-check('facts capped without silently evicting older records', m.facts.length===MAX_FACTS&&rejected===600-MAX_FACTS&&m.facts[0].text.startsWith('fact number 0 '), m.facts.length);
+const attempts = MAX_FACTS + 100;
+let m = EMPTY, rejected=0; for (let i = 0; i < attempts; i++) {try{m = addFact(m, `fact number ${i} about ${pick(['cars', 'family', 'food'])}`);}catch(e:any){if(String(e?.message).startsWith('Memory is full'))rejected++;else throw e;}}
+check('facts capped without silently evicting older records', m.facts.length===MAX_FACTS&&rejected===attempts-MAX_FACTS&&m.facts[0].text.startsWith('fact number 0 '), m.facts.length);
 noThrow('forget junk', () => forget(m, '\u0000'.repeat(10)));
 
 console.log('5. Audio: noise gate, resampling, 10 minutes of random sound');

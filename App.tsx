@@ -14,6 +14,7 @@ import Home, { type HomeSection } from './src/screens/Home';
 import Assist from './src/screens/Assist';
 import Media from './src/screens/Media';
 import Memory from './src/screens/Memory';
+import { ActionReview } from './src/screens/ActionReview';
 import Settings from './src/screens/Settings';
 import { loadSettings } from './src/settings';
 import { memory } from './src/memory';
@@ -254,5 +255,5 @@ function Centered({ wide, children }: { wide: boolean; children: React.ReactNode
 }
 
 export default function App() {
-  return <SafeAreaProvider><Shell /></SafeAreaProvider>;
+  return <SafeAreaProvider><Shell /><ActionReview /></SafeAreaProvider>;
 }

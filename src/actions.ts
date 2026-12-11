@@ -12,6 +12,7 @@ import { foresightText } from './foresight';
 import { shop } from './shop';
 import { selfCheck } from './selfRepair';
 import { recallText, logTurn, recentActions } from './convoLog';
+import { dateRange } from './recallCore';
 import { openApp } from './apps';
 import { makeFile } from './makeFile';
 import { learnWord } from './vocab';
@@ -37,6 +38,8 @@ import { agendaText, calendarAnswer } from './agenda';
 import {calendarWrite} from './calendarWriteQueue';
 import { strictCalendarConflicts } from './calendarConflictCore';
 import { assignments } from './assignments';
+import { roster } from './roster';
+import { rosterEntryText } from './rosterCore';
 import { watchtower } from './watchtower';
 import { importedRepwrightStatus } from './repwrightBridge';
 import { goToSleep } from './quiet';
@@ -48,6 +51,7 @@ import * as MailComposer from 'expo-mail-composer';
 import {isolated} from './contextScopeCore';
 import { Action, validateAction } from './intents';
 import {ActionContext,approvalLifetime,memoryApproval,nativeApprovalCurrent} from './actionApprovalCore';
+import { actionReview } from './actionReview';
 import { memory } from './memory';
 import { getSettings, updateSettings, onSettings } from './settings';
 import { glassesStatusText } from './glassesState';
@@ -81,17 +85,18 @@ onSettings(s=>{const next=JSON.stringify([s.privacyMode,isolated(s)]);if(next!==
 AppState.addEventListener('change',st=>{if(st!=='active')approvalRevision++;});
 export async function byVoice<T>(fn:()=>Promise<T>):Promise<T>{voiceDepth++;try{return await fn();}finally{voiceDepth--;}}
 function current(ctx?:ActionContext){return !isolated(getSettings())&&(!ctx||(ctx.isCurrent()&&!getSettings().privacyMode));}
-async function confirm(title:string,msg:string,ctx?:ActionContext):Promise<(()=>boolean)|null>{
+async function confirm(title:string,msg:string,ctx?:ActionContext,inApp=false):Promise<(()=>boolean)|null>{
  if(!ctx&&(!getSettings().confirmActions||voiceDepth>0||AppState.currentState!=='active')){const rev=approvalRevision;return ()=>current(ctx)&&rev===approvalRevision;}
  if(approvalBusy||!current(ctx)||AppState.currentState!=='active')return null;
  approvalBusy=true;const began=Date.now(),rev=approvalRevision;
  try{
-  const yes=await new Promise<boolean>(res=>{
+  const valid=(yes:boolean)=>nativeApprovalCurrent(yes,current(ctx),AppState.currentState==='active',!!ctx&&getSettings().privacyMode,Date.now()-began,rev,approvalRevision);
+  const yes=inApp?await actionReview.request(title,msg,()=>valid(true)):await new Promise<boolean>(res=>{
    let done=false;const finish=(ok:boolean)=>{if(done)return;done=true;clearTimeout(timer);res(ok);};
    const timer=setTimeout(()=>finish(false),approvalLifetime);
    Alert.alert(title,msg,[{text:'Cancel',style:'cancel',onPress:()=>finish(false)},{text:'Confirm',onPress:()=>finish(true)}],{cancelable:true,onDismiss:()=>finish(false)});
   });
-  const guard=()=>nativeApprovalCurrent(yes,current(ctx),AppState.currentState==='active',!!ctx&&getSettings().privacyMode,Date.now()-began,rev,approvalRevision);
+  const guard=()=>valid(yes);
   return guard()?guard:null;
  }finally{approvalBusy=false;}
 }
@@ -125,6 +130,7 @@ export async function runAction(a: Action,ctx?:ActionContext): Promise<string> {
   return out;
 }
 function logAction(a: Action, result: string) {
+  if (a.type === 'roster_add' || a.type === 'roster_list') return;
   if (isolated(getSettings())||!getSettings().memoryEnabled||getSettings().privacyMode||memoryApproval(a)) return;
   const { type, ...rest } = a as any;
   const args = Object.entries(rest).filter(([k]) => k !== 'content').map(([k, v]) => `${k}: ${String(v).slice(0, 60)}`).join(', ');
@@ -137,7 +143,8 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
   const proposal=ctx?memoryApproval(a):null;
   const undoTarget=a.type==='undo_last'?lastMade:null;
   if(a.type==='undo_last'&&!undoTarget)return "There's nothing for me to undo.";
-  const approved=proposal?await confirm(proposal.title,a.type==='undo_last'&&undoTarget?undoTarget.what:proposal.body,ctx):()=>current(ctx);
+  if (a.type === 'remember' && !getSettings().memoryEnabled) return 'Turn on Personal memory in the Memory tab before saving a fact.';
+  const approved=proposal?await confirm(proposal.title,a.type==='undo_last'&&undoTarget?undoTarget.what:proposal.body,ctx,true):()=>current(ctx);
   if(!approved||!approved())return 'Memory or undo action not approved. Nothing was changed.';
   switch (a.type) {
     case 'assignment_create': {
@@ -147,6 +154,13 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'watch_draft': {const r=await watchtower.draft(a);return r.created?'Drafted '+r.rule.title+'. Review and enable it on the Home screen. It is not active.':'A rule with that name already exists; review it on Home.';}
     case 'watch_review': return watchtower.describe();
     case 'assignment_list': return assignments.describe();
+    case 'roster_list': return roster.describe(a);
+    case 'roster_add': {
+      const guard = await confirm('Add this person to the roster?', rosterEntryText(a), ctx, true);
+      if (!guard) return 'Roster entry not approved. Nothing was saved.';
+      await roster.save(a, undefined, guard);
+      return `${a.person} was added to ${a.roster} on ${a.date} as ${a.role}.`;
+    }
     case 'repwright_status': return importedRepwrightStatus();
     case 'assignment_update': {
       const r=await assignments.update(a.ref,a);
@@ -335,7 +349,7 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'recall': {
       if(!getSettings().memoryEnabled)return 'Personal memory is turned off.';
       const transcript=await recallText(a.query,a.last,a.who);
-      if(a.last||a.who==='assistant'||/\b(today|yesterday|last|this week|this month|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.test(a.query))return transcript;
+      if(a.last || a.who === 'assistant' || dateRange(a.query)) return transcript;
       const saved=memory.search(a.query);
       return saved?saved+'\n\nConversation search:\n'+transcript:transcript;
     }

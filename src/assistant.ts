@@ -17,6 +17,7 @@ import {localReviewText} from './commandCenter';
 import {advisoryRequest,isAdvisoryMode,ADVISORY_GUARD,advisoryLabel} from './agentCore';
 import { goToSleep } from './quiet';
 import { voiceStopMode } from './voiceLifecycleCore';
+import { explicitMemoryFact } from './actionApprovalCore';
 
 export type Exchange = { you: string; alice: string; outcomes: string[]; mode: string; t: number; via?: string; ms?: number; sources?: Source[] };
 
@@ -39,7 +40,8 @@ export function offlineAnswer(text: string): string | null {
   if (/\bwhat do you (know|remember) about me\b/.test(t)) {
     if(!getSettings().memoryEnabled)return 'Personal memory is turned off in Settings.';
     const f = memory.get().facts;
-    return f.length ? 'You asked me to remember: ' + f.map((x) => x.text).join('; ') + '.' : 'You have not asked me to remember anything yet.';
+    return f.length ? 'Recently saved facts: ' + f.slice(-12).map(x => x.text).join('; ') +
+      (f.length > 12 ? `. There are ${f.length - 12} more in Memory.` : '.') : 'You have not asked me to remember anything yet.';
   }
   return null;
 }
@@ -84,6 +86,13 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
   const styleChange=!raw&&!opts.imageBase64&&!opts.file&&mode.id!=='translator'?parseStyleChange(you):null;
   if(styleChange){const result=await runAction({type:'response_style',...styleChange});ensureCurrent();await speak(result,undefined,mode.id,true);return {you,alice:result,outcomes:[],mode:mode.id,t:Date.now(),via:'On-device preference'};}
   const local = !raw && !opts.imageBase64 && !opts.file && mode.id === 'general' ? localCommand(you) : null;
+  const fact = !raw && !opts.imageBase64 && !opts.file && mode.id === 'general' ? explicitMemoryFact(you) : null;
+  if (fact && !s.privacyMode) {
+    const result = await runAction({type:'remember', fact},context).catch(e => String(e?.message ?? e));
+    ensureCurrent();
+    await speak(result,undefined,mode.id,true);
+    return {you,alice:result,outcomes:[result],mode:mode.id,t:Date.now(),via:'On-device action'};
+  }
   if(local){
     const result=await runAction(local).catch(e=>'Could not complete that local request: '+String(e?.message??e));
     ensureCurrent();await speak(result,undefined,mode.id,true);
@@ -116,7 +125,12 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
 
   const outcomes: string[] = [];
   const spokenStyle=audio&&!opts.file&&!opts.imageBase64?parseStyleChange(asked):null;
-  const proposed=spokenStyle?[{type:'response_style' as const,...spokenStyle}]:advisory?[]:mode.id==='general'&&!opts.file&&!opts.imageBase64&&isUpdateRequest(asked)?[{type:'whats_new' as const}]:turn.actions;
+  const spokenFact=audio&&mode.id==='general'&&!opts.file&&!opts.imageBase64&&ans.heard?explicitMemoryFact(ans.heard):null;
+  const proposed = spokenStyle ? [{type:'response_style' as const,...spokenStyle}]
+    : advisory ? []
+    : spokenFact ? [{type:'remember' as const,fact:spokenFact}]
+    : mode.id==='general'&&!opts.file&&!opts.imageBase64&&isUpdateRequest(asked) ? [{type:'whats_new' as const}]
+    : turn.actions;
   if(!proposed.length&&turn.reply)await speak(mode.speakFull||opts.file?turn.reply:turn.reply.slice(0,1200),undefined,mode.id);
   for (const a of proposed) {
     ensureRemote();

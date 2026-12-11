@@ -34,7 +34,7 @@ import { parseLearned, parseLearnedUpdate, overlap } from '../src/memoryCore';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { checkMedia, fixedExifDate, repairJpegDate, readExifDate, findExifSegment } from '../src/mediaCore';
 import { parseAssistantTurn, validateAction } from '../src/intents';
-import { addNote, addFact, forget, addTurn, memoryPrompt, EMPTY, MAX_HISTORY,MAX_FACTS,editFact,removeFact,validateMemory,memoryContext,boundedHistory,searchSavedMemory } from '../src/memoryCore';
+import { addNote, addFact, forget, addTurn, memoryPrompt, EMPTY, MAX_HISTORY,MAX_FACTS,MAX_NOTES,editFact,removeFact,validateMemory,memoryContext,boundedHistory,searchSavedMemory } from '../src/memoryCore';
 import { BUILT_IN_MODES, importModes } from '../src/modes';
 import {advisoryRequest,isAdvisoryMode,advisoryLabel} from '../src/agentCore';
 import {watchUrl,addPageWatch,readableSnapshot,observePage,validatePageWatches} from '../src/pageWatchCore';
@@ -893,8 +893,8 @@ check('isolated context suppresses automatic learning and proactive review',!may
 {
  const throws=(fn:()=>unknown)=>{try{fn();return false;}catch{return true;}};
  const note=addNote(EMPTY,'First',1);
- const full={...note,notes:Array.from({length:500},(_,i)=>({id:String(i),text:'Saved',created:i}))};
- check('full notes refuse additions instead of deleting existing notes',throws(()=>addNote(full,'New',2))&&full.notes.length===500);
+ const full={...note,notes:Array.from({length:MAX_NOTES},(_,i)=>({id:String(i),text:'Saved',created:i}))};
+ check('full notes refuse additions instead of deleting existing notes',throws(()=>addNote(full,'New',2))&&full.notes.length===MAX_NOTES);
  check('empty notes rejected but image notes allowed',throws(()=>addNote(EMPTY,'  '))&&addNote(EMPTY,'',1,'image.jpg').notes.length===1);
  check('duplicate saved note identity rejected',throws(()=>validateMemory({...note,notes:[note.notes[0],note.notes[0]]})));
  const fact=addFact(EMPTY,'First',1);
