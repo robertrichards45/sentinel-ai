@@ -211,7 +211,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
   const state: OrbState = localOn || listening ? 'listening' : busy ? 'thinking' : liveOn && useLive ? liveOrb[liveState] : speaking ? 'speaking' : 'idle';
   const status = localOn ? 'Local voice session · tap to stop' : listening ? (handsFree ? 'Listening… just talk' : 'Listening… let go to send') : busy ? 'Thinking…' : liveOn && useLive ? liveStatus[liveState] : speaking ? 'Speaking · tap Alice to stop' : useLive && liveState==='error' ? 'Ready to try again' : 'Ready when you are';
   const routeLabel=restricted?'Isolated session':s.privacyMode||offlineNow()||localOn?'Local voice':useLive?'Live voice':'Voice & text';
-  const submitText=()=>{const text=typed.trim();if(!text||busy||listening||localOn)return; if(liveOn){if(liveState==='connecting')return;live.sendText(text,true);}else void run({text});setTyped('');};
+  const submitText=()=>{const text=typed.trim();if(!text||busy||listening||localOn||offlineListening())return; if(liveOn){if(liveState==='connecting')return;live.sendText(text,true);}else void run({text});setTyped('');};
   const canSend=!!typed.trim()&&!busy&&!listening&&!localOn&&(!liveOn||liveState!=='connecting');
   const hint = restricted?'Isolated · one question at a time, no saved personal context or assistant actions.':mode.id === 'translator' ? `Speak, and Alice says it in ${s.translateTo}.` : HINT[mode.id] ?? mode.prompt.slice(0, 90);
 
@@ -282,7 +282,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
       <Pressable accessibilityRole="button" accessibilityLabel="Conversation tools" accessibilityState={{expanded:toolsOpen}} onPress={()=>setToolsOpen(v=>!v)} style={{minHeight:48,justifyContent:'center'}}>
         <View style={{flexDirection:'row',alignItems:'center',gap:10}}><Ionicons name="construct-outline" size={20} color={C.cyan}/><Text style={[S.h2,{flex:1}]}>Conversation tools</Text><Ionicons name={toolsOpen?'chevron-up':'chevron-down'} size={20} color={C.sub}/></View>
       </Pressable>
-      {(toolsOpen||!!attached||look)?<>
+      {(toolsOpen||!!attached||look||mode.wantsImage)?<>
       <View style={S.row}>
         <Btn style={{ flex: 1 }} kind="ghost" icon="document-text-outline" title={attached ? 'Read another file' : 'Read a file'} disabled={restricted} onPress={pickFile} />
         {attached ? <Btn kind="ghost" icon="close" title="Done" onPress={() => setAttached(null)} /> : null}
