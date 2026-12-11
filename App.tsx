@@ -10,7 +10,7 @@ import { Sora_700Bold } from '@expo-google-fonts/sora/700Bold';
 import { Inter_400Regular } from '@expo-google-fonts/inter/400Regular';
 import { Inter_500Medium } from '@expo-google-fonts/inter/500Medium';
 import { Inter_600SemiBold } from '@expo-google-fonts/inter/600SemiBold';
-import Home from './src/screens/Home';
+import Home, { type HomeSection } from './src/screens/Home';
 import Assist from './src/screens/Assist';
 import Media from './src/screens/Media';
 import Memory from './src/screens/Memory';
@@ -135,6 +135,7 @@ function Shell() {
   const [fontsLoaded] = useFonts({ Sora_300Light, Sora_600SemiBold, Sora_700Bold, Inter_400Regular, Inter_500Medium, Inter_600SemiBold });
   const [ready, setReady] = useState(false);
   const [tab, setTab] = useState<Tab>('home');
+  const [homeSection, setHomeSection] = useState<HomeSection>('today');
   const [needsSetup, setNeedsSetup] = useState(false);
   const [tour, setTour] = useState(false);
   useEffect(() => onTour(() => setTour(true)), []);
@@ -142,7 +143,14 @@ function Shell() {
   // screen's own "glance" each time it's closed.
   const [coverFull, setCoverFull] = useState(false);
   useEffect(()=>{if(!ready)return;return startPageWatchScheduler();},[ready]);
-  useEffect(()=>{if(!ready)return;return startWatchReviews(()=>{setTab('home');setCoverFull(true);});},[ready]);
+  useEffect(() => {
+    if (!ready) return;
+    return startWatchReviews(() => {
+      setHomeSection('tools');
+      setTab('home');
+      setCoverFull(true);
+    });
+  }, [ready]);
   useEffect(() => {
     if (!ready) return;
     if ((lay.wide || knownFoldable()) && !getSettings().foldable) updateSettings({ foldable: true });
@@ -192,8 +200,13 @@ function Shell() {
     return () => { sub.remove(); offBtn(); offWake(); offSetup(); };
   }, []);
 
+  const openTab = (next: Tab) => {
+    if (lay.cover && next === 'assist') setCoverFull(false);
+    setTab(next);
+  };
   const screens: Record<Tab, React.ReactNode> = {
-    home: <Home go={setTab} />, assist: <Assist />, media: <Media />, memory: <Memory />, settings: <Settings />,
+    home: <Home go={openTab} section={homeSection} onSection={setHomeSection} talkBeside={lay.split} />,
+    assist: <Assist />, media: <Media />, memory: <Memory />, settings: <Settings />,
   };
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
@@ -218,7 +231,7 @@ function Shell() {
       </View>
       {ready && fontsLoaded && !needsSetup && !tour ? <ActivityBanner /> : null}
       {ready && fontsLoaded && !needsSetup && !tour && !lay.wide && !(lay.cover && !coverFull)
-        ? <TabBar tab={tab} setTab={(t) => { if (lay.cover && t === 'assist') setCoverFull(false); else setTab(t); }} /> : null}
+        ? <TabBar tab={tab} setTab={openTab} /> : null}
     </View>
   );
 }
