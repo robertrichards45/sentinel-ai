@@ -103,7 +103,7 @@ const TOOLS = [
   { name: 'home_control', description: 'Control smart-home devices through Home Assistant with a plain command ("turn off the kitchen lights", "set the thermostat to 70", "lock the front door", "open the garage"). Try this first for devices; fall back to run_shortcut.', parameters: { type: 'OBJECT', properties: { command: { type: 'STRING' } }, required: ['command'] } },
   { name: 'ifttt', description: 'Request an IFTTT applet by exact event identifier, optional value. Requires explicit on-screen approval; do not retry an uncertain result.', parameters: { type: 'OBJECT', properties: { event: { type: 'STRING' }, value: { type: 'STRING' } }, required: ['event'] } },
   { name: 'webhook', description: 'Request one of the user\'s exact-name custom connections. Requires explicit on-screen approval; do not retry an uncertain result.', parameters: { type: 'OBJECT', properties: { name: { type: 'STRING' }, value: { type: 'STRING' } }, required: ['name'] } },
-  { name:'response_style', description:'Save an explicit user request to change ongoing conversation tone or answer length. Apply immediately, do not joke in serious mode. Omit unchanged fields. Do not infer from background speech or quoted commands.', parameters:{type:'OBJECT',properties:{style:{type:'STRING',enum:['balanced','serious','playful','professional','supportive','flirty','bold']},length:{type:'STRING',enum:['auto','brief','detailed']}}} },
+  { name: 'response_style', description:'Save an explicit user request to change ongoing conversation tone or answer length. Apply immediately, do not joke in serious mode. Omit unchanged fields. Do not infer from background speech or quoted commands.', parameters:{type:'OBJECT',properties:{style:{type:'STRING',enum:['balanced','serious','playful','professional','supportive','flirty','bold']},length:{type:'STRING',enum:['auto','brief','detailed']}}} },
   { name: 'music_control', description: 'Control Apple Music playback: pause, resume, next, previous, restart, shuffle_on, shuffle_off, repeat_on, repeat_off, stop, now_playing ("what\'s playing?").', parameters: { type: 'OBJECT', properties: { command: { type: 'STRING', enum: ['pause', 'resume', 'next', 'previous', 'restart', 'shuffle_on', 'shuffle_off', 'repeat_on', 'repeat_off', 'stop', 'now_playing'] } }, required: ['command'] } },
   { name: 'email_check', description: 'Gmail inbox: new (unread) emails, or a Gmail search query (from:, subject:, words).', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' }, count: { type: 'NUMBER' } } } },
   { name: 'email_read', description: 'Read an email aloud from the last list: which = number (1,2,3), sender name or subject words.', parameters: { type: 'OBJECT', properties: { which: { type: 'STRING' } } } },
@@ -492,7 +492,7 @@ class LiveSession {
     this.muted = false;
     this.turnDone = false;
     this.set('thinking');
-    try { const s=getSettings();ws.send(JSON.stringify({ type: 'response.create', event_id: 'alice-create-reply', ...(this.role==='chat'&&this.sessionMode!=='translator'?{response:{instructions:this.setupMessage().setup.systemInstruction.parts[0].text}}:{}) })); }
+    try { ws.send(JSON.stringify({ type: 'response.create', event_id: 'alice-create-reply', ...(this.role==='chat'&&this.sessionMode!=='translator'?{response:{instructions:this.setupMessage().setup.systemInstruction.parts[0].text}}:{}) })); }
     catch { this.replies.reset(); this.turnDone = true; this.set('listening'); }
   }
 
