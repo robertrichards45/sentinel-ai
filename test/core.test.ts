@@ -929,6 +929,13 @@ check('isolated context suppresses automatic learning and proactive review',!may
  check('bold policy remains non-graphic',responsePolicy('bold','auto').includes('non-graphic'));
  check('detail remains independently selectable',parseStyleChange('give me more detail')?.length==='detailed');
 }
+{
+ check('natural serious request',parseStyleChange('I need you to be more serious')?.style==='serious');
+ check('natural flirt request',parseStyleChange('Could you be a little more flirty?')?.style==='flirty');
+ check('stop flirtation switches to serious',parseStyleChange('stop flirting')?.style==='serious');
+ check('ordinary concise request',parseStyleChange('no long explanations')?.length==='brief');
+ check('lighten up switches tone',parseStyleChange('lighten up')?.style==='playful');
+}
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);
 
