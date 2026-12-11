@@ -1,4 +1,4 @@
-import {responsePolicy,parseStyleChange,styleConfirmation,type StyleChange} from './responseStyleCore';
+import {responsePolicy,parseStyleChange,splitStyleRequest,styleConfirmation,type StyleChange} from './responseStyleCore';
 import { note } from './diary';
 import { whenSleeping, goToSleep,isAsleep } from './quiet';
 
@@ -593,7 +593,7 @@ class LiveSession {
           this.ws?.send(JSON.stringify({ type: 'conversation.item.delete', item_id: id }));
           return;
         }
-        const change=this.role==='chat'&&this.sessionMode!=='translator'?parseStyleChange(this.youBuf):null;
+        const change=this.role==='chat'&&this.sessionMode!=='translator'?(parseStyleChange(this.youBuf)??splitStyleRequest(this.youBuf)?.change):null;
         this.flushYou();
         this.cutOff();
         const epoch=this.epoch,ws=this.ws;
@@ -694,7 +694,7 @@ class LiveSession {
     if (log && this.stopFromTranscript(text)) return true;
     if (this.ws?.readyState !== 1 || !text.trim() || this.stopping || getSettings().privacyMode) return false;
     if (log && this.reviewMemoryFact(text.trim())) return true;
-    const change=log&&this.role==='chat'&&this.sessionMode!=='translator'?parseStyleChange(text):null;
+    const change=log&&this.role==='chat'&&this.sessionMode!=='translator'?(parseStyleChange(text)??splitStyleRequest(text)?.change):null;
     if (log) { this.youBuf = text; this.flushYou(); }
     if(change){
       const ws=this.ws,epoch=this.epoch,scope=this.sessionScope;
