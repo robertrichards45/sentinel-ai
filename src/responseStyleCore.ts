@@ -26,7 +26,7 @@ export function parseStyleChange(input:string):StyleChange|null{
  [/^(?:be|let's be|act|respond)(?: more)? professional$|^professional mode$/, {style:'professional'}],
  [/^(?:be|let's be)(?: more)? supportive$|^supportive mode$/, {style:'supportive'}],
  [/^(?:back to normal|normal mode|balanced mode|be yourself)$/, {style:'balanced',length:'auto'}],
- [/^(?:just (?:give me )?(?:the )?straight answers?|give me (?:a )?straight answers?|keep (?:it|your answers) (?:short|brief)|short answers?|be concise|just the facts|no fluff)(?: please| now)?$/, {style:'serious',length:'brief'}],
+ [/^(?:just (?:give me )?(?:the )?straight answers?|give me (?:a )?straight answers?|keep (?:it|your answers|your responses) (?:short|brief)|short answers?|be concise|just the facts|no fluff)(?: please| now)?$/, {style:'serious',length:'brief'}],
  [/^(?:be more detailed|detailed answers)(?: please)?$/, {length:'detailed'}],
  ];
  for(const [re,change] of patterns){const match=persistent.match(re);if(!match)continue;if(validStyle(match[1]))return match[1]==='serious'?{style:'serious',length:'brief'}:{style:match[1]};return change;}
@@ -80,7 +80,7 @@ export function temporaryStyle(input:string):StyleChange|null{
  const t=input.trim().toLowerCase().replace(/[’]/g,"'");
  if(!t||/["“”]/.test(t)||/\b(?:always|from now on|going forward|until i say otherwise)\b/.test(t))return null;
  if(/^(?:please[, ]+)?(?:tell me more|give me more detail|go into more detail|explain (?:that )?in (?:more )?detail)[.!?]*$/.test(t))return {length:'detailed'};
- if(/\b(?:this (?:answer|question|time)|for (?:this|the next) (?:answer|question)|just this once)\b/.test(t)){
+ if(/\b(?:this (?:answer|question|time)|answer to this|for (?:this|the next) (?:answer|question)|just this once)\b/.test(t)){
    if(/\b(?:brief|short|concise|quick)\b/.test(t))return {length:'brief'};
    if(/\b(?:detailed|detail|thorough)\b/.test(t))return {length:'detailed'};
    if(/\b(?:serious|direct|straight)\b/.test(t))return {style:'serious'};
