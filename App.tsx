@@ -83,13 +83,13 @@ function TabBar({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
           const on = tab === t.id;
           const badge = t.id === 'assist' && talking ? C.mint : t.id === 'home' ? (g.busy ? C.red : g.link === 'connected' ? C.mint : undefined) : t.id === 'media' && g.newMediaSinceImport ? C.pink : undefined;
           return (
-            <Pressable key={t.id} accessibilityRole="tab" accessibilityLabel={t.label} accessibilityState={{ selected: on }} onPress={() => { if (!on) tick('select'); setTab(t.id); }}
-              style={{ flex: 1, alignItems: 'center', paddingVertical: 4, gap: 3 }}>
+            <Pressable key={t.id} accessibilityRole="tab" accessibilityLabel={t.label} accessibilityState={{ selected: on }} accessibilityHint={t.id === 'assist' ? 'Open the conversation screen' : undefined} onPress={() => { if (!on) tick('select'); setTab(t.id); }}
+              style={{ flex: 1, alignItems: 'center', paddingVertical: 6, minHeight: 48, gap: 4 }}>
               <View style={on ? { shadowColor: C.violet, shadowOpacity: 1, shadowRadius: 10, shadowOffset: { width: 0, height: 0 } } : undefined}>
                 <Ionicons name={on ? t.iconOn : t.icon} size={23} color={on ? C.ink : C.sub} />
                 {badge ? <View style={{ position: 'absolute', right: -5, top: -3, width: 9, height: 9, borderRadius: 5, backgroundColor: badge, shadowColor: badge, shadowOpacity: 1, shadowRadius: 5, shadowOffset: { width: 0, height: 0 } }} /> : null}
               </View>
-              <Text style={{ fontSize: 11, fontFamily: on ? F.semibold : F.regular, color: on ? C.ink : C.sub }}>{t.label}</Text>
+              <Text style={{ fontSize: 12, fontFamily: on ? F.semibold : F.regular, color: on ? C.ink : C.sub }}>{t.label}</Text>
             </Pressable>
           );
         })}
@@ -120,7 +120,7 @@ function Rail({ tab, setTab, showTalk }: { tab: Tab; setTab: (t: Tab) => void; s
                 <Ionicons name={on ? t.iconOn : t.icon} size={23} color={on ? C.ink : C.sub} />
                 {badge ? <View style={{ position: 'absolute', right: -5, top: -3, width: 9, height: 9, borderRadius: 5, backgroundColor: badge }} /> : null}
               </View>
-              <Text style={{ fontSize: 11, fontFamily: on ? F.semibold : F.regular, color: on ? C.ink : C.sub }}>{t.label}</Text>
+              <Text style={{ fontSize: 12, fontFamily: on ? F.semibold : F.regular, color: on ? C.ink : C.sub }}>{t.label}</Text>
             </Pressable>
           );
         })}

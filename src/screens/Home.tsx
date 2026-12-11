@@ -1,6 +1,7 @@
 import { micExplainsBusy } from '../micState';
 import React from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
+import { requestListen, requestAsk } from '../triggers';
 import { glasses } from '../ble';
 import { activeGlasses, bluetoothAudioName } from '../glasses/connector';
 import { useGlasses, useMemory, useSettings } from '../hooks';
@@ -54,6 +55,14 @@ export default function Home({ go, section, onSection, talkBeside = false }: {
   const [label, color] = own ? (LINK[g.link] ?? ['Unknown', C.sub])
     : info.id === 'none' ? ['Phone only', C.sub]
     : btName ? [`${btName} connected`, C.mint] : ['Glasses not connected', C.sub];
+  const talk=()=>{go('assist');requestListen();};
+  const ask=(text:string)=>{go('assist');requestAsk(text);};
+  const quickActions:{title:string;detail:string;icon:keyof typeof Ionicons.glyphMap;color:string;run:()=>void}[]=[
+    {title:'Daily briefing',detail:'See what needs attention',icon:'calendar-outline',color:C.cyan,run:()=>ask('Give me my daily briefing.')},
+    {title:'Make a plan',detail:'Organize your next steps',icon:'list-outline',color:C.violet,run:()=>ask('Help me make a plan.')},
+    {title:'Memory',detail:'Review saved information',icon:'bookmark-outline',color:C.mint,run:()=>go('memory')},
+    {title:'Media',detail:'Photos and videos',icon:'images-outline',color:C.pink,run:()=>go('media')},
+  ];
   const connected = g.link === 'connected';
   const [warnedSince, setWarnedSince] = React.useState<number>();
   React.useEffect(() => {
@@ -75,7 +84,10 @@ export default function Home({ go, section, onSection, talkBeside = false }: {
             <Orb size={54} />
           </View>
         </View>
-        {!talkBeside ? <Btn title="Talk to Alice" icon="mic-outline" onPress={() => go('assist')} /> : null}
+        {!talkBeside ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          <Btn title="Talk to Alice" icon="mic-outline" style={{ flexGrow: 1 }} onPress={talk} />
+          <Btn title="Type a message" icon="chatbubble-outline" kind="ghost" style={{ flexGrow: 1 }} onPress={() => go('assist')} />
+        </View> : null}
       </Glass>
 
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, backgroundColor: C.bg, borderRadius: 16 }}>
@@ -103,8 +115,24 @@ export default function Home({ go, section, onSection, talkBeside = false }: {
         </Card>
       ) : null}
 
-      {/* Keep opened sections mounted so switching away preserves drafts and review state. */}
-      <View style={{ display: section === 'today' ? 'flex' : 'none' }}><TodayCard go={go} /></View>
+      {/* Keep sections mounted so switching away preserves drafts and review state. */}
+      <View style={{ display: section === 'today' ? 'flex' : 'none', gap: 16 }}>
+        <TodayCard go={go} />
+        <Text accessibilityRole="header" style={S.h2}>More actions</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+          {quickActions.map(a => (
+            <Pressable key={a.title} accessibilityRole="button" accessibilityLabel={a.title}
+              onPress={() => { tick('select'); a.run(); }}
+              style={({ pressed }) => ({ flexBasis: '46%', flexGrow: 1, minHeight: 76, opacity: pressed ? 0.72 : 1 })}>
+              <Glass radius={16} style={{ flex: 1, padding: 12, gap: 4 }}>
+                <Ionicons name={a.icon} color={a.color} size={20} />
+                <Text style={{ fontFamily: F.semibold, fontSize: 14, color: C.ink }}>{a.title}</Text>
+                <Text style={S.dim}>{a.detail}</Text>
+              </Glass>
+            </Pressable>
+          ))}
+        </View>
+      </View>
       <View style={{ display: section === 'plan' ? 'flex' : 'none', gap: 16 }}>
         <CommandCenterCard />
         <AssignmentCard />
@@ -115,6 +143,7 @@ export default function Home({ go, section, onSection, talkBeside = false }: {
         <CouncilCard />
       </View>
       <View style={{ display: section === 'devices' ? 'flex' : 'none', gap: 16 }}>
+      <Btn title="Open settings" icon="options-outline" kind="ghost" onPress={() => go('settings')} />
       <View style={[S.row, { flexWrap: 'wrap' }]}>
         <Pill dot text={label} color={color} />
         {own && g.heartbeat !== undefined ? <Pill dot text={`${g.heartbeat}%`} color={g.heartbeat <= s.lowBatteryAlert ? C.red : C.mint} /> : null}

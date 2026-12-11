@@ -85,7 +85,7 @@ export function Btn({ title, onPress, kind = 'primary', disabled, style, icon }:
     </View>
   );
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={title} disabled={disabled} onPress={() => { tick(); onPress(); }}
+    <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled: !!disabled }} disabled={disabled} onPress={() => { tick(); onPress(); }}
       style={({ pressed }) => [{ opacity: disabled ? 0.35 : 1, borderRadius: 999, transform: [{ scale: pressed ? 0.97 : 1 }] }, style]}>
       {kind === 'primary'
         ? <View style={{ borderRadius: 999, shadowColor: C.violet, shadowOpacity: 0.75, shadowRadius: 18, shadowOffset: { width: 0, height: 4 } }}>
@@ -101,7 +101,7 @@ export function Card({ title, children, right, tone }: { title?: string; childre
   return (
     <Glass style={[{ padding: 16, gap: 10 }, tone === 'alert' ? { borderColor: 'rgba(255,92,122,0.6)' } : {}]}>
       {tone === 'alert' ? <View style={[StyleSheet.absoluteFill, { backgroundColor: C.redSoft }]} /> : null}
-      {title ? <View style={[S.row, { justifyContent: 'space-between' }]}><Text style={S.h2}>{title}</Text>{right}</View> : null}
+      {title ? <View style={[S.row, { justifyContent: 'space-between' }]}><Text accessibilityRole="header" style={[S.h2,{flexShrink:1}]}>{title}</Text>{right}</View> : null}
       {children}
     </Glass>
   );
@@ -137,8 +137,8 @@ export function Field({ label, value, onChange, secure, placeholder }: { label: 
 export function Line({ label, value, valueStyle }: { label: string; value: string; valueStyle?: TextStyle }) {
   return (
     <View style={[S.row, { justifyContent: 'space-between' }]}>
-      <Text style={S.dim}>{label}</Text>
-      <Text style={[S.body, { fontFamily: F.semibold }, valueStyle]}>{value}</Text>
+      <Text style={[S.dim,{flexShrink:1}]}>{label}</Text>
+      <Text style={[S.body, { fontFamily: F.semibold, flexShrink:1, textAlign:'right' }, valueStyle]}>{value}</Text>
     </View>
   );
 }
