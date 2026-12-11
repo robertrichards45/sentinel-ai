@@ -32,5 +32,7 @@ check('live voice and typed paths use current personality',live.includes('parseS
 check('live preference is applied before generating a reply',live.includes('if(change)await this.applySpokenPreference(change)')&&live.includes('await updateSettings({...(change.style'));
 check('conversation shows the selected personality',assist.includes('Tone: {s.responseStyle}')&&assist.includes('s.responseLength'));
 check('composer preserves text if live send fails',assist.includes('!live.sendText(text,true)'));
+check('compound tone requests reach live and single-turn paths',live.includes('splitStyleRequest(this.youBuf)')&&live.includes('splitStyleRequest(text)')&&src('assistant.ts').includes('you=compound.request'));
+check('compound tone command does not replace spoken task actions',src('assistant.ts').includes("spokenCompound ? turn.actions.filter(a=>a.type!=='response_style')"));
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exitCode = fails ? 1 : 0;
