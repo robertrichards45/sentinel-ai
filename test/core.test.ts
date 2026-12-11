@@ -1097,3 +1097,20 @@ import {localCommand as repairCommand} from '../src/localCommandCore';
 check('self diagnostics use local execution',repairCommand('run self-diagnostics')?.type==='self_check');
 check('repair history uses real status action',repairCommand('So, did you fix everything?')?.type==='repair_status');
 check('negative repair requests do not execute',repairCommand("don't fix yourself")===null);
+
+{
+ const persisted=new RepairLedger(1000);
+ check('repair record begins before execution',persisted.begin('wake',1000));
+ const restored=new RepairLedger(1000);
+ restored.restore(JSON.parse(JSON.stringify(persisted.snapshot())),2000);
+ check('interrupted repair is not considered successful',restored.snapshot()[0]?.outcome==='deferred');
+ check('restart preserves recovery cooldown',!restored.begin('wake',2999));
+ check('restart allows later recovery',restored.begin('wake',3000));
+ check('old asynchronous completion cannot overwrite new repair',restored.finish('wake','verified',3100,1)===null);
+ check('current repair outcome accepted',restored.finish('wake','failed',3200,2)?.failures===1);
+ const reopened=new RepairLedger(1000);
+ reopened.restore(restored.snapshot(),3300);
+ check('failed repair count survives restart',reopened.snapshot()[0]?.failures===1);
+ reopened.restore([{component:'unknown',outcome:'verified',attempts:1,failures:0,last:5000,next:6000}],5000);
+ check('invalid saved repair components ignored',reopened.snapshot().length===1);
+}
