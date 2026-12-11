@@ -11,6 +11,8 @@
 //   POST /v1/read         {url}                                 -> {title, text}  readable text of a public web page
 //   GET  /v1/status       (token) -> today's usage + routing (no secrets)
 import { createServer } from 'node:http';
+import {ownerAuthorized} from './ownerDevelopment.mjs';
+import {developmentQueue} from './developmentQueue.mjs';
 import {isolatedInput} from './isolated.mjs';
 import {diagnosticSummary} from './diagnostic.mjs';
 import { config, costUsd } from './config.mjs';
@@ -94,6 +96,24 @@ export const server = createServer(async (req, res) => {
       if (!take('reg:' + ip, config.limits.registrationsPerIpPerDay)) return send(res, 429, { error: 'Too many new installs from this network today.' });
       const b = await body(req);
       return send(res, 200, issueToken(clean(b.installId, 64)));
+    }
+
+    // Owner development is isolated from ordinary install authentication.
+    if(url.pathname.startsWith('/v1/owner/development/')){
+      if(!ownerAuthorized(req.headers.authorization))return send(res,403,{error:'Owner authorization required.'});
+      if(!take('owner-development',120))return send(res,429,{error:'Owner development request limit reached.'});
+      const queue=developmentQueue(process.env.ALICE_DEVELOPMENT_QUEUE_FILE);
+      if(!queue)return send(res,503,{error:'Durable development queue is not configured.'});
+      if(req.method==='GET'&&url.pathname==='/v1/owner/development/status')return send(res,200,{...queue.snapshot(),dispatchEnabled:false});
+      if(req.method==='POST'&&url.pathname==='/v1/owner/development/propose'){
+        const b=await body(req);const result=queue.propose(b.proposals);
+        return result?send(res,200,result):send(res,400,{error:'Invalid proposal or missing acceptance criteria.'});
+      }
+      if(req.method==='POST'&&url.pathname==='/v1/owner/development/approve'){
+        const b=await body(req);const result=queue.approve(b.revision,b.selection);
+        return result?send(res,202,result):send(res,409,{error:'Invalid selection or stale proposal list. Review current proposals.'});
+      }
+      return send(res,404,{error:'Unknown development operation.'});
     }
 
     // Everything below needs a valid install token.
