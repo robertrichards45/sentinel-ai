@@ -1,3 +1,4 @@
+import {responsePolicy} from './responseStyleCore';
 import { note } from './diary';
 import { whenSleeping, goToSleep,isAsleep } from './quiet';
 
@@ -102,6 +103,7 @@ const TOOLS = [
   { name: 'home_control', description: 'Control smart-home devices through Home Assistant with a plain command ("turn off the kitchen lights", "set the thermostat to 70", "lock the front door", "open the garage"). Try this first for devices; fall back to run_shortcut.', parameters: { type: 'OBJECT', properties: { command: { type: 'STRING' } }, required: ['command'] } },
   { name: 'ifttt', description: 'Request an IFTTT applet by exact event identifier, optional value. Requires explicit on-screen approval; do not retry an uncertain result.', parameters: { type: 'OBJECT', properties: { event: { type: 'STRING' }, value: { type: 'STRING' } }, required: ['event'] } },
   { name: 'webhook', description: 'Request one of the user\'s exact-name custom connections. Requires explicit on-screen approval; do not retry an uncertain result.', parameters: { type: 'OBJECT', properties: { name: { type: 'STRING' }, value: { type: 'STRING' } }, required: ['name'] } },
+  { name:'response_style', description:'Save an explicit user request to change ongoing conversation tone or answer length. Apply immediately, do not joke in serious mode. Omit unchanged fields. Do not infer from background speech or quoted commands.', parameters:{type:'OBJECT',properties:{style:{type:'STRING',enum:['balanced','serious','playful','professional','supportive']},length:{type:'STRING',enum:['auto','brief','detailed']}}} },
   { name: 'music_control', description: 'Control Apple Music playback: pause, resume, next, previous, restart, shuffle_on, shuffle_off, repeat_on, repeat_off, stop, now_playing ("what\'s playing?").', parameters: { type: 'OBJECT', properties: { command: { type: 'STRING', enum: ['pause', 'resume', 'next', 'previous', 'restart', 'shuffle_on', 'shuffle_off', 'repeat_on', 'repeat_off', 'stop', 'now_playing'] } }, required: ['command'] } },
   { name: 'email_check', description: 'Gmail inbox: new (unread) emails, or a Gmail search query (from:, subject:, words).', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' }, count: { type: 'NUMBER' } } } },
   { name: 'email_read', description: 'Read an email aloud from the last list: which = number (1,2,3), sender name or subject words.', parameters: { type: 'OBJECT', properties: { which: { type: 'STRING' } } } },
@@ -279,6 +281,7 @@ class LiveSession {
     } };
     const prompt = [
       mode.prompt,
+      mode.id==='translator'?'':responsePolicy(s.responseStyle,s.responseLength),
       isAdvisoryMode(mode.id)?ADVISORY_GUARD:'',
       selfKnowledge(),
       `What you can do (short): ${CAPABILITIES_SPOKEN}`,
@@ -614,7 +617,7 @@ class LiveSession {
       ledger.finish(c.id,result);
       if(!current())return;
       this.ev.line({ who: 'done', text: result, t: Date.now() });
-      functionResponses.push({ id: c.id, name: c.name, response: { result } });
+      functionResponses.push({ id: c.id, name: c.name, response: { result: a?.type==='response_style' ? result+' '+responsePolicy(getSettings().responseStyle,getSettings().responseLength) : result } });
     }
     if(!current())return;
     try {
