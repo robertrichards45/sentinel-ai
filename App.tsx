@@ -135,6 +135,8 @@ function Shell() {
   const [fontsLoaded] = useFonts({ Sora_300Light, Sora_600SemiBold, Sora_700Bold, Inter_400Regular, Inter_500Medium, Inter_600SemiBold });
   const [ready, setReady] = useState(false);
   const [tab, setTab] = useState<Tab>('home');
+  const [openTraining,setOpenTraining]=useState(false);
+  const trainingOpened=React.useCallback(()=>setOpenTraining(false),[]);
   const [needsSetup, setNeedsSetup] = useState(false);
   const [tour, setTour] = useState(false);
   useEffect(() => onTour(() => setTour(true)), []);
@@ -169,6 +171,7 @@ function Shell() {
     const link = (u?: string | null) => {
       if (u === ALICE_TRAINING_LINK || u === ALICE_TRAINING_LINK + '/') {
         setCoverFull(true);
+        setOpenTraining(true);
         setTab('settings');
         return;
       }
@@ -193,7 +196,7 @@ function Shell() {
   }, []);
 
   const screens: Record<Tab, React.ReactNode> = {
-    home: <Home go={setTab} />, assist: <Assist />, media: <Media />, memory: <Memory />, settings: <Settings />,
+    home: <Home go={setTab} />, assist: <Assist />, media: <Media />, memory: <Memory />, settings: <Settings openTraining={openTraining} onTrainingOpened={trainingOpened} />,
   };
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
