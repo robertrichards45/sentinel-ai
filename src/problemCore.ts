@@ -16,7 +16,8 @@ export function problemRegister(events:readonly ProblemEvent[]):Problem[]{
  const issues=new Map<string,Problem>();
  for(const e of events){
   let code='',area:ProblemArea='general';
-  if(e.k==='wake-error'||e.k==='wake-bg-blocked'){code='wake-audio';area='audio';}
+  if(e.k==='diagnostic-interrupted'||e.k==='diagnostic-probe-failed'){code='diagnostic-probe-'+String(e.d?.code??'unknown');}
+  else if(e.k==='wake-error'||e.k==='wake-bg-blocked'){code='wake-audio';area='audio';}
   else if(e.k==='live-error'||e.k==='live-resume-failed'||e.k==='ai-error'){code='live-connection';area='connection';}
   else if(e.k==='tool-loop'){code='tool-loop';}
   else if(e.k==='user-report'||e.k==='problem-feedback'){const t=String(e.d?.text??'');const inferred=diagnosticRequest(t);area=inferred??(/calendar|event/i.test(t)?'calendar':/roster|shift/i.test(t)?'roster':/music|playlist/i.test(t)?'music':'general');code='feedback-'+area;}

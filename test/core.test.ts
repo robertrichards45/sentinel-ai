@@ -1076,3 +1076,19 @@ import {diagnosticRequest,problemRegister} from '../src/problemCore';
  const p=problemRegister([{t:1,k:'wake-error'},{t:2,k:'wake-bg-blocked'},{t:3,k:'user-report',d:{text:'calendar event failed'}}]);
  check('problem register consolidates repeated failures',p.length===2&&p.find(x=>x.code==='wake-audio')?.count===2);
 }
+
+import {emptyCheckpoint,recoverCheckpoint,beginProbe,finishProbe} from '../src/diagnosticCheckpoint';
+{
+ const initial=emptyCheckpoint();
+ const running=beginProbe(initial,'calendar')!;
+ check('diagnostic checkpoint marks active probe before execution',running.active==='calendar');
+ check('diagnostic checkpoint disallows simultaneous probes',beginProbe(running,'microphone')===null);
+ const restarted=recoverCheckpoint(JSON.parse(JSON.stringify(running)));
+ check('interrupted check is detected after simulated restart',restarted.interrupted==='calendar'&&restarted.state.active===null);
+ check('interrupted component is quarantined',beginProbe(restarted.state,'calendar')===null);
+ const next=beginProbe(restarted.state,'contacts')!;
+ check('other components remain available',next.active==='contacts');
+ check('completed probe clears checkpoint without quarantine',!finishProbe(next,'contacts').quarantined.includes('contacts'));
+ check('timed-out probe is isolated',finishProbe(next,'contacts',true).quarantined.includes('contacts'));
+ check('unknown persisted probe names are ignored',recoverCheckpoint({active:'invalid',quarantined:['calendar','invalid','calendar']}).state.quarantined.join(',')==='calendar');
+}

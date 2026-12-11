@@ -21,6 +21,23 @@ import { checkNet, offlineNow } from './netState';
 import { wakeWordHealth, restartWakeWord } from './wakeWord';
 import { note, flushDiary, diaryEvents } from './diary';
 import {problemRegister} from './problemCore';
+import {readJsonStrict,writeJson} from './storage';
+import {emptyCheckpoint,recoverCheckpoint,beginProbe,finishProbe,PROBES,type Probe} from './diagnosticCheckpoint';
+const CHECKPOINT_FILE='diagnostic-checkpoint.json';
+let checkpoint=emptyCheckpoint();
+let checkpointReady=false;
+const checkpointLoad=(async()=>{
+ try{
+  const recovered=recoverCheckpoint(await readJsonStrict<unknown>(CHECKPOINT_FILE,emptyCheckpoint()));
+  checkpoint=recovered.state;
+  if(recovered.interrupted){
+   await writeJson(CHECKPOINT_FILE,checkpoint);
+   note('diagnostic-interrupted',{code:PROBES.indexOf(recovered.interrupted)+1});
+   flushDiary();
+  }
+  checkpointReady=true;
+ }catch{note('diagnostic-checkpoint-error');}
+})();
 
 import {RepairLedger,REPAIR_CODES,type RepairComponent} from './repairCore';
 const ledger=new RepairLedger();
@@ -65,16 +82,29 @@ export function selfCheck():Promise<string>{
  return diagnosticRun;
 }
 async function runSelfCheck(): Promise<string> {
+  await checkpointLoad;
   note('self-check-start');
   const activeVoice=()=>live.state!=='off'&&live.state!=='error';
-  const bounded=async<T>(fn:()=>Promise<T>,fallback:T):Promise<T>=>{
+  const skipped:string[]=[];
+  const bounded=async<T>(probe:Probe,fn:()=>Promise<T>,fallback:T):Promise<T>=>{
+   if(!checkpointReady){skipped.push(probe+' (checkpoint unavailable)');return fallback;}
+   const next=beginProbe(checkpoint,probe);
+   if(!next){skipped.push(probe+' (isolated after interruption)');return fallback;}
+   try{await writeJson(CHECKPOINT_FILE,next);checkpoint=next;}catch{checkpointReady=false;skipped.push(probe+' (checkpoint write failed)');return fallback;}
    let timer:ReturnType<typeof setTimeout>|undefined;
-   try{return await Promise.race([Promise.resolve().then(fn),new Promise<T>(resolve=>{timer=setTimeout(()=>resolve(fallback),2000);})]);}catch{return fallback;}finally{if(timer)clearTimeout(timer);}
+   let uncertain=false;
+   let result=fallback;
+   try{result=await Promise.race([Promise.resolve().then(fn),new Promise<T>(resolve=>{timer=setTimeout(()=>{uncertain=true;resolve(fallback);},2000);})]);}
+   catch{uncertain=true;}finally{if(timer)clearTimeout(timer);}
+   const finished=finishProbe(checkpoint,probe,uncertain);
+   try{await writeJson(CHECKPOINT_FILE,finished);checkpoint=finished;}catch{checkpointReady=false;}
+   if(uncertain){skipped.push(probe+' (failed or timed out; isolated)');note('diagnostic-probe-failed',{code:PROBES.indexOf(probe)+1});}
+   return result;
   };
   const ok: string[] = [], bad: string[] = [], did: string[] = [];
-  const online = await bounded(checkNet,false);
+  const online = await bounded('server',checkNet,false);
   (online ? ok : bad).push(online ? 'internet and my server' : "my server (I'll use no-signal mode until it's back)");
-  const perm = async (label: string, f: () => Promise<any>) => { try { const p = await bounded(f,null); (p?.granted || p?.status === 'granted' || p === 'Granted' ? ok : bad).push(label); } catch { bad.push(label); } };
+  const perm = async (label: Probe, f: () => Promise<any>) => { try { const p = await bounded(label,f,null); (p?.granted || p?.status === 'granted' || p === 'Granted' ? ok : bad).push(label); } catch { bad.push(label); } };
   if(activeVoice())ok.push('active voice session (native audio probes deferred)');
   else {await perm('microphone', async () => AudioManager.checkRecordingPermissions());await perm('speech recognition', () => ExpoSpeechRecognitionModule.getPermissionsAsync());}
   await perm('calendar', () => Calendar.getCalendarPermissions());
@@ -85,11 +115,11 @@ async function runSelfCheck(): Promise<string> {
   // A diagnostic invoked by a live tool must not cancel its own response.
   const problems=problemRegister(diaryEvents());
   if (activeVoice()) {did.push('deferred audio repairs until the conversation ends');}
-  else if (getSettings().heyAlice) { if(restartWakeWord()) did.push('requested Hey Alice recovery'); else if(wakeWordHealth().paused) bad.push('Hey Alice audio access temporarily unavailable'); }
-  if (!activeVoice() && glasses.wantsConnection && glasses.state !== 'connected') { glasses.connect().catch(() => {}); did.push('reconnecting the glasses'); }
-  else if (!activeVoice() && glasses.state === 'connected') { ok.push('glasses'); try { (glasses as any).syncAudio?.(true); did.push('re-sent the glasses headphones setup'); } catch {} }
+  else if (getSettings().heyAlice) { if(await bounded('wake recovery',async()=>restartWakeWord(),false)) did.push('requested Hey Alice recovery'); else if(wakeWordHealth().paused) bad.push('Hey Alice audio access temporarily unavailable'); }
+  if (!activeVoice() && glasses.wantsConnection && glasses.state !== 'connected') { await bounded('glasses recovery',async()=>{await glasses.connect();return true;},false); did.push('checked glasses reconnection'); }
+  else if (!activeVoice() && glasses.state === 'connected') { ok.push('glasses'); did.push('left connected glasses audio unchanged'); }
   note('self-check', { ok: ok.length, bad, did, fixesSoFar: fixes, offline: offlineNow() });
   flushDiary?.();
   const badText = bad.length ? ` Not working: ${bad.join(', ')}.${bad.some((b) => !b.startsWith('my server')) ? ' Turn those on in the iPhone Settings app, under Alice.' : ''}` : '';
-  return `Self-check done. Working: ${ok.join(', ')}.${badText}${did.length ? ` I also ${did.join(', ')}.` : ''} Recorded problem categories: ${problems.length?problems.map(p=>p.code+' ('+p.count+')').join(', '):'none in the retained diary'}. Unresolved software defects require a tested update.`;
+  return `Self-check done. Working: ${ok.join(', ')}.${badText}${did.length ? ` I also ${did.join(', ')}.` : ''} ${skipped.length?' Isolated or skipped checks: '+skipped.join(', ')+'.':''} Recorded problem categories: ${problems.length?problems.map(p=>p.code+' ('+p.count+')').join(', '):'none in the retained diary'}. Unresolved software defects require a tested update.`;
 }
