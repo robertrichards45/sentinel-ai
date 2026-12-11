@@ -14,8 +14,20 @@ import {isUpdateRequest} from './updateStatusCore';
 import {isCommandCenterRequest} from './commandCenterCore';
 import {localReviewText} from './commandCenter';
 import {advisoryRequest,isAdvisoryMode,ADVISORY_GUARD,advisoryLabel} from './agentCore';
+import { goToSleep } from './quiet';
+import { voiceStopMode } from './voiceLifecycleCore';
 
 export type Exchange = { you: string; alice: string; outcomes: string[]; mode: string; t: number; via?: string; ms?: number; sources?: Source[] };
+
+function stopExchange(text: string, mode: string): Exchange | null {
+  const stopMode = voiceStopMode(text);
+  if (!stopMode) return null;
+  const deep = stopMode === 'microphone';
+  goToSleep(deep);
+  const alice = deep ? 'Microphone paused. Tap Talk to wake Alice.' : getSettings().heyAlice
+    ? 'Conversation ended. Say “Hey Alice” to talk again.' : 'Conversation ended. Tap Talk to start again.';
+  return { you: text, alice, outcomes: [], mode, t: Date.now() };
+}
 
 /** Offline commands: answered on the phone with no network and no AI. */
 export function offlineAnswer(text: string): string | null {
@@ -37,6 +49,8 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
   const ensureCurrent=()=>{if(scope!==contextRevision()||(opts.isCurrent&&!opts.isCurrent()))throw Error('Conversation cancelled.');};
   ensureCurrent();
   const s = getSettings();
+  const stopping = opts.text && !opts.audioUri && !opts.audioData ? stopExchange(opts.text, s.activeMode) : null;
+  if (stopping) return stopping;
   const startedPrivate=s.privacyMode,requestRevision=connectionRevision();
   if(isolated(s)){
     if(s.privacyMode)throw Error('Isolated conversation needs an online AI request. Privacy mode is on.');
@@ -94,6 +108,8 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
   if(getSettings().privacyMode && !startedPrivate)throw Error('Privacy mode was enabled. The pending AI answer was discarded.');
   const turn = parseAssistantTurn(ans.text, allModes().map((m) => m.id));
   const asked = question || turn.heard || ans.heard || '(spoken question)';
+  const stopped = stopExchange(question || ans.heard || '', mode.id);
+  if (stopped) return stopped;
 
   const outcomes: string[] = [];
   const proposed=advisory?[]:mode.id==='general'&&!opts.file&&!opts.imageBase64&&isUpdateRequest(asked)?[{type:'whats_new' as const}]:turn.actions;

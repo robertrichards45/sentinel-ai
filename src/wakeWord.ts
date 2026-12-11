@@ -125,10 +125,13 @@ export const wakeWordReady = () => setEnabled(!!getSettings().heyAlice);
 export const wakeWordHealth = () => ({ enabled, running, idleMs: running ? 0 : Date.now() - startedAt, busy: aliceBusy(), paused: waitForForeground || Date.now() < pauseUntil });
 export function restartWakeWord() { cancelHandoff();stop(); waitForForeground = false; pauseUntil = 0; quickFails = 0; setTimeout(() => { if (enabled && !aliceBusy()) start(); }, 300); }
 
-// "Stop listening": mic fully off (orange dot goes away) until you wake her; then Hey Alice comes back.
+// Only an explicit full sleep pauses wake-word recognition.
 whenSleeping(() => { cancelHandoff();if (isDeepAsleep()) { stop(); keepAliveOff(); note('wake-paused-by-user', {}); } });
 whenWoken(() => { setTimeout(() => { if (enabled && !aliceBusy()) start(); updateKeepAlive(); }, 500); });
 setLiveCheck(() => live.state !== 'off' && live.state !== 'error');
+live.subscribe({ state: (state) => {
+  if (state === 'connecting' || state === 'off' || state === 'error') updateKeepAlive();
+} });
 
 // Diagnostics: each time Alice goes to the background, record whether she can still hear you there.
 AppState.addEventListener('change', (st) => {

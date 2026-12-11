@@ -75,9 +75,8 @@ export function Backdrop({ mood = 'idle' }: { mood?: OrbState }) {
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#05060F' }]}>
       <Canvas style={StyleSheet.absoluteFill}>
-        <Circle cx={w * 0.05} cy={h * 0.08} r={w * 0.55} color={warm ? '#7A2BFF' : '#3B1CFF'} opacity={0.5}><BlurMask blur={110} style="normal" /></Circle>
-        <Circle cx={w * 1.0} cy={h * 0.42} r={w * 0.5} color={warm ? '#FF3FC8' : '#00B8FF'} opacity={0.3}><BlurMask blur={110} style="normal" /></Circle>
-        <Circle cx={w * 0.1} cy={h * 0.95} r={w * 0.45} color={warm ? '#00C2FF' : '#FF3FC8'} opacity={0.24}><BlurMask blur={110} style="normal" /></Circle>
+        <Circle cx={w * 0.12} cy={h * 0.12} r={w * 0.62} color={warm ? '#6241AE' : '#41436F'} opacity={0.38}><BlurMask blur={110} style="normal" /></Circle>
+        <Circle cx={w} cy={h * 0.48} r={w * 0.5} color={warm ? '#683C72' : '#28485D'} opacity={0.25}><BlurMask blur={110} style="normal" /></Circle>
       </Canvas>
     </View>
   );

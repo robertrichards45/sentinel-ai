@@ -1,10 +1,7 @@
 import { note } from './diary';
 import { whenSleeping, goToSleep,isAsleep } from './quiet';
 
-/** Phrases that end the conversation immediately, whatever the AI makes of them. */
-export const STOP_WORDS = /\b(stop listening|stop listening to me|go to sleep|that'?s all(?: for now)?|good ?bye,? alice|bye,? alice|alice,? stop|be quiet|quit listening|you can stop|stop the conversation|end the conversation)\b/i;
-/** Of those, the ones that also turn "Hey Alice" off until you wake her by hand. */
-export const DEEP_STOP_WORDS = /\b(stop listening|stop listening to me|go to sleep|be quiet|quit listening)\b/i;
+import { voiceStopMode } from './voiceLifecycleCore';
 import { setLiveRestarter } from './liveRestart';
 import { setPhoneMic } from './micState';
 /**
@@ -87,7 +84,7 @@ const TOOLS = [
   { name: 'translator', description: 'Turn the two-way interpreter on (with a language) or off.', parameters: { type: 'OBJECT', properties: { language: { type: 'STRING' }, on: { type: 'BOOLEAN' } }, required: ['on'] } },
   { name: 'briefing', description: 'Daily briefing: today\'s schedule, the weather here and the top headlines. Use for "brief me", "good morning", "what does my day look like".', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'look_up', description: 'Search the web for current, live information: news, sports scores, stock and crypto prices, events, opening hours, people in the news, anything recent or that changes. Use it whenever you are not sure your knowledge is current.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' } }, required: ['query'] } },
-  { name: 'stop_listening', description: 'End the conversation and stop listening when the user says stop listening, go to sleep, that\'s all, be quiet, or similar.', parameters: { type: 'OBJECT', properties: {} } },
+  { name: 'stop_listening', description: 'End the active conversation when asked to stop listening, be quiet, or say goodbye. The configured wake word remains available.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'report_problem', description: 'Add a problem report to Alice\'s diagnostic log, in the user\'s words, when they say something went wrong ("log that", "that didn\'t work", "note a problem").', parameters: { type: 'OBJECT', properties: { text: { type: 'STRING' } }, required: ['text'] } },
   { name: 'weather', description: 'Live weather and forecast. Omit place for the user\'s current location.', parameters: { type: 'OBJECT', properties: { place: { type: 'STRING' }, days: { type: 'NUMBER' } } } },
   { name: 'where_am_i', description: "Tell the user where they are (street/city).", parameters: { type: 'OBJECT', properties: {} } },
@@ -385,7 +382,7 @@ class LiveSession {
       this.youBuf += sc.inputTranscription.text;
       if (this.state === 'listening') this.set('thinking');
       // "Stop listening" is handled right here, not left to the AI (which once heard it as a request to translate).
-      if (this.role === 'chat' && STOP_WORDS.test(this.youBuf)) { const deep = DEEP_STOP_WORDS.test(this.youBuf); note('stop-words', { deep }); this.flushYou(); goToSleep(deep); this.stop(); return; }
+      if (this.stopFromTranscript(this.youBuf)) return;
     }
     if (sc.outputTranscription?.text) { this.aliceBuf += sc.outputTranscription.text; if (this.role === 'chat') this.guard(); }
     for (const p of sc.modelTurn?.parts ?? []) {
@@ -463,13 +460,16 @@ class LiveSession {
       case 'conversation.item.input_audio_transcription.delta':
       case 'conversation.item.input_audio_transcription.completed': {
         const completed=m.type.endsWith('completed');
-        if(completed&&this.youBuf){this.flushYou();return;}
+        if (completed && this.youBuf) {
+          if (!this.stopFromTranscript(String(m.transcript ?? this.youBuf))) this.flushYou();
+          return;
+        }
         const t=completed?String(m.transcript??''):String(m.delta??'');
         if(!t)return;
         this.youBuf += t;
         if (this.state === 'listening') this.set('thinking');
-        if (this.role === 'chat' && STOP_WORDS.test(this.youBuf)) { const deep = DEEP_STOP_WORDS.test(this.youBuf); note('stop-words', { deep }); this.flushYou(); goToSleep(deep); this.stop(); }
-        else if (m.type.endsWith('completed')) this.flushYou();
+        if (this.stopFromTranscript(this.youBuf)) return;
+        if (completed) this.flushYou();
         return;
       }
       case 'response.output_audio_transcript.delta':
@@ -583,6 +583,7 @@ class LiveSession {
 
   /** Type to Alice during a live conversation. */
   sendText(text: string, log = false) {
+    if (log && this.stopFromTranscript(text)) return;
     if (this.ws?.readyState !== 1 || !text.trim() || this.stopping || getSettings().privacyMode) return false;
     if (log && this.role === 'chat' && this.sessionScope===contextRevision()&&!isolated(getSettings())&&!isAdvisoryMode(this.sessionMode)&&getSettings().memoryEnabled) { void memory.turn('user', text.trim()).catch(()=>{}); this.ev.line({ who: 'you', text: text.trim(), t: Date.now() }); }
     if (this.provider === 'openai') {
@@ -611,6 +612,16 @@ class LiveSession {
     this.toolEpoch++;
     if (this.provider === 'openai') { try { this.ws?.send(JSON.stringify({ type: 'response.cancel' })); } catch {} }
     this.muted = true; this.newQueue(); this.flushAlice(); this.set('listening');
+  }
+
+  private stopFromTranscript(text: string): boolean {
+    const mode = this.role === 'chat' ? voiceStopMode(text) : null;
+    if (!mode) return false;
+    const deep = mode === 'microphone';
+    note('stop-words', { deep });
+    this.flushYou();
+    goToSleep(deep); // The sleep subscriber tears down the live mic before wake recognition can resume.
+    return true;
   }
 
   async stop() {

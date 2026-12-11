@@ -131,6 +131,12 @@ export async function respond(mode: string, system: string, history: ChatMsg[], 
   return { heard: typeof j.heard === 'string' ? j.heard : undefined, text: String(j.text ?? ''), provider: j.provider ?? '?', model: j.model ?? '?', ms: j.ms ?? 0, sources: Array.isArray(j.sources) ? j.sources : [], costUsd: j.costUsd ?? null };
 }
 
+export async function reviewPhotos(system: string, text: string, photos: string[]): Promise<string> {
+  const response = await call('/v1/respond', { mode: 'photo_review', system, text, photos }, 90000);
+  if (response.photosReviewed !== photos.length) throw new AIError('This Alice server does not yet support photo review.');
+  return String(response.text ?? '');
+}
+
 export async function fetchInstallUsage(){return parseInstallUsage(await call('/v1/usage',{},10000));}
 
 /** Settings screen: is the server reachable, which AI is active? */

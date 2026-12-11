@@ -365,8 +365,8 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'scan_doc': return scanDocument();
     case 'photo_file': return photoToPlanner(a.target, !!a.fromLibrary, (x) => { const v = validateAction(x, []); return v ? runAction(v as Action,ctx) : Promise.resolve('That did not work.'); });
     case 'stop_listening': {
-      setTimeout(() => goToSleep(true), 1500); // after she says goodbye; Hey Alice pauses too
-      return 'Okay, I\'ll stop listening. Tap me or press your glasses button when you need me.';
+      goToSleep();
+      return getSettings().heyAlice ? 'Conversation ended. Say “Hey Alice” to talk again.' : 'Conversation ended. Tap Talk to start again.';
     }
     case 'report_problem': {
       note('user-report', { text: a.text });

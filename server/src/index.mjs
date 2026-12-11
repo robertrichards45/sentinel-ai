@@ -87,7 +87,7 @@ export const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://x');
   const ip = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '').split(',')[0].trim();
   try {
-    if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true, providers: Object.keys(PROVIDERS).filter(hasKey), mock: config.mock });
+    if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true, providers: Object.keys(PROVIDERS).filter(hasKey), mock: config.mock, photoReview: true });
 
     if (req.method === 'POST' && url.pathname === '/v1/register') {
       if (!config.secret) return send(res, 503, { error: 'Server is not configured (SERVER_SECRET missing).' });
@@ -185,6 +185,13 @@ export const server = createServer(async (req, res) => {
     }
 
     const mode = clean(b.mode, 32) || 'general';
+    const photos = b.photos;
+    if (mode === 'photo_review' || photos !== undefined) {
+      const valid = mode === 'photo_review' && Array.isArray(photos) && photos.length >= 1 && photos.length <= 4
+        && photos.every(photo => typeof photo === 'string' && photo.length <= 8_000_000 && photo.startsWith('/9j/') && photo.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(photo))
+        && photos.reduce((total, photo) => total + photo.length, 0) <= 8_000_000;
+      if (!valid || b.file || b.audio || b.imageBase64) return send(res, 400, { error: 'Send one to four JPEG photos, up to 8 MB total encoded, without other attachments.' });
+    }
     if(mode==='isolated'){const safe=isolatedInput(b);for(const k of Object.keys(b))delete b[k];Object.assign(b,safe);}
     const rt = route(mode, b.provider);
     let audio = b.audio && typeof b.audio.base64 === 'string' && AUDIO_TYPES.includes(b.audio.mime) ? { mime: b.audio.mime, base64: b.audio.base64 } : undefined;
@@ -197,7 +204,7 @@ export const server = createServer(async (req, res) => {
     const history = Array.isArray(b.history) ? b.history.slice(-24).map((h) => ({ role: h.role === 'assistant' ? 'assistant' : 'user', text: clean(h.text, 4000) })) : [];
     const args = {
       system: withToday(clean(b.system, 20000), rt.search, clean(b.tz, 60)), history, text: clean(b.text, 8000),
-      imageBase64: typeof b.imageBase64 === 'string' ? b.imageBase64 : undefined, search: rt.search,
+      imageBase64: typeof b.imageBase64 === 'string' ? b.imageBase64 : undefined, photos, search: mode !== 'photo_review' && rt.search,
       audio,
       file: b.file && typeof b.file.base64 === 'string' && FILE_TYPES.includes(b.file.mime) ? { mime: b.file.mime, base64: b.file.base64, name: clean(b.file.name, 120) || 'document' } : undefined,
     };
@@ -211,7 +218,7 @@ export const server = createServer(async (req, res) => {
     const model = config.models[used][rt.tier];
     const estimate=costUsd(model,r.usage);
     recordAnswerUsage(installId,rt.tier,estimate);
-    return send(res, 200, { text: r.text, heard, provider: used, model, tier: rt.tier, ms: Date.now() - t0, usage: r.usage, costUsd: estimate, sources: r.sources });
+    return send(res, 200, { text: r.text, heard, provider: used, model, tier: rt.tier, ms: Date.now() - t0, usage: r.usage, costUsd: estimate, sources: r.sources, ...(photos ? { photosReviewed: photos.length } : {}) });
   } catch (e) {
     const status = e.status && e.status >= 400 && e.status < 600 ? (e.status === 401 || e.status === 403 ? 502 : e.status) : 500;
     console.error(new Date().toISOString(), req.method, url.pathname, status, 'request-failed'); // never logs bodies or keys

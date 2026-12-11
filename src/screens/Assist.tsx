@@ -18,13 +18,14 @@ import {isolated} from '../contextScopeCore';
 import { updateSettings,contextRevision,onSettings,getSettings } from '../settings';
 import { useSettings } from '../hooks';
 import { setPhoneMic } from '../micState';
-import { goToSleep, wakeUp,isAsleep } from '../quiet';
+import { goToSleep, wakeUp, isAsleep, isDeepAsleep, whenSleeping, whenWoken } from '../quiet';
 import { VOICE_PRESET, enableVoiceSession, chooseInput, stopSpeaking, prepareRecorder, onSpeaking, speak } from '../voice';
 import { Orb, VoiceBars, OrbState } from '../Orb';
 import { LiveCamera } from '../LiveCamera';
 import { onLook, onAsk } from '../triggers';
-import { Btn, C, Card, F, Glass, Ionicons, S, tick } from '../ui';
+import { Btn, C, Card, F, FeaturePanel, Glass, Ionicons, S, tick } from '../ui';
 import { CoverGlance } from './CoverGlance';
+import { PhotoReview } from './PhotoReview';
 
 const HINT: Record<string, string> = {
   general: 'Ask anything. Try "remind me to call the VA at 9 tomorrow".',
@@ -51,7 +52,14 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
   const [mic, setMic] = useState('');
   const [typed, setTyped] = useState('');
   const {width,height,fontScale}=useWindowDimensions();
-  const displayOrb=Math.min(orbSize,Math.max(112,Math.round(Math.min(width*0.43,height*0.24))));
+  const displayOrb = Math.min(orbSize, Math.max(84, Math.round(Math.min(width * 0.32, height * 0.17))));
+  const [photoOpen, setPhotoOpen] = useState(false);
+  const [idleMode, setIdleMode] = useState(() => isDeepAsleep() ? 'sleeping' : isAsleep() ? 'standby' : 'ready');
+  useEffect(() => {
+    const offSleep = whenSleeping(() => setIdleMode(isDeepAsleep() ? 'sleeping' : 'standby'));
+    const offWake = whenWoken(() => setIdleMode('ready'));
+    return () => { offSleep(); offWake(); };
+  }, []);
   const [toolsOpen,setToolsOpen]=useState(false);
   const [log, setLog] = useState<Exchange[]>([]);
   const [err, setErr] = useState('');
@@ -209,11 +217,14 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
   const liveOrb: Record<LiveState, OrbState> = { off: 'idle', error: 'idle', connecting: 'thinking', listening: 'listening', thinking: 'thinking', speaking: 'speaking' };
   const liveStatus: Record<LiveState, string> = { off: 'Tap Alice to start talking', error: 'Tap Alice to try again', connecting: liveNote || 'Connecting…', listening: 'Listening… just talk', thinking: 'Thinking…', speaking: 'Speaking · just talk to interrupt' };
   const state: OrbState = localOn || listening ? 'listening' : busy ? 'thinking' : liveOn && useLive ? liveOrb[liveState] : speaking ? 'speaking' : 'idle';
-  const status = localOn ? 'Local voice session · tap to stop' : listening ? (handsFree ? 'Listening… just talk' : 'Listening… let go to send') : busy ? 'Thinking…' : liveOn && useLive ? liveStatus[liveState] : speaking ? 'Speaking · tap Alice to stop' : useLive && liveState==='error' ? 'Ready to try again' : 'Ready when you are';
+  const status = localOn ? 'Local voice session · tap to stop' : listening ? (handsFree ? 'Listening… just talk' : 'Listening… let go to send') : busy ? 'Thinking…' : liveOn && useLive ? liveStatus[liveState] : speaking ? 'Speaking · tap Alice to stop' : idleMode === 'sleeping' ? 'Microphone paused' : idleMode === 'standby' ? 'Conversation ended' : useLive && liveState==='error' ? 'Ready to try again' : 'Ready when you are';
   const routeLabel=restricted?'Isolated session':s.privacyMode||offlineNow()||localOn?'Local voice':useLive?'Live voice':'Voice & text';
   const submitText=()=>{const text=typed.trim();if(!text||busy||listening||localOn||offlineListening())return; if(liveOn){if(liveState==='connecting')return;live.sendText(text,true);}else void run({text});setTyped('');};
   const canSend=!!typed.trim()&&!busy&&!listening&&!localOn&&(!liveOn||liveState!=='connecting');
   const hint = restricted?'Isolated · one question at a time, no saved personal context or assistant actions.':mode.id === 'translator' ? `Speak, and Alice says it in ${s.translateTo}.` : HINT[mode.id] ?? mode.prompt.slice(0, 90);
+  const standbyHint = !localOn && !listening && !busy && !liveOn && !speaking
+    ? idleMode === 'sleeping' ? 'Tap Start talking to wake Alice.' : idleMode === 'standby' && s.heyAlice ? 'Say “Hey Alice” or tap Start talking.' : undefined
+    : undefined;
 
   if (variant === 'cover') {
     const lastAlice = useLive ? [...lines].reverse().find((l) => l.who === 'alice')?.text : log[0]?.alice;
@@ -230,7 +241,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
 
   return (
     <ScrollView style={S.screen} contentContainerStyle={S.pad} keyboardShouldPersistTaps="handled">
-      <View style={{gap:4}}><Text style={{fontFamily:F.semibold,fontSize:11,letterSpacing:2,color:C.cyan}}>ALICE / CONVERSATION</Text><Text accessibilityRole="header" style={S.h1}>Talk to Alice</Text><Text style={S.dim}>{routeLabel} · {mode.name}</Text></View>
+      <View style={{ gap: 4 }}><Text accessibilityRole="header" style={S.h1}>Talk to Alice</Text><Text style={S.dim}>{routeLabel} · {mode.name}</Text></View>
       {restricted?<Text style={S.dim}>Isolated conversation · current question only. Uses online AI; not Privacy mode. Change in Settings.</Text>:null}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingRight: 20, paddingTop: 4 }} style={{ marginHorizontal: -20, paddingLeft: 20 }}>
         {(restricted?[]:allModes()).map((m) => {
@@ -249,7 +260,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
         })}
       </ScrollView>
 
-      <Glass radius={30} style={{padding:16,gap:12,alignItems:'stretch',borderColor:'rgba(140,107,255,0.38)',backgroundColor:'rgba(30,22,64,0.26)'}}>
+      <FeaturePanel>
       <View style={{ alignItems: 'center', gap: 6 }}>
         <Pressable onPressIn={useLive||localRoute ? undefined : () => (listeningRef.current && handsFreeRef.current ? finish() : start())}
           onPressOut={useLive||localRoute ? undefined : () => stop()}
@@ -261,23 +272,27 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
           {state==='listening'?<VoiceBars active/>:null}
           <Text accessibilityLiveRegion="polite" style={{fontFamily:F.display,fontSize:fontScale>1.3?19:22,color:C.ink,textAlign:'center'}}>{status}</Text>
         </View>
-        <Text style={[S.dim, { textAlign: 'center' }]}>{glassesNote || (useLive && liveState === 'listening' && liveNote ? liveNote : listening ? `Microphone: ${mic}` : hint)}</Text>
+        <Text style={[S.dim, { textAlign: 'center' }]}>{standbyHint || glassesNote || (useLive && liveState === 'listening' && liveNote ? liveNote : listening ? `Microphone: ${mic}` : hint)}</Text>
       </View>
 
-      <Btn title={localOn||liveOn?'End conversation':listening?'Send recording':speaking?'Stop speaking':'Start talking'} icon={localOn||liveOn||listening||speaking?'stop-circle-outline':'mic'} disabled={busy&&!liveOn&&!listening&&!localOn} onPress={()=>{if(localOn||liveOn)void toggleLive();else if(listening)finish();else if(speaking)stopSpeaking();else if(useLive||localRoute)void toggleLive();else{wakeUp();void listenHandsFree();}}}/>
-      </Glass>
+      <Btn kind={localOn || liveOn ? 'ghost' : 'accent'} title={localOn||liveOn?'End conversation':listening?'Send recording':speaking?'Stop speaking':'Start talking'} icon={localOn||liveOn||listening||speaking?'stop-circle-outline':'mic'} disabled={busy&&!liveOn&&!listening&&!localOn} onPress={()=>{if(localOn||liveOn)void toggleLive();else if(listening)finish();else if(speaking)stopSpeaking();else if(useLive||localRoute)void toggleLive();else{wakeUp();void listenHandsFree();}}}/>
+      </FeaturePanel>
       <View style={{gap:6}}>
         <Text accessibilityRole="header" style={S.h2}>Message Alice</Text>
-        <Glass radius={20} style={{flexDirection:'row',alignItems:'center',paddingLeft:14,paddingRight:6,paddingVertical:6,gap:6}}>
+        <Glass radius={20} style={{flexDirection:'row',alignItems:'center',paddingLeft:14,paddingRight:6,paddingVertical:6,gap:6,backgroundColor:C.surface}}>
           <TextInput style={{flex:1,minHeight:44,fontFamily:F.regular,fontSize:16,color:C.ink,paddingVertical:8}} value={typed} onChangeText={setTyped}
             placeholder="Type a question or request" placeholderTextColor={C.sub} returnKeyType="send" accessibilityLabel="Type a question" keyboardAppearance="dark" onSubmitEditing={submitText}/>
           <Pressable accessibilityRole="button" accessibilityLabel="Send message" accessibilityState={{disabled:!canSend}} disabled={!canSend} onPress={submitText}
-            style={{width:48,height:48,borderRadius:24,backgroundColor:canSend?C.violet:'rgba(255,255,255,0.12)',alignItems:'center',justifyContent:'center'}}>
-            <Ionicons name="arrow-up" size={22} color="#FFFFFF"/>
+            style={{width:48,height:48,borderRadius:24,backgroundColor:canSend?C.lavender:C.surfaceRaised,alignItems:'center',justifyContent:'center'}}>
+            <Ionicons name="arrow-up" size={22} color={canSend ? C.onLavender : C.sub}/>
           </Pressable>
         </Glass>
         {listening||localOn?<Text style={S.dim}>Finish the current recording before sending a typed message.</Text>:null}
       </View>
+      {!restricted && !s.privacyMode ? photoOpen
+        ? <PhotoReview close={() => setPhotoOpen(false)} />
+        : <Btn kind="ghost" icon="images-outline" title="Review photos" onPress={() => setPhotoOpen(true)} />
+        : null}
 
       <Pressable accessibilityRole="button" accessibilityLabel="Conversation tools" accessibilityState={{expanded:toolsOpen}} onPress={()=>setToolsOpen(v=>!v)} style={{minHeight:48,justifyContent:'center'}}>
         <View style={{flexDirection:'row',alignItems:'center',gap:10}}><Ionicons name="construct-outline" size={20} color={C.cyan}/><Text style={[S.h2,{flex:1}]}>Conversation tools</Text><Ionicons name={toolsOpen?'chevron-up':'chevron-down'} size={20} color={C.sub}/></View>
