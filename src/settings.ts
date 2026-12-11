@@ -1,3 +1,4 @@
+import {validStyle,validLength, type ResponseStyle,type ResponseLength} from './responseStyleCore';
 import type {ConversationScope} from './contextScopeCore';
 import {isolated} from './contextScopeCore';
 import { openaiVoice } from './liveCore';
@@ -29,6 +30,8 @@ export type Settings = {
   serverUrl: string; // blank = Alice's hosted server
   providerOverride: '' | 'gemini' | 'openai'; // testing only; server must allow it
   voice: string; // a natural voice name from Alice's server, or 'iphone' for the built-in offline voice
+  responseStyle:ResponseStyle;
+  responseLength:ResponseLength;
   voiceStyle: string; // id from VOICE_STYLES in voice.ts
   voicePitch: number; // -2 (deeper) .. +2 (higher)
   modeVoices: Record<string, string>; // optional per-mode voice overrides, e.g. { research: 'Charon' }
@@ -80,6 +83,8 @@ export const DEFAULTS: Settings = {
   serverUrl: '',
   providerOverride: '',
   voice: 'marin',
+  responseStyle:'balanced',
+  responseLength:'auto',
   voiceStyle: 'natural',
   voicePitch: 0,
   modeVoices: {},
@@ -116,6 +121,8 @@ function persist(snapshot:Settings){const next=writeTail.then(()=>writeJson('set
 
 export async function loadSettings() {
   const was=isolated(cache);cache = { ...DEFAULTS, ...(await readJson('settings.json', DEFAULTS)) };
+  if(!validStyle(cache.responseStyle))cache.responseStyle='balanced';
+  if(!validLength(cache.responseLength))cache.responseLength='auto';
   if(was!==isolated(cache))scopeVersion++;
   // 0.22: Alice should keep listening for "Hey Alice" while you use other apps. Installs from before
   // this had it off by default, so turn it on once (it can still be switched off in Settings).
