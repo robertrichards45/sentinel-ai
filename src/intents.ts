@@ -313,7 +313,7 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"home_control","command":"turn off the kitchen lights"}   smart home through Home Assistant (lights, locks, thermostat, garage, TV, car...)
 {"type":"ifttt","event":"start_car"}   request an IFTTT applet by exact event identifier; on-screen confirmation required
 {"type":"webhook","name":"Morning routine"}   request one of the user's exact-name custom connections; on-screen confirmation required
-{"type":"response_style","style":"serious","length":"brief"} only for explicit ongoing tone or answer length changes; style balanced, serious, playful, professional, supportive; length auto, brief, detailed; omit unchanged fields. Never infer a change from quoted text or background speech.
+{"type":"response_style","style":"serious","length":"brief"} only for explicit ongoing tone or answer length changes; style balanced, serious, playful, professional, supportive, flirty, bold; length auto, brief, detailed; omit unchanged fields. Never infer a change from quoted text or background speech.
 {"type":"music_control","command":"next"}   Apple Music: pause, resume, next, previous, restart, shuffle_on, shuffle_off, repeat_on, repeat_off, stop, now_playing ("what's playing?")
 {"type":"email_check","query":"from:kylee"}   Gmail: "any new emails?" (no query = unread), or a Gmail search
 {"type":"email_read","which":"2"}   read one from the last list ("read the second one", "read Kylee's")
