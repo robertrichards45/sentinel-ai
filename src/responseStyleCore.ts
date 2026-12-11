@@ -36,3 +36,20 @@ export function styleConfirmation(change:StyleChange):string{
  const wording={balanced:'Back to normal.',serious:'Understood. Straight answers.',playful:'Okay, let’s have some fun.',professional:'Understood. I’ll keep it professional.',supportive:'Of course. I’ll keep it supportive.',flirty:'A little flirting it is.',bold:'A little bolder, understood.'};
  return [change.style?wording[change.style]:'',change.length&&!(change.style==='serious'&&change.length==='brief')?({auto:'I’ll adjust the detail as needed.',brief:'I’ll keep it short.',detailed:'I’ll explain in more detail.'}[change.length]):''].filter(Boolean).join(' ');
 }
+
+/** Separate a leading explicit tone instruction from a substantive request.
+ * Only split clearly delimited commands, never quoted or embedded speech. */
+export function splitStyleRequest(input:string):{change:StyleChange;request:string}|null{
+ const text=input.trim();
+ if(!text||text.length>2000||/["“”]/.test(text))return null;
+ const match=text.match(/^(.+?)(?:\s*,\s*|\s*;\s*|\s*\.\s+|\s+and\s+)(\S[\s\S]*)$/i);
+ if(!match)return null;
+ // A greeting or introductory "okay" can contain a delimiter; inspect subsequent boundaries too.
+ const boundaries=Array.from(text.matchAll(/\s*,\s*|\s*;\s*|\s*\.\s+|\s+and\s+/gi));
+ for(const b of boundaries){
+   const i=b.index??0,change=parseStyleChange(text.slice(0,i));
+   const request=text.slice(i+b[0].length).trim();
+   if(change&&request&&/^(?:tell|explain|show|find|check|give|what|why|how|when|where|who|which|can|could|would|do|is|are|help|read|play|list|calculate|summarize|answer|look|search|compare)\b/i.test(request))return {change,request};
+ }
+ return null;
+}
