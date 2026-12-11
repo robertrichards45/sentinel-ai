@@ -7,7 +7,7 @@ import { activeGlasses, bluetoothAudioName } from '../glasses/connector';
 import { useGlasses, useMemory, useSettings } from '../hooks';
 import { updateSettings } from '../settings';
 import { Orb } from '../Orb';
-import { Btn, C, Card, F, Glass, Ionicons, Line, Pill, S, Toggle, tick } from '../ui';
+import { Btn, C, Card, F, FeaturePanel, Glass, Ionicons, Line, Pill, S, Toggle, tick } from '../ui';
 import type { Tab } from '../../App';
 import { TodayCard } from './TodayCard';
 import { AssignmentCard } from './AssignmentCard';
@@ -74,23 +74,26 @@ export default function Home({ go, section, onSection, talkBeside = false }: {
 
   return (
     <ScrollView ref={scroll} style={S.screen} contentContainerStyle={S.pad} stickyHeaderIndices={[1]} keyboardShouldPersistTaps="handled">
-      <Glass style={{ padding: 16, gap: 10, backgroundColor: '#20183E' }}>
+      <FeaturePanel>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-          <View style={{ flex: 1, gap: 4 }}>
+          <View style={{ flex: 1, gap: 6 }}>
+            <Text style={{ color: C.lavender, fontFamily: F.semibold, fontSize: 12 }}>
+              {new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
+            </Text>
             <Text style={S.h1} accessibilityRole="header">{greeting()}.</Text>
-            <Text style={S.dim}>{s.privacyMode ? 'Privacy mode is on' : 'Your calendar and quick actions'}</Text>
+            {s.privacyMode ? <Text style={S.dim}>Privacy mode is on</Text> : null}
           </View>
           <View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
             <Orb size={54} />
           </View>
         </View>
         {!talkBeside ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          <Btn title="Talk to Alice" icon="mic-outline" style={{ flexGrow: 1 }} onPress={talk} />
+          <Btn title="Talk to Alice" kind="accent" icon="mic-outline" style={{ flexGrow: 1 }} onPress={talk} />
           <Btn title="Type a message" icon="chatbubble-outline" kind="ghost" style={{ flexGrow: 1 }} onPress={() => go('assist')} />
         </View> : null}
-      </Glass>
+      </FeaturePanel>
 
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, backgroundColor: C.bg, borderRadius: 16 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 3, padding: 4, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line, borderRadius: 20 }}>
         {SECTIONS.map(({ id, label: name, icon }) => {
           const selected = section === id;
           return (
@@ -100,9 +103,9 @@ export default function Home({ go, section, onSection, talkBeside = false }: {
               onSection(id);
               scroll.current?.scrollTo({ y: 0, animated: false });
             }}
-              style={({ pressed }) => ({ flexGrow: 1, flexBasis: 65, minHeight: 52, gap: 3, alignItems: 'center', justifyContent: 'center', padding: 5, borderRadius: 15, borderWidth: 1, borderColor: selected ? C.violet : C.line, backgroundColor: selected ? '#342357' : C.glass, opacity: pressed ? 0.75 : 1 })}>
-              <Ionicons name={icon} size={18} color={selected ? C.ink : C.sub} />
-              <Text style={{ color: selected ? C.ink : C.sub, fontFamily: F.semibold, fontSize: 12, textAlign: 'center' }}>{name}</Text>
+              style={({ pressed }) => ({ flexGrow: 1, flexBasis: 62, minHeight: 50, gap: 3, alignItems: 'center', justifyContent: 'center', padding: 5, borderRadius: 15, borderWidth: 1, borderColor: selected ? C.focusLine : 'transparent', backgroundColor: selected ? C.surfaceRaised : 'transparent', opacity: pressed ? 0.75 : 1 })}>
+              <Ionicons name={icon} size={18} color={selected ? C.lavender : C.sub} />
+              <Text style={{ color: selected ? C.lavender : C.sub, fontFamily: F.semibold, fontSize: 12, textAlign: 'center' }}>{name}</Text>
             </Pressable>
           );
         })}

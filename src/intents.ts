@@ -285,7 +285,7 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"play_music","query":"my workout playlist","app":"apple"}   "play Drake", "play my gym playlist", "play the album Thriller", "shuffle Drake" (app: apple (default) or spotify)
 {"type":"translator","language":"Spanish","on":true}   "translate for me in Spanish", "be my interpreter"; on:false to stop
 {"type":"briefing"}   "brief me", "good morning", "what's my day look like": schedule + weather + headlines
-{"type":"stop_listening"}   when the user says stop listening, go to sleep, that's all, leave me alone, be quiet, or ends the conversation
+{"type":"stop_listening"}   when the user clearly ends the active conversation, for example "stop listening", "that's all" or "be quiet"; the wake word is managed separately
 {"type":"report_problem","text":"what went wrong, in the user's words"}   when the user reports a problem or bug with you, the app or the glasses ("note that...", "log a problem", "that didn't work")
 {"type":"glasses_status"}
 {"type":"agenda","days":7}   what's coming up / what do I have today, this week, on Tuesday (calendar + reminders)

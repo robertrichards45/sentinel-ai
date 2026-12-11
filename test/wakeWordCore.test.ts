@@ -9,11 +9,35 @@ check('recognizes iOS cannot-interrupt OSStatus', cannotInterruptOthers({ error:
 check('requires audio-capture error', !cannotInterruptOthers({ error: 'network', message: 'OSStatus error 560557684' }));
 check('does not hide ordinary capture errors', !cannotInterruptOthers({ error: 'audio-capture', message: 'The audio input is busy' }));
 
-import {VoiceGeneration,canWake,canFollowUp} from '../src/voiceLifecycleCore';
+import {VoiceGeneration,canWake,canFollowUp,voiceStopMode} from '../src/voiceLifecycleCore';
+import {goToSleep,isAsleep,isDeepAsleep,wakeUp} from '../src/quiet';
 const g=new VoiceGeneration(),first=g.begin();check('active token',g.current(first));g.invalidate();check('stopped work invalidated',!g.current(first));const next=g.begin();check('new turn does not revive prior work',g.current(next)&&!g.current(first));
 const ready={enabled:true,running:true,busy:false,pending:false,deep:false,elapsed:4000};
 check('eligible wake',canWake(ready));check('wake rejects disabled, stopped, busy, pending, deep and debounce',!canWake({...ready,enabled:false})&&!canWake({...ready,running:false})&&!canWake({...ready,busy:true})&&!canWake({...ready,pending:true})&&!canWake({...ready,deep:true})&&!canWake({...ready,elapsed:3999}));
 check('follow-up only while current and idle',canFollowUp(true,false,1000)&&!canFollowUp(false,false,1000)&&!canFollowUp(true,true,1000)&&!canFollowUp(true,false,30000));
+check('stop listening leaves the opted-in wake word eligible', (() => {
+  const mode = voiceStopMode('Hey Alice, please stop listening to me.');
+  goToSleep(mode === 'microphone');
+  const result = mode === 'conversation' && isAsleep() && canWake({ ...ready, deep: isDeepAsleep() });
+  wakeUp();
+  return result;
+})());
+check('explicit full sleep pauses wake recognition until manual wake', (() => {
+  const mode = voiceStopMode('Go to sleep.');
+  goToSleep(mode === 'microphone');
+  const paused = isDeepAsleep() && !canWake({ ...ready, deep: isDeepAsleep() });
+  wakeUp();
+  return mode === 'microphone' && paused && !isAsleep() && !isDeepAsleep();
+})());
+check('incidental or negated phrases are not stop commands', !voiceStopMode("Don't stop listening") && !voiceStopMode('Why did you stop listening?') && !voiceStopMode('Stop listening to this song'));
+
+import {parsePhotoReview} from '../src/photoReviewCore';
+const answer = (...actions: unknown[]) => JSON.stringify({ reply: 'Review this suggestion', actions });
+check('photo review can offer a note for confirmation', parsePhotoReview(answer({ type: 'note', text: 'Receipt total: $25' })).proposal?.type === 'note');
+check('photo review prevents unrelated actions and competing proposals', !parsePhotoReview(answer({ type: 'call', who: 'Sam' })).proposal
+  && !parsePhotoReview(answer({ type: 'note', text: 'One' }, { type: 'note', text: 'Two' })).proposal);
+check('photo events require an explicit timezone', !parsePhotoReview(answer({ type: 'event', title: 'Visit', start: '2027-01-05T14:00' })).proposal
+  && parsePhotoReview(answer({ type: 'event', title: 'Visit', start: '2027-01-05T14:00:00-05:00' })).proposal?.type === 'event');
 
 import {reconcileReview,validReview} from '../src/watchScheduleCore';
 const schedule={enabled:true,hour:8,minute:30};

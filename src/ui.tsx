@@ -39,6 +39,11 @@ export const C = {
   text: '#F2F4FF', dim: '#A9B0D0', accent: '#8C6BFF', good: '#4CF5B5', warn: '#FFC46B', bad: '#FF5C7A',
   card: 'rgba(255,255,255,0.07)', panel: 'rgba(255,255,255,0.07)', line: 'rgba(255,255,255,0.14)', teal: '#4CF5B5',
   tealSoft: 'rgba(76,245,181,0.15)', redSoft: 'rgba(255,92,122,0.12)', violetSoft: 'rgba(140,107,255,0.18)',
+  surface: '#141524',
+  surfaceRaised: '#1E2034',
+  lavender: '#DFD5FF',
+  onLavender: '#1C1430',
+  focusLine: '#8073AA',
 };
 
 export const F = { light: 'Sora_300Light', display: 'Sora_600SemiBold', displayBold: 'Sora_700Bold', regular: 'Inter_400Regular', medium: 'Inter_500Medium', semibold: 'Inter_600SemiBold', heavy: 'Sora_700Bold' };
@@ -68,6 +73,16 @@ export function Glass({ children, style, radius = 24, intensity = 30 }: { childr
   );
 }
 
+export function FeaturePanel({ children, style }: { children: React.ReactNode; style?: ViewStyle }) {
+  return (
+    <View style={[{ borderRadius: 28, borderWidth: 1, borderColor: '#48435D', overflow: 'hidden', padding: 18, gap: 14 }, style]}>
+      <LinearGradient pointerEvents="none" colors={['#282840', '#1B1A31', '#151627']}
+        start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
+      {children}
+    </View>
+  );
+}
+
 export function Title({ children, sub }: { children: React.ReactNode; sub?: string }) {
   return (
     <View style={{ gap: 4, marginBottom: 2 }}>
@@ -77,17 +92,19 @@ export function Title({ children, sub }: { children: React.ReactNode; sub?: stri
   );
 }
 
-export function Btn({ title, onPress, kind = 'primary', disabled, style, icon }: { title: string; onPress: () => void; kind?: 'primary' | 'ghost' | 'danger'; disabled?: boolean; style?: ViewStyle; icon?: keyof typeof Ionicons.glyphMap }) {
+export function Btn({ title, onPress, kind = 'primary', disabled, style, icon }: { title: string; onPress: () => void; kind?: 'primary' | 'ghost' | 'danger' | 'accent'; disabled?: boolean; style?: ViewStyle; icon?: keyof typeof Ionicons.glyphMap }) {
+  const color = kind === 'accent' ? C.onLavender : kind === 'danger' ? C.red : C.ink;
   const inner = (
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 13, paddingHorizontal: 18, minHeight: 48 }}>
-      {icon ? <Ionicons name={icon} size={18} color={kind === 'danger' ? C.red : C.ink} /> : null}
-      <Text style={{ color: kind === 'danger' ? C.red : C.ink, fontFamily: F.semibold, fontSize: 15, letterSpacing: 0.1 }}>{title}</Text>
+      {icon ? <Ionicons name={icon} size={18} color={color} /> : null}
+      <Text style={{ color, fontFamily: F.semibold, fontSize: 15, letterSpacing: 0.1, flexShrink: 1 }}>{title}</Text>
     </View>
   );
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled: !!disabled }} disabled={disabled} onPress={() => { tick(); onPress(); }}
       style={({ pressed }) => [{ opacity: disabled ? 0.35 : 1, borderRadius: 999, transform: [{ scale: pressed ? 0.97 : 1 }] }, style]}>
-      {kind === 'primary'
+      {kind === 'accent' ? <View style={{ borderRadius: 999, backgroundColor: C.lavender }}>{inner}</View>
+        : kind === 'primary'
         ? <View style={{ borderRadius: 999, shadowColor: C.violet, shadowOpacity: 0.75, shadowRadius: 18, shadowOffset: { width: 0, height: 4 } }}>
             <LinearGradient colors={['#A58BFF', '#7A55FF', '#5B36E8']} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }}
               style={{ borderRadius: 999, borderWidth: 1, borderColor: 'rgba(255,255,255,0.22)', borderTopColor: 'rgba(255,255,255,0.45)' }}>{inner}</LinearGradient>

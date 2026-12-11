@@ -9,8 +9,8 @@ import {getSettings,contextRevision,onSettings} from './settings';
 import {setPhoneMic} from './micState';
 import {note} from './diary';
 import {vocabList} from './vocab';
-import {isAsleep,whenSleeping,wakeUp} from './quiet';
-import {VoiceGeneration} from './voiceLifecycleCore';
+import {goToSleep,isAsleep,whenSleeping,wakeUp} from './quiet';
+import {VoiceGeneration,voiceStopMode} from './voiceLifecycleCore';
 
 let active=false;
 let finishHeard:((text:string)=>void)|null=null;
@@ -71,6 +71,8 @@ export async function offlineTurn():Promise<void>{
     if(!current())return;
     note('offline-heard',{chars:text.length});
     if(!text){await say("I didn't catch that.");return;}
+    const stopMode = voiceStopMode(text);
+    if (stopMode) { goToSleep(stopMode === 'microphone'); return; }
     const r=parseOffline(text,getSettings().shortcuts??[]);
     if(!r){await say(OFFLINE_HELP);return;}
     if('say'in r){await say(r.say);return;}

@@ -114,3 +114,9 @@ This is a public-safe engineering checkpoint, not the complete owner directive. 
 
 - Home now opens to Today with a compact Talk action, upcoming calendar entries and four labeled shortcuts. Sticky Home sections group assignments under Plan, Watchtower and Council under Tools, and hardware controls under Devices. Switching sections preserves in-progress work within Home. Watchtower review notifications open Tools directly.
 - Up next uses the current Expo Calendar API. Rows show wrapping titles and locations and an explicit per-event Ask Alice button. Loading, missing permission and read failures have distinct states. The bundled What’s New entry describes the screen changes. Verify touch targets, text scaling, notification routing and the folded and unfolded layouts on a physical device.
+
+## Home and Talk polish, wake-word recovery and photo review
+
+- Home and Talk share a quieter background, layered feature panels and lavender primary controls. Talk shows when a conversation has ended or the microphone is fully paused.
+- “Stop listening” closes the active conversation while leaving the configured wake word available. “Go to sleep” and explicit microphone-pause commands keep the wake microphone off until manual wake. Native microphone and background handoff still need device verification.
+- Talk accepts up to four selected JPEG photos in one review, within an 8 MB encoded budget. Analysis runs only when requested. The screen asks what to do or offers a calendar event, reminder or note for explicit review through the existing approval checks. Photo review requires the updated gateway. Provider calls are mocked in automated tests.

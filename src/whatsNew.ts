@@ -12,6 +12,11 @@ import {parseRelease,updateReport,shaValid,installedBuildKey,installationNews,Se
 import {isolated} from './contextScopeCore';
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
+  { version: '0.25.2', date: '2026-12-10', items: [
+    'Home and Talk have quieter colors, clearer surfaces, and lavender primary controls',
+    '“Stop listening” ends the conversation while keeping “Hey Alice” available when enabled',
+    'Review up to four photos in Talk and confirm suggested calendar events, reminders, or notes before they are saved',
+  ] },
   { version: '0.25.1', date: '2026-12-10', items: [
     'Home opens to your calendar and quick actions, with Talk one tap away',
     'Plan, Tools and Devices bring assignments, Watchtower and glasses controls into their own sections',
