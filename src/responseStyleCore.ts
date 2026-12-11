@@ -8,6 +8,11 @@ export type StyleChange={style?:ResponseStyle;length?:ResponseLength};
 export function parseStyleChange(input:string):StyleChange|null{
  const t=input.toLowerCase().replace(/[’]/g,"'").trim().replace(/^(?:(?:hey )?alice[, ]+|(?:ok(?:ay)?|alright)[, ]+|please )+/,'').replace(/[.!?]+$/,'').trim();
  const patterns:[RegExp,StyleChange][]=[
+ [/^(?:i (?:need|want) you to|can you|could you|would you|i'd like you to) (?:be|act|sound|respond)(?: a little| a bit)?(?: more)? (serious|playful|flirty|professional|supportive|bold)(?: now| please)?$/, {}],
+ [/^(?:stop (?:being playful|flirting|teasing)|this is serious|i need (?:a straight answer|you to take this seriously)|let's get serious|enough with the jokes)$/, {style:'serious',length:'brief'}],
+ [/^(?:lighten up|have some fun|we can joke again|let's have some fun)$/, {style:'playful',length:'auto'}],
+ [/^(?:keep it|keep things|make it) (?:a little |a bit )?more (?:flirty|flirtatious)$/, {style:'flirty'}],
+ [/^(?:less talking|no long explanations|answer directly|don't give me a long explanation|short and sweet)$/, {length:'brief'}],
  [/^(?:let's be|be|act|talk|speak|respond)(?: a little| a bit)?(?: more)? flirty(?: now| please)?$|^flirty mode$|^flirt with me$/, {style:'flirty'}],
  [/^(?:let's be|be|act|talk|speak|respond)(?: a little| a bit)?(?: more)? (?:bold|suggestive|cheeky|explicit)(?: now| please)?$|^(?:bold|suggestive) mode$/, {style:'bold'}],
  [/^(?:let's be|be|act|talk|speak|respond|answer)(?: a little| a bit)?(?: more)? serious(?: now| please)?$|^(?:serious mode|stop joking|no (?:more )?jokes|cut the jokes)(?: now| please)?$/, {style:'serious',length:'brief'}],
@@ -18,7 +23,7 @@ export function parseStyleChange(input:string):StyleChange|null{
  [/^(?:just (?:give me )?(?:the )?straight answers?|give me (?:a )?straight answers?|keep (?:it|your answers) (?:short|brief)|short answers?|be concise|just the facts|no fluff)(?: please| now)?$/, {style:'serious',length:'brief'}],
  [/^(?:give me more detail|be more detailed|detailed answers|explain in detail)(?: please)?$/, {length:'detailed'}],
  ];
- for(const [re,change] of patterns)if(re.test(t))return change;
+ for(const [re,change] of patterns){const match=t.match(re);if(!match)continue;if(validStyle(match[1]))return match[1]==='serious'?{style:'serious',length:'brief'}:{style:match[1]};return change;}
  return null;
 }
 export function responsePolicy(style:unknown,length:unknown):string{
@@ -28,5 +33,6 @@ export function responsePolicy(style:unknown,length:unknown):string{
  return 'CURRENT USER RESPONSE PREFERENCE (overrides personality defaults, not safety or task requirements): '+tone+' '+size+' Honor a direct request for a different tone or detail immediately; for ongoing changes use the response_style action. Do not announce a saved change unless the action succeeds.';
 }
 export function styleConfirmation(change:StyleChange):string{
- return [change.style?'Tone: '+change.style+'.':'',change.length?'Answer length: '+change.length+'.':''].filter(Boolean).join(' ');
+ const wording={balanced:'Back to normal.',serious:'Understood. Straight answers.',playful:'Okay, let’s have some fun.',professional:'Understood. I’ll keep it professional.',supportive:'Of course. I’ll keep it supportive.',flirty:'A little flirting it is.',bold:'A little bolder, understood.'};
+ return [change.style?wording[change.style]:'',change.length&&!(change.style==='serious'&&change.length==='brief')?({auto:'I’ll adjust the detail as needed.',brief:'I’ll keep it short.',detailed:'I’ll explain in more detail.'}[change.length]):''].filter(Boolean).join(' ');
 }
