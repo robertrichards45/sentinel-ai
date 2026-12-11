@@ -28,12 +28,12 @@ check('visual mode retains camera tools',assist.includes('toolsOpen||!!attached|
 check('playlist discovery is available through voice and typed action',live.includes("'list_playlists'")&&intents.includes("'list_playlists'")&&actions.includes('musicControl(a.command)')&&src('music.ts').includes("command==='list_playlists'"));
 check('playlist discovery handles older native builds',src('music.ts').includes('!AliceMusic?.listPlaylists'));
 check('personality and Apple Music tools coexist', ['response_style','music_control'].every(t=>tools.includes(t)&&iCases.has(t)&&aCases.has(t))&&live.includes("'list_playlists'"));
-check('live voice and typed paths use current personality',live.includes('parseStyleChange(this.youBuf)')&&live.includes('parseStyleChange(text)')&&live.includes('responsePolicy(s.responseStyle,s.responseLength)'));
+check('live voice and typed paths use current personality',live.includes('parseStyleChange(this.youBuf)')&&live.includes('parseStyleChange(text)')&&live.includes('responsePolicy(effective.style,effective.length)'));
 check('live preference is applied before generating a reply',live.includes('if(change)await this.applySpokenPreference(change)')&&live.includes('await updateSettings({...(change.style'));
 check('conversation shows the selected personality',assist.includes('Tone: {s.responseStyle}')&&assist.includes('s.responseLength'));
 check('composer preserves text if live send fails',assist.includes('!live.sendText(text,true)'));
 check('compound tone requests reach live and single-turn paths',live.includes('splitStyleRequest(this.youBuf)')&&live.includes('splitStyleRequest(text)')&&src('assistant.ts').includes('you=compound.request'));
-check('compound tone command does not replace spoken task actions',src('assistant.ts').includes("spokenCompound ? turn.actions.filter(a=>a.type!=='response_style')"));
-check('personality delivery is wired into live and fallback speech',live.includes('personalityDelivery(s.responseStyle)')&&src('voice.ts').includes('personalityDelivery(s.responseStyle)'));
+check('compound tone command does not replace spoken task actions',src('assistant.ts').includes("spokenCompound || spokenTemporary || temporary ? turn.actions.filter(a=>a.type!=='response_style')"));
+check('personality delivery is wired into live and fallback speech',live.includes('personalityDelivery(effective.style)')&&src('voice.ts').includes('personalityDelivery(s.responseStyle)'));
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exitCode = fails ? 1 : 0;
