@@ -1,4 +1,4 @@
-import {responsePolicy} from './responseStyleCore';
+import {responsePolicy,parseStyleChange} from './responseStyleCore';
 import { note } from './diary';
 import { whenSleeping, goToSleep,isAsleep } from './quiet';
 
@@ -287,7 +287,7 @@ class LiveSession {
       `What you can do (short): ${CAPABILITIES_SPOKEN}`,
       tone && tone.id !== 'natural' ? `Your speaking voice: ${tone.style}.` : '',
       mode.id === 'translator' ? '' : 'Always speak English unless the user clearly speaks to you in another language or asks you to translate.',
-      'This is a live spoken conversation through smart glasses. Speak naturally and briefly (1-3 sentences) unless asked for detail. The user can interrupt you.',
+      'This is a live spoken conversation. Follow the current answer length preference and user request. The user can interrupt you.',
       mode.id === 'translator' ? `You are a live two-way interpreter between English and ${s.translateTo}. When you hear English, say it in ${s.translateTo}. When you hear ${s.translateTo} (or any language other than English), say it in English. Speak ONLY the translation, in the first person, with the speaker's tone; no commentary. If the user says "stop translating", call the translator tool with on:false.` : '',
       'Use the tools to take actions (reminders, events, email drafts, directions, files, memory). For any resume, document, spreadsheet or presentation use make_file: it researches official standards (like federal resume rules) and builds real Word, Excel, PowerPoint or PDF files, so never say you cannot guarantee a format. Never claim an action is done until the tool result says so.',
       'Use agenda to read actual calendar events. Use explicit dates if the user names a day or asks for the whole day, week, or month, including earlier events. Ask which dates to check if the range is unclear. For editing or removal, direct the user to Home → Manage calendar. Only create events or reminders when explicitly requested.',
@@ -492,7 +492,7 @@ class LiveSession {
     this.muted = false;
     this.turnDone = false;
     this.set('thinking');
-    try { ws.send(JSON.stringify({ type: 'response.create', event_id: 'alice-create-reply' })); }
+    try { const s=getSettings();ws.send(JSON.stringify({ type: 'response.create', event_id: 'alice-create-reply', ...(this.role==='chat'&&this.sessionMode!=='translator'?{response:{instructions:this.setupMessage().setup.systemInstruction.parts[0].text}}:{}) })); }
     catch { this.replies.reset(); this.turnDone = true; this.set('listening'); }
   }
 
@@ -544,8 +544,10 @@ class LiveSession {
         }
         this.youBuf = m.transcript;
         if (this.stopFromTranscript(this.youBuf)) return;
+        const change=this.role==='chat'&&this.sessionMode!=='translator'?parseStyleChange(this.youBuf):null;
         this.flushYou();
         this.cutOff();
+        if(change){try{await runAction({type:'response_style',...change},{isCurrent:()=>!this.stopping&&!getSettings().privacyMode&&this.sessionScope===contextRevision()});}catch{}}
         this.requestOpenAIReply();
         return;
       }
