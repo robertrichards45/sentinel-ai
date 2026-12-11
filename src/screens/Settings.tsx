@@ -1,6 +1,6 @@
 import { wakeWordHealth } from '../wakeWord';
 import React, { useEffect, useState, useRef } from 'react';
-import { Alert, Linking, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, BackHandler, Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import * as Sharing from 'expo-sharing';
 import { File, Paths } from 'expo-file-system';
 import { useSettings } from '../hooks';
@@ -41,15 +41,18 @@ const SETTINGS_GROUPS=[
 ] as const;
 type SettingsGroup=typeof SETTINGS_GROUPS[number]['id'];
 
-export default function Settings() {
+export default function Settings({openTraining=false,onTrainingOpened}:{openTraining?:boolean;onTrainingOpened?:()=>void}={}) {
   const s = useSettings();
   const [group,setGroup]=useState<SettingsGroup|null>(null);
   const scroll=useRef<ScrollView>(null);
   const openGroup=(id:SettingsGroup|null)=>{tick('select');setGroup(id);scroll.current?.scrollTo({y:0,animated:false});};
+  useEffect(()=>{if(openTraining){setGroup('devices');scroll.current?.scrollTo({y:0,animated:false});onTrainingOpened?.();}},[openTraining,onTrainingOpened]);
+  useEffect(()=>{if(!group)return;const back=BackHandler.addEventListener('hardwareBackPress',()=>{setGroup(null);scroll.current?.scrollTo({y:0,animated:false});return true;});return()=>back.remove();},[group]);
   const gInfo = glassesInfo(s.glassesModel || 'g2');
   const [srv, setSrv] = useState<{ ok: boolean; detail: string } | null>(null);
   const [msg, setMsg] = useState('');
   const [pack, setPack] = useState('');
+  const [serverMsg,setServerMsg]=useState('');
   const [showMatrix, setShowMatrix] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const [perMode, setPerMode] = useState(false);
@@ -57,7 +60,7 @@ export default function Settings() {
   const checkEpoch=useRef(0);
   const check=()=>{const token=++checkEpoch.current;setSrv(null);void serverStatus().then(v=>{if(checkEpoch.current===token)setSrv(v);});};
   useEffect(()=>{setServerDraft(s.serverUrl);check();return()=>{checkEpoch.current++;};},[s.serverUrl,s.privacyMode]);
-  const saveServer=()=>{const origin=serverOrigin(serverDraft);if(!origin){setMsg('Enter an HTTPS origin only, without a path, credentials or query.');return;}if(serverSaving)return;Alert.alert('Change Alice’s AI server?', 'New AI requests and personal context will go to '+origin+'. Only use a gateway you own and trust. Current conversations will stop.',[{text:'Cancel',style:'cancel'},{text:'Use server',onPress:()=>{setServerSaving(true);void updateSettings({serverUrl:serverDraft.trim()?origin:''}).then(()=>setMsg('Server address saved.')).catch(()=>setMsg('Server changed for this session, but saving failed. Check the setting after restarting.')).finally(()=>setServerSaving(false));}}]);};
+  const saveServer=()=>{const origin=serverOrigin(serverDraft);if(!origin){setServerMsg('Enter an HTTPS origin only, without a path, credentials or query.');return;}if(serverSaving)return;Alert.alert('Change Alice’s AI server?', 'New AI requests and personal context will go to '+origin+'. Only use a gateway you own and trust. Current conversations will stop.',[{text:'Cancel',style:'cancel'},{text:'Use server',onPress:()=>{setServerSaving(true);void updateSettings({serverUrl:serverDraft.trim()?origin:''}).then(()=>setServerMsg('Server address saved.')).catch(()=>setServerMsg('Server changed for this session, but saving failed. Check the setting after restarting.')).finally(()=>setServerSaving(false));}}]);};
   const [, bump] = useState(0);
   useEffect(() => { const off = glasses.on((e: any) => { if (e.kind === 'command' || e.kind === 'link') bump((x) => x + 1); }); return () => { off(); }; }, []);
 
@@ -241,6 +244,7 @@ export default function Settings() {
 
       </>:null}
       {group==='privacy'?<>
+      <Card title="Privacy mode"><Toggle label="Privacy mode" hint="Use local commands instead of online AI." value={s.privacyMode} onChange={v=>updateSettings({privacyMode:v})}/></Card>
       <Card title="Conversation context">
         <Text style={S.dim}>Isolated conversation sends only your current text or recorded question to AI. It does not use saved facts, contacts, history, attachments or assistant tools, and does not save the exchange to personal memory. Live voice and automatic personal announcements pause. This is not a separate account, encrypted work profile or offline Privacy mode. Other screens still contain your saved data. Do not enter protected workplace records.</Text>
         <Toggle label="Isolated conversation" value={s.conversationScope==='isolated'} onChange={v=>{if(!v){void updateSettings({conversationScope:'personal'});return;}if(takingNotes()){Alert.alert('Meeting recording active','Stop the meeting recording before switching conversation context.');return;}Alert.alert('Start isolated conversation?','Current voice and pending assistant requests stop. The current question still goes to your configured AI server. Existing saved data is preserved.',[{text:'Cancel',style:'cancel'},{text:'Start isolated',onPress:()=>{if(takingNotes()){Alert.alert('Meeting recording active','Stop the recording first.');return;}void updateSettings({conversationScope:'isolated'});}}]);}} />
@@ -275,6 +279,7 @@ export default function Settings() {
             <Field label="Server address (blank = Alice's server)" value={serverDraft} onChange={setServerDraft} placeholder={DEFAULT_SERVER} />
             <Text style={S.dim}>Current destination: {serverOrigin(s.serverUrl)??'Invalid server address'}</Text>
             <Btn kind="ghost" title="Save server address" disabled={serverSaving} onPress={saveServer} />
+            {serverMsg?<Text accessibilityLiveRegion="polite" style={S.dim}>{serverMsg}</Text>:null}
             <Field label="Force AI for testing: gemini, openai or blank" value={s.providerOverride}
               onChange={(v) => { const t = v.trim().toLowerCase(); if (t === '' || t === 'gemini' || t === 'openai') updateSettings({ providerOverride: t as any }); }} />
           </>
