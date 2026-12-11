@@ -1092,3 +1092,8 @@ import {emptyCheckpoint,recoverCheckpoint,beginProbe,finishProbe} from '../src/d
  check('timed-out probe is isolated',finishProbe(next,'contacts',true).quarantined.includes('contacts'));
  check('unknown persisted probe names are ignored',recoverCheckpoint({active:'invalid',quarantined:['calendar','invalid','calendar']}).state.quarantined.join(',')==='calendar');
 }
+
+import {localCommand as repairCommand} from '../src/localCommandCore';
+check('self diagnostics use local execution',repairCommand('run self-diagnostics')?.type==='self_check');
+check('repair history uses real status action',repairCommand('So, did you fix everything?')?.type==='repair_status');
+check('negative repair requests do not execute',repairCommand("don't fix yourself")===null);
