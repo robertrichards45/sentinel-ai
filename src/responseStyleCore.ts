@@ -12,7 +12,7 @@ export function parseStyleChange(input:string):StyleChange|null{
  [/^(?:stop (?:being playful|flirting|teasing)|this is serious|i need (?:a straight answer|you to take this seriously)|let's get serious|enough with the jokes)$/, {style:'serious',length:'brief'}],
  [/^(?:lighten up|have some fun|we can joke again|let's have some fun)$/, {style:'playful',length:'auto'}],
  [/^(?:keep it|keep things|make it) (?:a little |a bit )?more (?:flirty|flirtatious)$/, {style:'flirty'}],
- [/^(?:less talking|no long explanations|answer directly|don't give me a long explanation|short and sweet)$/, {length:'brief'}],
+ [/^(?:less talking|no long explanations|just answer the question|answer directly|don't give me a long explanation|short and sweet)$/, {length:'brief'}],
  [/^(?:let's be|be|act|talk|speak|respond)(?: a little| a bit)?(?: more)? flirty(?: now| please)?$|^flirty mode$|^flirt with me$/, {style:'flirty'}],
  [/^(?:let's be|be|act|talk|speak|respond)(?: a little| a bit)?(?: more)? (?:bold|suggestive|cheeky|explicit)(?: now| please)?$|^(?:bold|suggestive) mode$/, {style:'bold'}],
  [/^(?:let's be|be|act|talk|speak|respond|answer)(?: a little| a bit)?(?: more)? serious(?: now| please)?$|^(?:serious mode|stop joking|no (?:more )?jokes|cut the jokes)(?: now| please)?$/, {style:'serious',length:'brief'}],
@@ -21,7 +21,7 @@ export function parseStyleChange(input:string):StyleChange|null{
  [/^(?:be|let's be)(?: more)? supportive$|^supportive mode$/, {style:'supportive'}],
  [/^(?:back to normal|normal mode|balanced mode|be yourself)$/, {style:'balanced',length:'auto'}],
  [/^(?:just (?:give me )?(?:the )?straight answers?|give me (?:a )?straight answers?|keep (?:it|your answers) (?:short|brief)|short answers?|be concise|just the facts|no fluff)(?: please| now)?$/, {style:'serious',length:'brief'}],
- [/^(?:give me more detail|be more detailed|detailed answers|explain in detail)(?: please)?$/, {length:'detailed'}],
+ [/^(?:give me more detail|be more detailed|detailed answers|explain (?:that )?in more detail|explain in detail)(?: please)?$/, {length:'detailed'}],
  ];
  for(const [re,change] of patterns){const match=t.match(re);if(!match)continue;if(validStyle(match[1]))return match[1]==='serious'?{style:'serious',length:'brief'}:{style:match[1]};return change;}
  return null;
