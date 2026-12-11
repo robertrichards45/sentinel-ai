@@ -48,6 +48,7 @@ export type Action =
   | { type: 'learn_word'; word: string }
   | { type: 'open_app'; name: string }
   | { type: 'self_check' }
+  | { type: 'repair_status' }
   | { type: 'explain' }
   | { type: 'coach'; on: boolean; exercise?: string }
   | { type: 'log_set'; exercise: string; reps: number; weight?: number }
@@ -176,6 +177,7 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
     }
     case 'recall': { const n = Number(a.last); const who = ['user', 'assistant', 'any'].includes(a.who) ? a.who : undefined; return { type: 'recall', query: str(a.query, 200) ?? '', ...(Number.isInteger(n) && n > 0 ? { last: Math.min(30, n) } : {}), ...(who ? { who } : {}) }; }
     case 'self_check': return { type: 'self_check' };
+    case 'repair_status': return { type: 'repair_status' };
     case 'explain': return { type: 'explain' };
     case 'foresight': return { type: 'foresight' };
     case 'health_summary': return { type: 'health_summary' };
@@ -372,7 +374,7 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"capabilities"}   "what can you do?", "what are your features?"
 {"type":"health_summary"}   "how did I sleep?", "how many steps today?", "should I train hard today?"
 {"type":"foresight"}   "anything coming up I should know about?", "what deadlines do I have?"
-{"type":"self_check"}   "fix yourself", "run a self-check", "something's wrong with you", "repair yourself"
+{"type":"repair_status"}   when asked what repairs were actually completed or whether everything is fixed. Use real stored evidence; never invent results.\n{"type":"self_check"}   "fix yourself", "run a self-check", "something's wrong with you", "repair yourself"
 {"type":"open_app","name":"Spotify"}   "open Spotify / BeyondRep / BeyondRep Coach / PatrolAssist AI / VA Assistance / MCPD Assistance"; portals launch only, no record access
 {"type":"make_file","kind":"word|pdf|excel|powerpoint","request":"exactly what the user wants, with every detail they gave","title":"optional"}
    PREFERRED for any resume, letter, report, form, spreadsheet, budget, tracker or presentation: it researches any official standard (e.g. federal resume rules) and builds a real Word/Excel/PowerPoint/PDF file. Word if they don't say.
