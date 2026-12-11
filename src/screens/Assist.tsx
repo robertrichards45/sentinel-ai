@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Linking, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useAudioRecorder } from 'expo-audio';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
@@ -50,6 +50,9 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
   const [speaking, setSpeakingState] = useState(false);
   const [mic, setMic] = useState('');
   const [typed, setTyped] = useState('');
+  const {width,height,fontScale}=useWindowDimensions();
+  const displayOrb=Math.min(orbSize,Math.max(112,Math.round(Math.min(width*0.43,height*0.24))));
+  const [toolsOpen,setToolsOpen]=useState(false);
   const [log, setLog] = useState<Exchange[]>([]);
   const [err, setErr] = useState('');
   const [attached, setAttached] = useState<Attachment | null>(null);
@@ -205,8 +208,11 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
 
   const liveOrb: Record<LiveState, OrbState> = { off: 'idle', error: 'idle', connecting: 'thinking', listening: 'listening', thinking: 'thinking', speaking: 'speaking' };
   const liveStatus: Record<LiveState, string> = { off: 'Tap Alice to start talking', error: 'Tap Alice to try again', connecting: liveNote || 'Connecting…', listening: 'Listening… just talk', thinking: 'Thinking…', speaking: 'Speaking · just talk to interrupt' };
-  const state: OrbState = localOn ? 'listening' : useLive ? liveOrb[liveState] : listening ? 'listening' : busy ? 'thinking' : speaking ? 'speaking' : 'idle';
-  const status = localOn ? 'Local voice session · tap to stop' : useLive ? liveStatus[liveState] : listening ? (handsFree ? 'Listening… just talk' : 'Listening… let go to send') : busy ? 'Thinking…' : speaking ? 'Speaking · tap Alice to stop' : 'Tap Alice, or hold to talk';
+  const state: OrbState = localOn || listening ? 'listening' : busy ? 'thinking' : liveOn && useLive ? liveOrb[liveState] : speaking ? 'speaking' : 'idle';
+  const status = localOn ? 'Local voice session · tap to stop' : listening ? (handsFree ? 'Listening… just talk' : 'Listening… let go to send') : busy ? 'Thinking…' : liveOn && useLive ? liveStatus[liveState] : speaking ? 'Speaking · tap Alice to stop' : useLive && liveState==='error' ? 'Ready to try again' : 'Ready when you are';
+  const routeLabel=restricted?'Isolated session':s.privacyMode||offlineNow()||localOn?'Local voice':useLive?'Live voice':'Voice & text';
+  const submitText=()=>{const text=typed.trim();if(!text||busy||listening||localOn)return; if(liveOn){if(liveState==='connecting')return;live.sendText(text,true);}else void run({text});setTyped('');};
+  const canSend=!!typed.trim()&&!busy&&!listening&&!localOn&&(!liveOn||liveState!=='connecting');
   const hint = restricted?'Isolated · one question at a time, no saved personal context or assistant actions.':mode.id === 'translator' ? `Speak, and Alice says it in ${s.translateTo}.` : HINT[mode.id] ?? mode.prompt.slice(0, 90);
 
   if (variant === 'cover') {
@@ -224,17 +230,18 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
 
   return (
     <ScrollView style={S.screen} contentContainerStyle={S.pad} keyboardShouldPersistTaps="handled">
+      <View style={{gap:4}}><Text style={{fontFamily:F.semibold,fontSize:11,letterSpacing:2,color:C.cyan}}>ALICE / CONVERSATION</Text><Text accessibilityRole="header" style={S.h1}>Talk to Alice</Text><Text style={S.dim}>{routeLabel} · {mode.name}</Text></View>
       {restricted?<Text style={S.dim}>Isolated conversation · current question only. Uses online AI; not Privacy mode. Change in Settings.</Text>:null}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingRight: 20, paddingTop: 4 }} style={{ marginHorizontal: -20, paddingLeft: 20 }}>
         {(restricted?[]:allModes()).map((m) => {
           const on = m.id === mode.id;
           return (
-            <Pressable key={m.id} onPress={() => updateSettings({ activeMode: m.id })} accessibilityRole="button" accessibilityState={{ selected: on }}>
+            <Pressable key={m.id} onPress={() => updateSettings({ activeMode: m.id })} accessibilityRole="button" accessibilityLabel={m.name} accessibilityState={{ selected: on }}>
               {on
-                ? <View style={{ paddingVertical: 9, paddingHorizontal: 15, borderRadius: 999, backgroundColor: C.violet, shadowColor: C.violet, shadowOpacity: 0.8, shadowRadius: 12, shadowOffset: { width: 0, height: 0 } }}>
+                ? <View style={{ paddingVertical: 11, paddingHorizontal: 15, minHeight:44, justifyContent:'center', borderRadius: 999, backgroundColor: C.violet, shadowColor: C.violet, shadowOpacity: 0.8, shadowRadius: 12, shadowOffset: { width: 0, height: 0 } }}>
                     <Text style={{ color: '#FFFFFF', fontFamily: F.semibold, fontSize: 15 }}>{m.name}</Text>
                   </View>
-                : <Glass radius={999} style={{ paddingVertical: 9, paddingHorizontal: 15 }}>
+                : <Glass radius={999} style={{ paddingVertical: 11, paddingHorizontal: 15, minHeight:44, justifyContent:'center' }}>
                     <Text style={{ color: C.ink, fontFamily: F.regular, fontSize: 15 }}>{m.name}</Text>
                   </Glass>}
             </Pressable>
@@ -242,19 +249,40 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
         })}
       </ScrollView>
 
+      <Glass radius={30} style={{padding:16,gap:12,alignItems:'stretch',borderColor:'rgba(140,107,255,0.38)',backgroundColor:'rgba(30,22,64,0.26)'}}>
       <View style={{ alignItems: 'center', gap: 6 }}>
         <Pressable onPressIn={useLive||localRoute ? undefined : () => (listeningRef.current && handsFreeRef.current ? finish() : start())}
           onPressOut={useLive||localRoute ? undefined : () => stop()}
           onPress={useLive||localRoute ? () => { tick(); toggleLive(); } : () => speaking && stopSpeaking()}
           accessibilityRole="button" accessibilityLabel={useLive||localRoute ? (liveOn||localOn ? 'End conversation with Alice' : 'Start conversation with Alice') : listening ? 'Listening. Release to send.' : 'Hold to talk to Alice'}>
-          <Orb size={orbSize} state={state} />
+          <Orb size={displayOrb} state={state} />
         </Pressable>
-        <View style={{ height: 44, justifyContent: 'center' }}>
-          {(useLive ? liveState === 'listening' : listening) ? <VoiceBars active /> : <Text style={{ fontFamily: F.light, fontSize: 24, color: C.ink, letterSpacing: -0.3 }}>{status}</Text>}
+        <View style={{minHeight:32,justifyContent:'center',alignItems:'center',gap:6}}>
+          {state==='listening'?<VoiceBars active/>:null}
+          <Text accessibilityLiveRegion="polite" style={{fontFamily:F.display,fontSize:fontScale>1.3?19:22,color:C.ink,textAlign:'center'}}>{status}</Text>
         </View>
         <Text style={[S.dim, { textAlign: 'center' }]}>{glassesNote || (useLive && liveState === 'listening' && liveNote ? liveNote : listening ? `Microphone: ${mic}` : hint)}</Text>
       </View>
 
+      <Btn title={localOn||liveOn?'End conversation':listening?'Send recording':speaking?'Stop speaking':'Start talking'} icon={localOn||liveOn||listening||speaking?'stop-circle-outline':'mic'} disabled={busy&&!liveOn&&!listening&&!localOn} onPress={()=>{if(localOn||liveOn)void toggleLive();else if(listening)finish();else if(speaking)stopSpeaking();else if(useLive||localRoute)void toggleLive();else{wakeUp();void listenHandsFree();}}}/>
+      </Glass>
+      <View style={{gap:6}}>
+        <Text accessibilityRole="header" style={S.h2}>Message Alice</Text>
+        <Glass radius={20} style={{flexDirection:'row',alignItems:'center',paddingLeft:14,paddingRight:6,paddingVertical:6,gap:6}}>
+          <TextInput style={{flex:1,minHeight:44,fontFamily:F.regular,fontSize:16,color:C.ink,paddingVertical:8}} value={typed} onChangeText={setTyped}
+            placeholder="Type a question or request" placeholderTextColor={C.sub} returnKeyType="send" accessibilityLabel="Type a question" keyboardAppearance="dark" onSubmitEditing={submitText}/>
+          <Pressable accessibilityRole="button" accessibilityLabel="Send message" accessibilityState={{disabled:!canSend}} disabled={!canSend} onPress={submitText}
+            style={{width:48,height:48,borderRadius:24,backgroundColor:canSend?C.violet:'rgba(255,255,255,0.12)',alignItems:'center',justifyContent:'center'}}>
+            <Ionicons name="arrow-up" size={22} color="#FFFFFF"/>
+          </Pressable>
+        </Glass>
+        {listening||localOn?<Text style={S.dim}>Finish the current recording before sending a typed message.</Text>:null}
+      </View>
+
+      <Pressable accessibilityRole="button" accessibilityLabel="Conversation tools" accessibilityState={{expanded:toolsOpen}} onPress={()=>setToolsOpen(v=>!v)} style={{minHeight:48,justifyContent:'center'}}>
+        <View style={{flexDirection:'row',alignItems:'center',gap:10}}><Ionicons name="construct-outline" size={20} color={C.cyan}/><Text style={[S.h2,{flex:1}]}>Conversation tools</Text><Ionicons name={toolsOpen?'chevron-up':'chevron-down'} size={20} color={C.sub}/></View>
+      </Pressable>
+      {(toolsOpen||!!attached||look)?<>
       <View style={S.row}>
         <Btn style={{ flex: 1 }} kind="ghost" icon="document-text-outline" title={attached ? 'Read another file' : 'Read a file'} disabled={restricted} onPress={pickFile} />
         {attached ? <Btn kind="ghost" icon="close" title="Done" onPress={() => setAttached(null)} /> : null}
@@ -275,16 +303,10 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
         </View>
       ) : null}
 
-      {/* Chat box: hidden while you're talking by voice, back as soon as voice stops. */}
-      {!(liveOn || listening) ? <Glass radius={999} style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 18, paddingRight: 6, paddingVertical: 6 }}>
-        <TextInput style={{ flex: 1, fontFamily: F.regular, fontSize: 16, color: C.ink, paddingVertical: 8 }} value={typed} onChangeText={setTyped}
-          placeholder="Or type to Alice" placeholderTextColor={C.faint} returnKeyType="send" accessibilityLabel="Type a question" keyboardAppearance="dark"
-          onSubmitEditing={() => { if (typed) { liveOn ? live.sendText(typed, true) : run({ text: typed }); setTyped(''); } }} />
-        <Pressable accessibilityRole="button" accessibilityLabel="Send" disabled={!typed || busy} onPress={() => { liveOn ? live.sendText(typed, true) : run({ text: typed }); setTyped(''); }}
-          style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: typed && !busy ? C.violet : 'rgba(255,255,255,0.12)', alignItems: 'center', justifyContent: 'center' }}>
-          <Ionicons name="arrow-up" size={20} color="#FFFFFF" />
-        </Pressable>
-      </Glass> : null}
+      </>:null}
+
+      <Text accessibilityRole="header" style={S.h2}>Conversation</Text>
+      {!lines.length&&!log.length&&!err?<Text style={S.dim}>Your messages and Alice’s responses will appear here.</Text>:null}
 
       {err ? (
         <Card tone="alert">
@@ -295,17 +317,17 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
 
       {useLive ? lines.map((l) => (
         l.who === 'you'
-          ? <Text key={l.t + l.who} style={{ fontFamily: F.light, fontSize: 20, lineHeight: 27, color: C.sub, letterSpacing: -0.2 }} selectable>{l.text}</Text>
+          ? <View key={l.t + l.who} style={{alignSelf:'flex-end',maxWidth:'92%',gap:4,backgroundColor:C.violetSoft,borderRadius:18,padding:12}}><Text style={{color:C.cyan,fontFamily:F.semibold,fontSize:11}}>YOU</Text><Text style={S.body} selectable>{l.text}</Text></View>
           : l.who === 'done'
             ? <View key={l.t + l.who} style={S.row}><Ionicons name="checkmark-circle" size={16} color={C.mint} /><Text style={[S.dim, { color: C.mint, flex: 1 }]}>{l.text}</Text></View>
-            : <Glass key={l.t + l.who} style={{ padding: 16 }}><Text style={S.body} selectable>{l.text}</Text></Glass>
+            : <Glass key={l.t + l.who} style={{ padding: 16,gap:5 }}><Text style={{color:C.cyan,fontFamily:F.semibold,fontSize:11}}>ALICE</Text><Text style={S.body} selectable>{l.text}</Text></Glass>
       )) : null}
 
       {log.map((e) => (
         <View key={e.t} style={{ gap: 10 }}>
-          {e.you ? <Text style={{ fontFamily: F.light, fontSize: 20, lineHeight: 27, color: C.sub, letterSpacing: -0.2 }} selectable>{e.you}</Text> : null}
+          {e.you ? <View style={{alignSelf:'flex-end',maxWidth:'92%',gap:4,padding:12,borderRadius:18,backgroundColor:C.violetSoft}}><Text style={{color:C.cyan,fontFamily:F.semibold,fontSize:11}}>YOU</Text><Text style={S.body} selectable>{e.you}</Text></View> : null}
           <Glass style={{ padding: 16, gap: 8 }}>
-            <Text style={S.body} selectable>{e.alice}</Text>
+            <Text style={{color:C.cyan,fontFamily:F.semibold,fontSize:11}}>ALICE</Text><Text style={S.body} selectable>{e.alice}</Text>
             {e.outcomes.map((o, i) => (
               <View key={i} style={S.row}><Ionicons name="checkmark-circle" size={16} color={C.mint} /><Text style={[S.dim, { color: C.mint, flex: 1 }]}>{o}</Text></View>
             ))}
