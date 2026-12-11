@@ -60,6 +60,36 @@ export class NoiseGate {
   }
 }
 
+/** Require a finalized utterance with words before starting a hands-free reply. */
+export function usableVoiceTranscript(value: unknown): boolean {
+  if (typeof value !== 'string') return false;
+  const text = value.trim().replace(/\[[^\]]*\]|\([^)]*\)/g, '').trim();
+  if (!/[\p{L}\p{N}]/u.test(text)) return false;
+  return !/^(?:uh+|um+|hmm+|mm+|ah+|music|applause|inaudible|thank(?:s| you) for (?:watching|listening)|subtitles by .+)[.!?,\s]*$/i.test(text);
+}
+
+/** One provider response at a time even when speech completions or text sends overlap. */
+export class RealtimeReplies {
+  private busy = false;
+  private id = '';
+  private pending = false;
+  get active() { return this.busy; }
+  request() {
+    if (this.busy) { this.pending = true; return false; }
+    this.busy = true;
+    return true;
+  }
+  started(id: string) { this.busy = true; this.id = id; }
+  accepts(id: unknown) { return this.busy && (!this.id || !id || this.id === id); }
+  finished(id: unknown) {
+    if (!this.accepts(id)) return null;
+    const next = this.pending;
+    this.reset();
+    return next;
+  }
+  reset() { this.busy = false; this.id = ''; this.pending = false; }
+}
+
 /** She claims she can't remember past conversations (she can). */
 export const saysNoMemory = (t: string) => /\b(don'?t|do not|can'?t|cannot)\b[^.]{0,40}\b(access|remember|see|recall)\b[^.]{0,60}\b(previous|past|earlier|prior|before)\b|\bno (memory|access) (of|to) (our |your |previous |past )/i.test(t);
 /** She drifted into Spanish. */

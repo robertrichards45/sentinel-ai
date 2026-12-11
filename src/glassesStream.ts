@@ -30,7 +30,7 @@ function pump(t:number,final=false):Promise<void>{
   void task.finally(()=>{if(decoding===task)decoding=null;});
   return task;
 }
-export function streamAbort(){generation.invalidate();active=false;frames=[];sent=0;if(timer){clearInterval(timer);timer=null;}}
+export function streamAbort(){if(sent>0)live.clearExternalAudio();generation.invalidate();active=false;frames=[];sent=0;if(timer){clearInterval(timer);timer=null;}}
 export function streamStart(){streamAbort();token=generation.begin();active=true;const t=token;timer=setInterval(()=>{if(active&&current(t))void pump(t);},250);}
 export function streamFrames(f:Uint8Array[]){if(active&&current(token))frames.push(...f.slice(0,Math.max(0,750-frames.length)));}
 export async function streamEnd(){

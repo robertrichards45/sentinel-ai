@@ -6,6 +6,7 @@ import { AppState, Linking, Pressable, Text, View } from 'react-native';
 import * as Calendar from 'expo-calendar';
 import { Btn, C, F, Glass, Ionicons, S, tick } from '../ui';
 import { requestAsk, requestListen, setLook } from '../triggers';
+import { CalendarManager } from './CalendarManager';
 import type { Tab } from '../../App';
 
 type Ev = { id: string; title: string; start: Date; allDay: boolean; place?: string };
@@ -21,7 +22,7 @@ async function upcoming(): Promise<Agenda> {
     const end = new Date(now); end.setHours(23, 59, 59, 999); end.setDate(end.getDate() + 1); // today and tomorrow
     const evs = await Calendar.listEvents(cals, now, end);
     return evs
-      .map((e) => ({ id: e.id, title: e.title || 'Untitled', start: new Date(e.startDate), allDay: !!e.allDay, place: e.location || undefined }))
+      .map((e) => ({ id: JSON.stringify([e.calendarId, e.id, e.startDate]), title: e.title || 'Untitled', start: new Date(e.startDate), allDay: !!e.allDay, place: e.location || undefined }))
       .filter((e) => Number.isFinite(e.start.getTime()) && (e.allDay || e.start.getTime() > now.getTime() - 15 * 60_000))
       .sort((a, b) => a.start.getTime() - b.start.getTime())
       .slice(0, 3);
@@ -45,6 +46,7 @@ function Shortcut({ icon, label, onPress }: { icon: keyof typeof Ionicons.glyphM
 
 export function TodayCard({ go }: { go: (t: Tab) => void }) {
   const [evs, setEvs] = useState<Agenda>();
+  const [managing, setManaging] = useState(false);
   const requests = useRef({ latest: 0 });
   const load = useCallback(() => {
     const pending = requests.current;
@@ -95,7 +97,9 @@ export function TodayCard({ go }: { go: (t: Tab) => void }) {
             </Pressable>
           </View>
         ))}
+        <Btn title="Manage calendar" kind="ghost" icon="calendar-outline" onPress={() => setManaging(true)} />
       </Glass>
+      {managing && <CalendarManager close={() => setManaging(false)} changed={load} />}
       <Text style={S.h2} accessibilityRole="header">Quick actions</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         <Shortcut icon="sunny-outline" label="Ask about my day" onPress={() => ask("What's my day look like?")} />

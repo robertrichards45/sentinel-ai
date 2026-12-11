@@ -80,7 +80,7 @@ export type Action =
   | { type: 'save_spot'; label?: string }
   | { type: 'find_spot'; label?: string }
   | { type: 'glasses_status' }
-  | { type: 'agenda'; days?: number }
+  | { type: 'agenda'; days?: number; from?: string; through?: string; query?: string; offset?: number }
   | { type: 'set_mode'; mode: string }
   | { type: 'document'; title: string; format: 'pdf' | 'text'; content: string };
 
@@ -197,7 +197,17 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
       return { type: 'weather', ...(place ? { place } : {}), ...(Number.isFinite(d) && d >= 1 && d <= 7 ? { days: Math.round(d) } : {}) };
     }
     case 'glasses_status': return { type: 'glasses_status' };
-    case 'agenda': { const d = Number(a.days); return Number.isFinite(d) && d >= 1 && d <= 31 ? { type: 'agenda', days: Math.round(d) } : { type: 'agenda' }; }
+    case 'agenda': {
+      if (a.from !== undefined || a.through !== undefined || a.query !== undefined || a.offset !== undefined) {
+        if (typeof a.from !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(a.from)) return null;
+        if (a.through !== undefined && (typeof a.through !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(a.through))) return null;
+        if (a.query !== undefined && (typeof a.query !== 'string' || a.query.length > 120)) return null;
+        if (a.offset !== undefined && (!Number.isSafeInteger(a.offset) || a.offset < 0)) return null;
+        return { type: 'agenda', from: a.from, through: a.through, query: a.query, offset: a.offset };
+      }
+      const d = Number(a.days);
+      return Number.isFinite(d) && d >= 1 && d <= 31 ? { type: 'agenda', days: Math.round(d) } : { type: 'agenda' };
+    }
     case 'stop_listening': return { type: 'stop_listening' };
     case 'briefing': return { type: 'briefing' };
     case 'call': { const who = str(a.who, 80); return who ? { type: 'call', who } : null; }
@@ -288,7 +298,8 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"stop_listening"}   when the user clearly ends the active conversation, for example "stop listening", "that's all" or "be quiet"; the wake word is managed separately
 {"type":"report_problem","text":"what went wrong, in the user's words"}   when the user reports a problem or bug with you, the app or the glasses ("note that...", "log a problem", "that didn't work")
 {"type":"glasses_status"}
-{"type":"agenda","days":7}   what's coming up / what do I have today, this week, on Tuesday (calendar + reminders)
+{"type":"agenda","days":7}   what's coming up (calendar + reminders)
+{"type":"agenda","from":"YYYY-MM-DD","through":"YYYY-MM-DD","query":"optional title/location/calendar name","offset":0}   events on a specific day or range, past or future. Omit through for one date. To see the next page use the offset from the result.
 {"type":"set_mode","mode":"<mode id>"}
 {"type":"recall","query":"truck","last":3,"who":"user"}   search past conversations ("what did I tell you about…", "the last 3 things I sent you", "what did we talk about yesterday"); query optional when using last
 {"type":"shop","item":"dog food","store":"Walmart","fulfillment":"pickup","brand":"Blue Buffalo"}   "order me dog food from Walmart for pickup"; store/brand/fulfillment only if said (she remembers them)

@@ -28,7 +28,8 @@ import { allModes } from './modeStore';
 import {isAdvisoryMode,ADVISORY_GUARD} from './agentCore';
 import { getSettings,onSettings,contextRevision } from './settings';
 import { memory } from './memory';
-import { floatToPcm16, resampleLinear, frameText, NoiseGate, saysNoMemory, looksSpanish, openaiTools, openaiVoice, ToolCallLedger, currentLiveWork } from './liveCore';
+import { floatToPcm16, resampleLinear, frameText, NoiseGate, openaiTools, openaiVoice, ToolCallLedger, currentLiveWork, RealtimeReplies, usableVoiceTranscript } from './liveCore';
+import { speakWakeCue } from './wakeCue';
 import { VOICE_STYLES, setLiveSpeaker } from './voice';
 
 export type LiveState = 'off' | 'connecting' | 'listening' | 'thinking' | 'speaking' | 'error';
@@ -88,7 +89,9 @@ const TOOLS = [
   { name: 'report_problem', description: 'Add a problem report to Alice\'s diagnostic log, in the user\'s words, when they say something went wrong ("log that", "that didn\'t work", "note a problem").', parameters: { type: 'OBJECT', properties: { text: { type: 'STRING' } }, required: ['text'] } },
   { name: 'weather', description: 'Live weather and forecast. Omit place for the user\'s current location.', parameters: { type: 'OBJECT', properties: { place: { type: 'STRING' }, days: { type: 'NUMBER' } } } },
   { name: 'where_am_i', description: "Tell the user where they are (street/city).", parameters: { type: 'OBJECT', properties: {} } },
-  { name: 'agenda', description: 'What is coming up: calendar events and reminders for the next N days (default 7). Use for "what do I have today/this week/on Tuesday".', parameters: { type: 'OBJECT', properties: { days: { type: 'NUMBER' } } } },
+  { name: 'agenda', description: 'Look up events across the calendars available on the phone for exact dates, past or future. Use local YYYY-MM-DD from and inclusive through (omit through for one day). Optional query matches a title, location or calendar name. Use the returned offset for another page. For general upcoming events and reminders use days (default 7).', parameters: { type: 'OBJECT', properties: {
+    days: { type: 'NUMBER' }, from: { type: 'STRING' }, through: { type: 'STRING' }, query: { type: 'STRING' }, offset: { type: 'NUMBER' },
+  } } },
   { name: 'glasses_status', description: 'Glasses connection, battery and photo count.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'recall', description: 'Search everything the user and Alice said in past conversations (any day). query: topic words and/or a time ("yesterday", "last week"). last: N for "the last N things I said". who: user, assistant or any.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' }, last: { type: 'NUMBER' }, who: { type: 'STRING', enum: ['user', 'assistant', 'any'] } } } },
   { name: 'shop', description: 'Order or buy something from a store (Walmart, Target, Amazon, Instacart, Kroger, Costco, Chewy...): opens the store app at that item. Remembers the usual store, brand and pickup/delivery, so only pass what the user said. The user confirms payment themselves.', parameters: { type: 'OBJECT', properties: { item: { type: 'STRING' }, store: { type: 'STRING' }, fulfillment: { type: 'STRING', enum: ['delivery', 'pickup'] }, brand: { type: 'STRING' } }, required: ['item'] } },
@@ -171,22 +174,25 @@ class LiveSession {
   spokeAt = 0;
   /** When the current state began (self-repair watches for stuck states). */
   stateSince = Date.now();
-  private loudFrames = 0;
-  private bargeUntil = 0;
   private muted = false; // drop the rest of a reply you cut off
   private gate = new NoiseGate();
+  private announceReady = false;
+  private readonly replies = new RealtimeReplies();
+  private readonly heardItems = new Set<string>();
+  private decodeTail = Promise.resolve();
   private set(s: LiveState, detail?: string) {
     if (s === 'error' || (s === 'listening' && this.state === 'connecting')) note(s === 'error' ? 'live-error' : 'live-connected', { detail, ms: Date.now() - this.t0 }); if (this.state === 'speaking' && s !== 'speaking') this.spokeAt = Date.now(); setPhoneMic(this.useMic && s !== 'off' && s !== 'error'); if (s !== this.state) this.stateSince = Date.now(); this.state = s; this.detail = detail ?? ''; this.ev.state(s, detail); }
 
   /** mic:false = no phone microphone; the words come from the glasses' own mic via sendText (glasses button). */
   useMic = true;
-  async start(opts: { mic?: boolean } = {}) {
+  async start(opts: { mic?: boolean; announceReady?: boolean } = {}) {
     if (this.closing || getSettings().privacyMode || isolated(getSettings()) || (this.state !== 'off' && this.state !== 'error')) return;
     const epoch=++this.epoch;
     this.sessionMode=getSettings().activeMode;this.sessionScope=contextRevision();
     this.toolEpoch++;this.toolLedger=new ToolCallLedger();
     this.toolsThisTurn={};this.muted=false;this.turnDone=true;this.youBuf='';this.aliceBuf='';
     this.useMic = opts.mic !== false;
+    this.announceReady = this.useMic && opts.announceReady === true;
     this.stopping = false; this.handle = undefined;
     this.set('connecting');
     this.t0 = Date.now();
@@ -236,6 +242,29 @@ class LiveSession {
     q.onbufferended = () => { if(this.queue!==q||this.stopping)return;this.pending = Math.max(0, this.pending - 1); if (!this.pending && this.turnDone && this.state === 'speaking') this.set('listening'); };
     q.start();
     this.queue = q; this.pending = 0;
+    this.decodeTail = Promise.resolve();
+  }
+
+  private playChunk(base64: string, rate: number) {
+    const queue = this.queue, ws = this.ws;
+    if (!queue || this.muted) return;
+    this.turnDone = false;
+    this.pending++;
+    this.decodeTail = this.decodeTail.then(async () => {
+      const current = () => this.queue === queue && this.ws === ws && !this.stopping && !getSettings().privacyMode;
+      if (!current()) return;
+      try {
+        const buf = await decodePCMInBase64(base64, rate, 1);
+        if (!current()) return;
+        queue.enqueueBuffer(buf);
+        if (this.state !== 'speaking') { this.flushYou(); this.set('speaking'); }
+      } catch {
+        if (current()) {
+          this.pending = Math.max(0, this.pending - 1);
+          if (!this.pending && this.turnDone) this.set('listening');
+        }
+      }
+    });
   }
 
   private setupMessage(url = '') {
@@ -258,17 +287,17 @@ class LiveSession {
       'This is a live spoken conversation through smart glasses. Speak naturally and briefly (1-3 sentences) unless asked for detail. The user can interrupt you.',
       mode.id === 'translator' ? `You are a live two-way interpreter between English and ${s.translateTo}. When you hear English, say it in ${s.translateTo}. When you hear ${s.translateTo} (or any language other than English), say it in English. Speak ONLY the translation, in the first person, with the speaker's tone; no commentary. If the user says "stop translating", call the translator tool with on:false.` : '',
       'Use the tools to take actions (reminders, events, email drafts, directions, files, memory). For any resume, document, spreadsheet or presentation use make_file: it researches official standards (like federal resume rules) and builds real Word, Excel, PowerPoint or PDF files, so never say you cannot guarantee a format. Never claim an action is done until the tool result says so.',
-      'Only create calendar events or reminders when the user explicitly requests creation. A mention of a date or appointment is not authorization. Ask for missing required details; use agenda for read-only questions.',
+      'Use agenda to read actual calendar events. Use explicit dates if the user names a day or asks for the whole day, week, or month, including earlier events. Ask which dates to check if the range is unclear. For editing or removal, direct the user to Home → Manage calendar. Only create events or reminders when explicitly requested.',
       `The user's time zone is ${tzName()} (UTC${tzOffset()}). Use it for every date and time (reminders, events, alarms); never ask the user for their time zone.`,
       'When a request needs one of your tools, call the tool right away in the same turn. Do not say you will do it later and do not ask for details the tool can work out itself.',
       `Today is ${new Date().toLocaleString('en-US', { dateStyle: 'full', timeStyle: 'short' })}. For news, sports, scores, prices, people in the news, releases or anything that may have happened or changed recently, ALWAYS search first (Google Search, or the look_up tool) and answer from what you find. You DO have live internet access; never say you cannot access current information.`,
       (s.shortcuts ?? []).length ? `The user's Siri Shortcuts you can run with run_shortcut (lights, thermostat, scenes and more): ${s.shortcuts.join(', ')}. Match what they ask to the closest one.` : 'The run_shortcut tool runs any Siri Shortcut by name (smart home and other apps).',
-      !isAdvisoryMode(mode.id)&&s.memoryEnabled&&vocabHint(200) ? `Names and words this user often says (their contacts, people, places). Their audio comes through glasses and can be unclear: when a word sounds close to one of these, it IS that one (e.g. a name that sounds like "college" may be "Kylee" if Kylee is listed): ${vocabHint(200)}. If you're unsure of a name, ask them to spell it, then call learn_word.` : 'If you are unsure of a name the user says, ask them to spell it, then call learn_word so you hear it right next time.',
+      !isAdvisoryMode(mode.id)&&s.memoryEnabled&&vocabHint(200) ? `Names and words this user often says: ${vocabHint(200)}. Use these as spelling hints. Ask the user if you are unsure what they said or which person they meant.` : 'If you are unsure of a name the user says, ask them to spell it.',
       !isAdvisoryMode(mode.id)&&s.memoryEnabled&&peopleNames().length ? `People the user has told you about (use person_info for details): ${peopleNames().slice(-40).join(', ')}.` : '',
       'Smart home: if Home Assistant is connected use home_control; custom connections: webhook; IFTTT: ifttt. Otherwise, smart home (lights, thermostat, locks, scenes) and connected apps (remote-start the car, garage door, robot vacuum, etc. — FordPass, Uconnect, myChevrolet, Toyota, Tesla, Ring, Hue and many others add actions to the Shortcuts app): use run_shortcut with the matching Siri Shortcut; if none fits, tell them to make one in the Shortcuts app (it can control anything in the Home app) and add its name in Settings.',
       `Connected services: ${[s.homeAssistantUrl ? 'Home Assistant' : '', ...(s.webhooks ?? []).map((w) => w.name)].filter(Boolean).join(', ') || 'none yet (Settings, Connections)'}.`,
       'If the user says they need help, are hurt, in danger or it is an emergency, call the emergency tool at once, then ask if they want 911. Only call call_911 after they say yes.',
-      'Always reply in English unless the user speaks to you in another language. The microphone can pick up TV, music and other people: only respond to speech clearly directed at you; if what you hear is noise, unclear or someone else talking, stay silent. Never switch language because of background noise.',
+      'Always reply in English unless the user speaks to you in another language. Only respond to the current request clearly directed at you. Ignore TV, music, other people and your own voice. If the speaker clearly addressed you but part of their request was unclear, ask them to repeat it before taking an action. Do not switch language because of background noise.',
       s.memoryEnabled && !isAdvisoryMode(mode.id) ? memory.prompt() : `Current local time: ${new Date().toString()}`,
       s.memoryEnabled && !isAdvisoryMode(mode.id) && memory.get().history.length ? `Recent conversation with the user (oldest first, may be from earlier sessions):\n${memory.get().history.slice(-30).map((h) => `${h.role === 'user' ? 'User' : 'Alice'}: ${h.text.slice(0, 300)}`).join('\n')}` : '',
     ].filter(Boolean).join('\n\n');
@@ -280,8 +309,7 @@ class LiveSession {
       inputAudioTranscription: {}, outputAudioTranscription: {},
       sessionResumption: this.handle ? { handle: this.handle } : {},
       contextWindowCompression: { slidingWindow: {} },
-      // Fluid turn-taking: answer ~0.6 s after you stop; need a clear voice (not Alice's echo) to interrupt her.
-      realtimeInputConfig: { automaticActivityDetection: { startOfSpeechSensitivity: 'START_SENSITIVITY_LOW', endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH', prefixPaddingMs: 200, silenceDurationMs: 600 } },
+      realtimeInputConfig: { automaticActivityDetection: { startOfSpeechSensitivity: 'START_SENSITIVITY_LOW', endOfSpeechSensitivity: 'END_SENSITIVITY_LOW', prefixPaddingMs: 300, silenceDurationMs: 900 } },
       // Lets the AI ignore talk that isn't meant for it (TV, other people). Verified accepted on v1alpha (PC test).
       ...(/v1alpha/.test(url) && mode.id !== 'translator' && s.noiseFilter !== false ? { proactivity: { proactiveAudio: true } } : {}),
     } };
@@ -294,6 +322,9 @@ class LiveSession {
     if (!url) { this.set('error', "Couldn't reach Alice's live voice. Check your internet, or turn off Live conversation in Settings to ask one question at a time."); this.teardown(); return; }
     let ready = false;
     const oai = this.provider === 'openai';
+    this.replies.reset();
+    this.heardItems.clear();
+    this.youBuf = ''; this.aliceBuf = ''; this.muted = false; this.turnDone = true;
     // OpenAI: the short-lived key goes in the WebSocket subprotocol (the documented way for apps).
     const ws = oai ? new WebSocket(url, ['realtime', `openai-insecure-api-key.${this.token}`]) : new WebSocket(url);
     ws.binaryType = 'arraybuffer'; // Google sends JSON in binary frames
@@ -307,6 +338,7 @@ class LiveSession {
       clearTimeout(guard);
       if (this.ws !== ws || this.stopping || epoch!==this.epoch || getSettings().privacyMode) return;
       this.toolEpoch++;
+      this.newQueue();
       // Google refuses live voice when the AI account is out of credit. Don't retry: switch Alice to
       // one-question-at-a-time for a while (the server answers that through the backup AI account).
       if (!ready && /credit|quota|billing|exhausted/i.test(String(ev?.reason ?? ''))) {
@@ -321,7 +353,19 @@ class LiveSession {
       // after about 10 minutes, seen in the diagnostic log).
       if (this.handle) {
         this.set('connecting', 'Reconnecting…');
-        liveSession().then((t) => { if (this.stopping || epoch!==this.epoch || this.ws!==ws || getSettings().privacyMode) return; this.endpoints = t.endpoints; this.model = t.model; this.provider = t.provider; this.token = t.token; note('live-resume', {}); this.connect(0); })
+        liveSession().then(async (t) => {
+          const current = () => !this.stopping && epoch===this.epoch && this.ws===ws && !getSettings().privacyMode;
+          if (!current()) return;
+          if (t.provider !== this.provider) {
+            this.handle = undefined;
+            const rec = this.recorder;
+            this.recorder = null;
+            try { rec?.clearOnAudioReady(); await rec?.stop(); } catch {}
+          }
+          if (!current()) return;
+          this.endpoints = t.endpoints; this.model = t.model; this.provider = t.provider; this.token = t.token; this.transcribeModel = t.transcribeModel ?? '';
+          note('live-resume', {}); this.connect(0);
+        })
           .catch((e) => { if(this.stopping||epoch!==this.epoch||this.ws!==ws)return; this.set('error', 'The conversation dropped and could not reconnect. Tap to start again.'); note('live-resume-failed', { msg: String(e?.message ?? e) }); this.teardown(); });
       }
       else { this.set('error', 'The conversation ended.'); this.teardown(); }
@@ -333,20 +377,32 @@ class LiveSession {
     const epoch=this.epoch;
     const rec = new AudioRecorder({ iosVoiceProcessing: true }); // echo cancellation: Alice won't hear herself
     const rate = this.inRate;
+    let cuePlaying = this.announceReady;
+    let bargeLead: Float32Array | null = null;
+    let bargeUntil = 0;
     rec.onAudioReady({ sampleRate: rate, bufferLength: rate / 10, channelCount: 1 }, ({ buffer }) => {
       const ws = this.ws;
-      if (!ws || ws.readyState !== 1 || epoch!==this.epoch || this.stopping || getSettings().privacyMode) return;
+      if (!ws || ws.readyState !== 1 || this.recorder !== rec || cuePlaying || this.state === 'connecting' || epoch!==this.epoch || this.stopping || getSettings().privacyMode) return;
       let f: Float32Array = buffer.getChannelData(0);
       if (buffer.sampleRate !== rate) f = resampleLinear(f, buffer.sampleRate, rate);
+      if (this.provider === 'openai') { this.sendPcm(ws, f); return; }
       // While Alice talks, only YOUR voice gets through: her own voice leaking back (quiet at the phone mic) is
       // dropped, a clear, close voice ("stop", "shut up", a new question) passes and interrupts her.
       if (this.state === 'speaking' || Date.now() - this.spokeAt < 500) {
         let e = 0; for (let i = 0; i < f.length; i++) e += f[i] * f[i];
         const rms = Math.sqrt(e / Math.max(1, f.length));
-        if (rms > BARGE_RMS) this.loudFrames++; else this.loudFrames = 0;
-        if (this.loudFrames >= 2) this.bargeUntil = Date.now() + 2500;
-        if (Date.now() > this.bargeUntil) return;
+        const now = Date.now();
+        if (now > bargeUntil) {
+          if (rms <= BARGE_RMS) { bargeLead = null; return; }
+          if (!bargeLead) { bargeLead = f.slice(); return; }
+          this.sendPcm(ws, bargeLead);
+          bargeLead = null;
+        }
+        if (rms > BARGE_RMS) bargeUntil = now + 2500;
+        this.sendPcm(ws, f);
+        return;
       }
+      bargeLead = null;
       // Background noise: send silence instead of the room, unless you're clearly talking (Settings: Ignore background noise).
       const frames = getSettings().noiseFilter === false ? [f] : this.gate.process(f);
       for (const fr of frames.length ? frames : [new Float32Array(f.length)]) this.sendPcm(ws, fr);
@@ -355,6 +411,11 @@ class LiveSession {
     try {
       const r = await rec.start();
       if ((r as any)?.status === 'error') throw new Error((r as any).message ?? 'Microphone did not start.');
+      if (cuePlaying && epoch===this.epoch && !this.stopping && !getSettings().privacyMode && this.recorder === rec) {
+        this.announceReady = false;
+        await speakWakeCue();
+        cuePlaying = false;
+      }
     } finally {
       if(epoch!==this.epoch||this.stopping||getSettings().privacyMode||this.recorder!==rec){
         try{rec.clearOnAudioReady();await rec.stop();}catch{}
@@ -384,16 +445,11 @@ class LiveSession {
       // "Stop listening" is handled right here, not left to the AI (which once heard it as a request to translate).
       if (this.stopFromTranscript(this.youBuf)) return;
     }
-    if (sc.outputTranscription?.text) { this.aliceBuf += sc.outputTranscription.text; if (this.role === 'chat') this.guard(); }
+    if (sc.outputTranscription?.text && !this.muted) this.aliceBuf += sc.outputTranscription.text;
     for (const p of sc.modelTurn?.parts ?? []) {
-      if (!p.inlineData?.data || !this.ctx || !this.queue || this.muted) continue;
-      this.turnDone = false;
+      if (!p.inlineData?.data) continue;
       const rate = Number(/rate=(\d+)/.exec(p.inlineData.mimeType ?? '')?.[1] ?? 24000);
-      try {
-        const buf = await decodePCMInBase64(p.inlineData.data, rate, 1);
-        this.queue.enqueueBuffer(buf); this.pending++;
-        if (this.state !== 'speaking') { this.flushYou(); this.set('speaking'); }
-      } catch {}
+      this.playChunk(p.inlineData.data, rate);
     }
     if (sc.turnComplete) {
       this.toolsThisTurn = {};
@@ -416,10 +472,9 @@ class LiveSession {
       audio: {
         input: {
           format: { type: 'audio/pcm', rate: 24000 },
-          // Wait for a real pause (not a breath) before answering; you can still interrupt her.
-          turn_detection: chat && this.useMic ? { type: 'semantic_vad', eagerness: 'medium', create_response: true, interrupt_response: true } : null,
+          turn_detection: chat && this.useMic ? { type: 'semantic_vad', eagerness: 'low', create_response: false, interrupt_response: false } : null,
           ...(chat ? { transcription: { model: this.transcribeModel || 'gpt-4o-mini-transcribe', language: mode.id === 'translator' ? undefined : 'en' } } : {}),
-          noise_reduction: { type: 'near_field' },
+          noise_reduction: s.noiseFilter === false ? null : { type: 'near_field' },
         },
         output: { format: { type: 'audio/pcm', rate: 24000 }, voice: openaiVoice(s.modeVoices[mode.id] || s.voice) },
       },
@@ -428,6 +483,16 @@ class LiveSession {
   }
 
   private oaiConfigured = false;
+  private requestOpenAIReply() {
+    const ws = this.ws;
+    if (ws?.readyState !== 1 || this.stopping || getSettings().privacyMode || !this.replies.request()) return;
+    this.muted = false;
+    this.turnDone = false;
+    this.set('thinking');
+    try { ws.send(JSON.stringify({ type: 'response.create', event_id: 'alice-create-reply' })); }
+    catch { this.replies.reset(); this.turnDone = true; this.set('listening'); }
+  }
+
   private async onOpenAI(raw: string, markReady: () => void) {
     let m: any; try { m = JSON.parse(raw); } catch { return; }
     switch (m.type) {
@@ -451,80 +516,67 @@ class LiveSession {
           this.set('error', "My live voice isn't available right now, so I'm answering one question at a time.");
           this.teardown();
         } else if (!this.oaiConfigured) { this.set('error', `Live voice could not start: ${msg || code}`); this.teardown(); }
+        else if (m.error?.event_id === 'alice-create-reply') {
+          this.replies.reset(); this.turnDone = true;
+          this.set('listening', 'Couldn’t start a reply. Try again.');
+        }
         return;
       }
-      case 'input_audio_buffer.speech_started':
-        // You started talking: if she was speaking, she stops right away (the server cancels the rest).
-        if (this.state === 'speaking' || this.state==='thinking' || this.pending) { this.toolEpoch++;this.muted = false; this.newQueue(); this.flushAlice(); this.set('listening'); }
+      case 'response.created':
+        this.replies.started(String(m.response?.id ?? ''));
         return;
-      case 'conversation.item.input_audio_transcription.delta':
-      case 'conversation.item.input_audio_transcription.completed': {
-        const completed=m.type.endsWith('completed');
-        if (completed && this.youBuf) {
-          if (!this.stopFromTranscript(String(m.transcript ?? this.youBuf))) this.flushYou();
+      case 'conversation.item.input_audio_transcription.completed':
+      case 'conversation.item.input_audio_transcription.failed': {
+        const id = typeof m.item_id === 'string' ? m.item_id : '';
+        if (!id || this.heardItems.has(id)) return;
+        if (this.heardItems.size >= 256) {
+          const oldest = this.heardItems.values().next().value;
+          if (oldest) this.heardItems.delete(oldest);
+        }
+        this.heardItems.add(id);
+        if (!usableVoiceTranscript(m.transcript)) {
+          this.ws?.send(JSON.stringify({ type: 'conversation.item.delete', item_id: id }));
+          if (this.state === 'listening') this.set('listening', 'I didn’t catch that. Try again.');
           return;
         }
-        const t=completed?String(m.transcript??''):String(m.delta??'');
-        if(!t)return;
-        this.youBuf += t;
-        if (this.state === 'listening') this.set('thinking');
+        this.youBuf = m.transcript;
         if (this.stopFromTranscript(this.youBuf)) return;
-        if (completed) this.flushYou();
+        this.flushYou();
+        this.cutOff();
+        this.requestOpenAIReply();
         return;
       }
       case 'response.output_audio_transcript.delta':
-        this.aliceBuf += String(m.delta ?? ''); if (this.role === 'chat') this.guard();
+        if (!this.muted && this.replies.accepts(m.response_id)) this.aliceBuf += String(m.delta ?? '');
         return;
-      case 'response.output_audio.delta': {
-        if (!m.delta || !this.ctx || !this.queue || this.muted) return;
-        this.turnDone = false;
-        try {
-          const buf = await decodePCMInBase64(m.delta, 24000, 1);
-          this.queue.enqueueBuffer(buf); this.pending++;
-          if (this.state !== 'speaking') { this.flushYou(); this.set('speaking'); }
-        } catch {}
+      case 'response.output_audio.delta':
+        if (m.delta && this.replies.accepts(m.response_id)) this.playChunk(m.delta, 24000);
         return;
-      }
       case 'response.done': {
+        const next = this.replies.finished(m.response?.id);
+        if (next === null) return;
         const out: any[] = m.response?.output ?? [];
         const calls = out.filter((o) => o.type === 'function_call').map((o) => {
           let args: any = {}; try { args = JSON.parse(o.arguments || '{}'); } catch {}
           return { id: String(o.call_id), name: String(o.name), args };
         });
-        if (calls.length && (!m.response?.status || m.response.status==='completed') && !this.muted) { this.handleTools(calls); return; }
+        if (calls.length && m.response?.status === 'completed' && !this.muted) {
+          void this.handleTools(calls);
+          return;
+        }
         this.toolsThisTurn = {};
         this.turnDone = true;
         if (this.muted) { this.muted = false; this.aliceBuf = ''; }
         this.flushYou(); this.flushAlice();
-        if (!this.pending && this.state !== 'listening') this.set('listening');
+        if (next) this.requestOpenAIReply();
+        else if (!this.pending && this.state !== 'listening') this.set('listening');
         return;
       }
     }
   }
 
   private flushYou() { const t = this.youBuf.trim(); this.youBuf = ''; if(this.sessionScope!==contextRevision())return; if (t && this.role === 'chat') { this.ev.line({ who: 'you', text: t, t: Date.now() }); if (this.sessionScope===contextRevision()&&!isolated(getSettings())&&!isAdvisoryMode(this.sessionMode)&&getSettings().memoryEnabled) void memory.turn('user', t).catch(()=>{}); } }
-  /**
-   * Self-correction while she talks (both seen in real use):
-   *  - she says she can't see past conversations → stop, and tell her to use her memory and the recall tool
-   *  - she drifts into Spanish (noise misheard as Spanish) → stop, and tell her to answer in English
-   */
-  private corrected = 0;
   private toolsThisTurn: Record<string, number> = {};
-  private guard() {
-    const t = this.aliceBuf;
-    if (Date.now() - this.corrected < 15000 || t.length < 25) return;
-    const denial = getSettings().memoryEnabled && saysNoMemory(t);
-    const spanish = getSettings().activeMode !== 'translator' && looksSpanish(t);
-    if (!denial && !spanish) return;
-    this.corrected = Date.now();
-    note(denial ? 'fix-memory-denial' : 'fix-spanish', {});
-    this.cutOff();
-    this.aliceBuf = '';
-    const epoch=this.epoch,toolEpoch=this.toolEpoch,ws=this.ws;
-    setTimeout(() => {if(epoch!==this.epoch||toolEpoch!==this.toolEpoch||ws!==this.ws||this.stopping||getSettings().privacyMode)return;this.sendText(denial
-      ? '(Correction from the app: you DO remember past conversations. Your recent conversation is in your instructions and the recall tool searches everything older. Call recall now if needed and answer the question properly. Do not mention this correction.)'
-      : '(Correction from the app: reply in English only. Repeat your last answer in English. Do not mention this correction.)');}, 300);
-  }
 
   private flushAlice() { const t = this.aliceBuf.trim(); this.aliceBuf = ''; if(this.sessionScope!==contextRevision())return; if (t && this.role === 'chat' && pendingNews()) markNewsTold(); if (t && this.role === 'chat') { this.ev.line({ who: 'alice', text: t, t: Date.now() }); if (this.sessionScope===contextRevision()&&!isolated(getSettings())&&!isAdvisoryMode(this.sessionMode)&&getSettings().memoryEnabled) void memory.turn('assistant', t).catch(()=>{}); } }
 
@@ -568,7 +620,7 @@ class LiveSession {
     try {
       if (provider === 'openai') {
         for (const r of functionResponses) ws?.send(JSON.stringify({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: r.id, output: JSON.stringify(r.response) } }));
-        ws?.send(JSON.stringify({ type: 'response.create' }));
+        this.requestOpenAIReply();
       } else ws?.send(JSON.stringify({ toolResponse: { functionResponses } }));
     } catch {}
   }
@@ -583,34 +635,40 @@ class LiveSession {
 
   /** Type to Alice during a live conversation. */
   sendText(text: string, log = false) {
-    if (log && this.stopFromTranscript(text)) return;
+    if (log && this.stopFromTranscript(text)) return true;
     if (this.ws?.readyState !== 1 || !text.trim() || this.stopping || getSettings().privacyMode) return false;
-    if (log && this.role === 'chat' && this.sessionScope===contextRevision()&&!isolated(getSettings())&&!isAdvisoryMode(this.sessionMode)&&getSettings().memoryEnabled) { void memory.turn('user', text.trim()).catch(()=>{}); this.ev.line({ who: 'you', text: text.trim(), t: Date.now() }); }
+    if (log) { this.youBuf = text; this.flushYou(); }
     if (this.provider === 'openai') {
       this.ws.send(JSON.stringify({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: text.trim() }] } }));
-      this.ws.send(JSON.stringify({ type: 'response.create' }));
+      this.requestOpenAIReply();
     } else this.ws.send(JSON.stringify({ realtimeInput: { text: text.trim() } }));
     return true;
   }
 
   /** Feed audio from somewhere other than the phone mic (the glasses' own microphone), 16 kHz mono floats. */
   sendAudio16k(f: Float32Array) {
-    if (this.ws?.readyState !== 1 || !f.length || this.stopping || getSettings().privacyMode) return false;
+    if (this.useMic || this.ws?.readyState !== 1 || !f.length || this.stopping || getSettings().privacyMode) return false;
     this.sendPcm(this.ws, this.provider === 'openai' ? resampleLinear(f, 16000, 24000) : f);
     return true;
   }
   /** That audio has paused: answer now instead of waiting for more. */
   endAudio() {
-    if (this.ws?.readyState !== 1 || this.stopping || getSettings().privacyMode) return;
-    if (this.provider === 'openai') { this.ws.send(JSON.stringify({ type: 'input_audio_buffer.commit' })); this.ws.send(JSON.stringify({ type: 'response.create' })); }
+    if (this.useMic || this.ws?.readyState !== 1 || this.stopping || getSettings().privacyMode) return;
+    if (this.provider === 'openai') this.ws.send(JSON.stringify({ type: 'input_audio_buffer.commit' }));
     else this.ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
+  }
+
+  clearExternalAudio() {
+    if (!this.useMic && this.provider === 'openai' && this.ws?.readyState === 1 && !this.stopping && !getSettings().privacyMode) {
+      this.ws.send(JSON.stringify({ type: 'input_audio_buffer.clear' }));
+    }
   }
 
   /** Cut Alice off mid-reply (glasses button pressed while she talks): silence now, drop the rest of this answer. */
   cutOff() {
     if (this.state !== 'speaking' && this.state !== 'thinking') return;
     this.toolEpoch++;
-    if (this.provider === 'openai') { try { this.ws?.send(JSON.stringify({ type: 'response.cancel' })); } catch {} }
+    if (this.provider === 'openai' && this.replies.active && !this.muted) { try { this.ws?.send(JSON.stringify({ type: 'response.cancel' })); } catch {} }
     this.muted = true; this.newQueue(); this.flushAlice(); this.set('listening');
   }
 
