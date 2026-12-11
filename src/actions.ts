@@ -1,3 +1,4 @@
+import {styleConfirmation} from './responseStyleCore';
 import { healthSummary } from './health';
 import { musicControl } from './music';
 import { checkEmail, readEmail, sendEmail, replyEmail, archiveEmail } from './gmail';
@@ -348,6 +349,7 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'ifttt': return iftttTrigger(a.event, a.value,()=>current(ctx));
     case 'webhook': return runWebhook(a.name, a.value,()=>current(ctx));
     case 'capabilities': return CAPABILITIES_SPOKEN;
+    case 'response_style': {if(!current(ctx))return 'The preference change was cancelled.';const patch={...(a.style?{responseStyle:a.style}:{}),...(a.length?{responseLength:a.length}:{})};await updateSettings(patch);return styleConfirmation(a);}
     case 'music_control': return musicControl(a.command);
     case 'email_check': return checkEmail(a.query, a.count);
     case 'email_read': return readEmail(a.which);
