@@ -13,6 +13,7 @@ test('flags private keys and live API keys', () => {
   const pem = '-----BEGIN ' + 'PRIVATE KEY-----\nabc\n';
   assert.equal(scan(fake('a.pem', pem)).status, 1);
   assert.equal(scan(fake('b.ts', 'const k = "' + 'sk-' + 'a'.repeat(40) + '";')).status, 1);
+  assert.equal(scan(fake('g.ts', 'key = "AIza' + 'A'.repeat(34) + '-"')).status, 1);
   assert.equal(scan(fake('c.ts', 'token: "ghp_' + 'B'.repeat(36) + '"')).status, 1);
 });
 
