@@ -29,6 +29,11 @@ check('Home calendar uses the current Expo API', today.includes('Calendar.listEv
 check('conversation composer stays present with guarded send',assist.includes('onSubmitEditing={submitText}')&&assist.includes('disabled={!canSend}')&&assist.includes('accessibilityLabel="Send message"'));
 check('conversation voice state always has a readable label',assist.includes('accessibilityLiveRegion="polite"')&&assist.includes('{status}'));
 check('visual mode retains camera tools',assist.includes('toolsOpen||!!attached||look||mode.wantsImage'));
+const onboarding=src('screens/Onboarding.tsx'),tour=src('screens/Tour.tsx'),memoryScreen=src('screens/Memory.tsx');
+check('onboarding has welcome and device selection',onboarding.includes("setStep('device')")&&onboarding.includes("id==='none'")&&onboarding.includes('glassesModel:pick'));
+check('tour retains full capability list and immediate completion',tour.includes('expanded?CAPABILITIES:CAPABILITIES.slice(0,4)')&&tour.includes('toured:true'));
+check('memory dashboard retains all five sections',['facts','people','meetings','notes','controls'].every(id=>memoryScreen.includes("section==='"+id+"'")));
+check('memory notes support search and manual save',memoryScreen.includes('memory.note(noteDraft.trim())')&&memoryScreen.includes('Show more notes')&&memoryScreen.includes('Delete this note?'));
 check('playlist discovery is available through voice and typed action',live.includes("'list_playlists'")&&intents.includes("'list_playlists'")&&actions.includes('musicControl(a.command)')&&src('music.ts').includes("command==='list_playlists'"));
 check('playlist discovery handles older native builds',src('music.ts').includes('!AliceMusic?.listPlaylists'));
 check('personality and Apple Music tools coexist', ['response_style','music_control'].every(t=>tools.includes(t)&&iCases.has(t)&&aCases.has(t))&&live.includes("'list_playlists'"));
