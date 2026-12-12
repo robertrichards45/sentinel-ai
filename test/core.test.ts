@@ -1,3 +1,4 @@
+import {parseStyleChange,responsePolicy,splitStyleRequest,personalityDelivery} from '../src/responseStyleCore';
 import { Buffer } from 'buffer';
 import { GLASSES, glassesInfo } from '../src/glasses/catalog';
 import { markdownToDocx, sheetsToXlsx, slidesToPptx } from '../src/officeCore';
@@ -7,7 +8,7 @@ import { appUrl, androidPackage } from '../src/appsCore';
 import {portalId,safePortalUrl} from '../src/portalCore';
 import {exactHook,secureConnectionUrl,validEvent,connectionApprovalCurrent} from '../src/connectionCore';
 import { parseRepwright, repwrightSchedule, isOlderExport, repwrightStatus,trainingDay,importDecision,trainingActivity } from '../src/repwrightCore';
-import { isWide, splitWidths, isCoverShape, isFoldModel } from '../src/layoutCore';
+import { coverLayout, innerLayout, isWide, splitWidths, isCoverShape, isFoldModel } from '../src/layoutCore';
 import { openaiTools, openaiVoice } from '../src/liveCore';
 import { planOrder, storeLink } from '../src/shopCore';
 import { parseForesight } from '../src/foresightCore';
@@ -33,7 +34,7 @@ import { parseLearned, parseLearnedUpdate, overlap } from '../src/memoryCore';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { checkMedia, fixedExifDate, repairJpegDate, readExifDate, findExifSegment } from '../src/mediaCore';
 import { parseAssistantTurn, validateAction } from '../src/intents';
-import { addNote, addFact, forget, addTurn, memoryPrompt, EMPTY, MAX_HISTORY,MAX_FACTS,editFact,removeFact,validateMemory,memoryContext,boundedHistory,searchSavedMemory } from '../src/memoryCore';
+import { addNote, addFact, forget, addTurn, memoryPrompt, EMPTY, MAX_HISTORY,MAX_FACTS,MAX_NOTES,editFact,removeFact,validateMemory,memoryContext,boundedHistory,searchSavedMemory } from '../src/memoryCore';
 import { BUILT_IN_MODES, importModes } from '../src/modes';
 import {advisoryRequest,isAdvisoryMode,advisoryLabel} from '../src/agentCore';
 import {watchUrl,addPageWatch,readableSnapshot,observePage,validatePageWatches} from '../src/pageWatchCore';
@@ -535,6 +536,13 @@ check('English is not Spanish', !looksSpanish("Sure, what do you want me to do n
   check('Pro Max portrait is not wide', !isWide(440, 956));
   check('iPhone Duo cover screen is not wide', !isWide(466, 678));
   check('iPhone Duo inner screen is wide', isWide(626, 890));
+  const duo = innerLayout(626, 12, 20);
+  check('Duo fits two panes with asymmetric insets and divider', duo.split && duo.left >= 264 && duo.right >= 264 && duo.left + duo.right + duo.railWidth + 1 + 12 + 20 === 626);
+  check('Duo uses one pane when insets or large type make the split too tight', !innerLayout(626, 22, 22).split && !innerLayout(626, 12, 20, 1.5).split);
+  const coverInsets = { top: 42, bottom: 22, left: 12, right: 20 };
+  const cover = coverLayout(466, 678, coverInsets, false);
+  const cameraCover = coverLayout(466, 678, coverInsets, true);
+  check('Duo camera shrinks the orb without shrinking the main target below 64 points', cameraCover.orbSize < cover.orbSize && cameraCover.dockSize >= 64);
   check('Z Fold inner screen is wide', isWide(884, 1000) && isWide(673, 841));
   check('Z Fold cover screen is not wide', !isWide(412, 914));
   const sw = splitWidths(884);
@@ -779,6 +787,7 @@ check('proactive review independently requires consent',maySuggest({...consent,p
 import {diagnosticSummary} from '../src/diagnosticCore';
 const safeDiag=diagnosticSummary({t:100,k:'js-error',d:{fatal:true,ms:5,msg:'private',stack:'private',extra:{secret:'private'}}});
 check('diagnostic payload strips raw strings and nested data',JSON.stringify(safeDiag)==='{"t":100,"k":"js-error","d":{"fatal":true,"ms":5}}');
+check('diagnostic payload keeps the release run, runtime and embedded flag',JSON.stringify(diagnosticSummary({t:1,k:'app-start',d:{run:166,runtime:2,embedded:false,sha:'abc'}}))===JSON.stringify({t:1,k:'app-start',d:{run:166,runtime:2,embedded:false}}));
 check('diagnostic payload rejects arbitrary category and malformed measurement',diagnosticSummary({t:100,k:'private text'})===null&&diagnosticSummary({t:100,k:'ai-error',d:{ms:'private',count:Infinity}})?.d===undefined);
 
 
@@ -885,8 +894,8 @@ check('isolated context suppresses automatic learning and proactive review',!may
 {
  const throws=(fn:()=>unknown)=>{try{fn();return false;}catch{return true;}};
  const note=addNote(EMPTY,'First',1);
- const full={...note,notes:Array.from({length:500},(_,i)=>({id:String(i),text:'Saved',created:i}))};
- check('full notes refuse additions instead of deleting existing notes',throws(()=>addNote(full,'New',2))&&full.notes.length===500);
+ const full={...note,notes:Array.from({length:MAX_NOTES},(_,i)=>({id:String(i),text:'Saved',created:i}))};
+ check('full notes refuse additions instead of deleting existing notes',throws(()=>addNote(full,'New',2))&&full.notes.length===MAX_NOTES);
  check('empty notes rejected but image notes allowed',throws(()=>addNote(EMPTY,'  '))&&addNote(EMPTY,'',1,'image.jpg').notes.length===1);
  check('duplicate saved note identity rejected',throws(()=>validateMemory({...note,notes:[note.notes[0],note.notes[0]]})));
  const fact=addFact(EMPTY,'First',1);
@@ -904,6 +913,51 @@ check('isolated context suppresses automatic learning and proactive review',!may
  const longTitle = 'a'.repeat(119) + ' extra';
  const capped = addRule(emptyWatch(), { title: longTitle, kind: 'overdue' }, 'r', 1);
  check('truncating a Watchtower title does not leave a second spelling', !addRule(capped.store, { title: 'a'.repeat(119), kind: 'overdue' }, 'r2', 2).created);
+}
+{
+ const cases=[['play my playlist called The Best of Me','The Best of Me'],['play my Rock & Roll playlist','Rock & Roll'],['shuffle playlist named My Workout','My Workout'],['play playlist “Gym Mix” from Apple Music','Gym Mix'],['play my Road Trip playlist on shuffle','Road Trip']];
+ for(const [request,term] of cases){const p=parseMusicRequest(request);check('playlist name preserved: '+request,p.kind==='playlist'&&p.term===term,p);}
+ check('shuffle preserves literal mix in playlist name',!parseMusicRequest('play my Gym Mix playlist').shuffle);
+ check('explicit shuffle works',parseMusicRequest('shuffle my Gym Mix playlist').shuffle);
+}
+{
+ check('serious voice request selects serious and brief',parseStyleChange('Okay, Alice, be more serious')?.style==='serious'&&parseStyleChange('be more serious')?.length==='brief');
+ check('playful conversational request',parseStyleChange("Okay, let's be playful")?.style==='playful');
+ check('flirty conversational request',parseStyleChange('be more flirty')?.style==='flirty');
+ check('bold banter opt-in',parseStyleChange('be a little more suggestive')?.style==='bold');
+ check('quoted style command not applied',parseStyleChange('what does "be serious" mean?')===null);
+ check('serious policy bans banter',responsePolicy('serious','brief').includes('No jokes'));
+ check('bold policy remains non-graphic',responsePolicy('bold','auto').includes('non-graphic'));
+ check('detail remains independently selectable',parseStyleChange('give me more detail')?.length==='detailed');
+}
+{
+ check('natural serious request',parseStyleChange('I need you to be more serious')?.style==='serious');
+ check('natural flirt request',parseStyleChange('Could you be a little more flirty?')?.style==='flirty');
+ check('stop flirtation switches to serious',parseStyleChange('stop flirting')?.style==='serious');
+ check('ordinary concise request',parseStyleChange('no long explanations')?.length==='brief');
+ check('lighten up switches tone',parseStyleChange('lighten up')?.style==='playful');
+}
+{
+ const serious=splitStyleRequest('Okay, Alice, be serious and tell me what happened');
+ check('compound serious request retains question',serious?.change.style==='serious'&&serious.request==='tell me what happened',serious);
+ const brief=splitStyleRequest('Keep it brief and explain why');
+ check('compound brief request retains question',brief?.change.length==='brief'&&brief.request==='explain why',brief);
+ const professional=splitStyleRequest('Be professional and write this email');
+ check('compound professional writing request',professional?.change.style==='professional'&&professional.request==='write this email',professional);
+ check('compound parser rejects quoted command',splitStyleRequest('Explain "be serious and tell me why"')===null);
+ check('compound parser rejects embedded instruction',splitStyleRequest('My friend told me to be serious and tell him why')===null);
+ check('compound parser keeps standalone preference separate',splitStyleRequest('be serious')===null);
+ check('return to playful tone',parseStyleChange("Let's be playful again")?.style==='playful');
+}
+{
+ check('correct unwanted playful behavior',parseStyleChange("No, you're being too playful")?.style==='serious');
+ check('correct unwanted formality',parseStyleChange("You're too serious")?.style==='playful');
+ check('correct excessive talking',parseStyleChange('Get to the point')?.length==='brief');
+ check('correct excessive flirting',parseStyleChange('Tone down the flirting')?.style==='balanced');
+ check('correct excessive brevity',parseStyleChange("Don't be so brief")?.length==='detailed');
+ check('serious delivery suppresses laughter',personalityDelivery('serious').includes('no teasing'));
+ check('playful delivery permits natural inflection',personalityDelivery('playful').includes('lively'));
+ check('bold delivery remains context aware',personalityDelivery('bold').includes('neutral delivery'));
 }
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);
@@ -1007,4 +1061,57 @@ import {resolveContact,safePhone,timerSeconds,futureAlarm,selectCancellation,sam
  check('explicit bulk cancels Alice timer and alarm only',all.kind==='found'&&all.value.length===2);
  check('changed notification target invalidates approval',!sameCancellation(t,{...t,title:'Changed'}));
  check('offline cancellation preserves alarm scope',(parseOffline('cancel all alarms') as any)?.action?.kind==='alarm'&&(parseOffline('cancel all alarms') as any)?.action?.all===true&&(parseOffline('cancel my timer') as any)?.action?.all===false);
+}
+
+import {RepairLedger} from '../src/repairCore';
+import {diagnosticRequest,problemRegister} from '../src/problemCore';
+{
+ const l=new RepairLedger(1000);
+ check('repair ledger prevents overlapping attempts',l.begin('wake',1000)&&!l.begin('wake',1001));
+ check('repair failure applies cooldown',l.finish('wake','failed',2000)?.next===4000&&!l.begin('wake',3999));
+ check('verified repair resets failure count',l.begin('wake',4000)&&l.finish('wake','verified',5000)?.failures===0);
+ check('duplicate completion ignored',l.finish('wake','failed',5001)===null);
+ check('diagnostics recognize natural complaints',diagnosticRequest("why aren't you listening to me")==='audio'&&diagnosticRequest("you wouldn't stop talking")==='interruption'&&diagnosticRequest("you keep cutting out")==='connection');
+ check('diagnostic command routes locally',(parseOffline('work on your problems') as any)?.action?.type==='self_check');
+ check('diagnostics exclude instructional questions',diagnosticRequest('how do I fix yourself')===null);
+ const p=problemRegister([{t:1,k:'wake-error'},{t:2,k:'wake-bg-blocked'},{t:3,k:'user-report',d:{text:'calendar event failed'}}]);
+ check('problem register consolidates repeated failures',p.length===2&&p.find(x=>x.code==='wake-audio')?.count===2);
+}
+
+import {emptyCheckpoint,recoverCheckpoint,beginProbe,finishProbe} from '../src/diagnosticCheckpoint';
+{
+ const initial=emptyCheckpoint();
+ const running=beginProbe(initial,'calendar')!;
+ check('diagnostic checkpoint marks active probe before execution',running.active==='calendar');
+ check('diagnostic checkpoint disallows simultaneous probes',beginProbe(running,'microphone')===null);
+ const restarted=recoverCheckpoint(JSON.parse(JSON.stringify(running)));
+ check('interrupted check is detected after simulated restart',restarted.interrupted==='calendar'&&restarted.state.active===null);
+ check('interrupted component is quarantined',beginProbe(restarted.state,'calendar')===null);
+ const next=beginProbe(restarted.state,'contacts')!;
+ check('other components remain available',next.active==='contacts');
+ check('completed probe clears checkpoint without quarantine',!finishProbe(next,'contacts').quarantined.includes('contacts'));
+ check('timed-out probe is isolated',finishProbe(next,'contacts',true).quarantined.includes('contacts'));
+ check('unknown persisted probe names are ignored',recoverCheckpoint({active:'invalid',quarantined:['calendar','invalid','calendar']}).state.quarantined.join(',')==='calendar');
+}
+
+import {localCommand as repairCommand} from '../src/localCommandCore';
+check('self diagnostics use local execution',repairCommand('run self-diagnostics')?.type==='self_check');
+check('repair history uses real status action',repairCommand('So, did you fix everything?')?.type==='repair_status');
+check('negative repair requests do not execute',repairCommand("don't fix yourself")===null);
+
+{
+ const persisted=new RepairLedger(1000);
+ check('repair record begins before execution',persisted.begin('wake',1000));
+ const restored=new RepairLedger(1000);
+ restored.restore(JSON.parse(JSON.stringify(persisted.snapshot())),2000);
+ check('interrupted repair is not considered successful',restored.snapshot()[0]?.outcome==='deferred');
+ check('restart preserves recovery cooldown',!restored.begin('wake',2999));
+ check('restart allows later recovery',restored.begin('wake',3000));
+ check('old asynchronous completion cannot overwrite new repair',restored.finish('wake','verified',3100,1)===null);
+ check('current repair outcome accepted',restored.finish('wake','failed',3200,2)?.failures===1);
+ const reopened=new RepairLedger(1000);
+ reopened.restore(restored.snapshot(),3300);
+ check('failed repair count survives restart',reopened.snapshot()[0]?.failures===1);
+ reopened.restore([{component:'unknown',outcome:'verified',attempts:1,failures:0,last:5000,next:6000}],5000);
+ check('invalid saved repair components ignored',reopened.snapshot().length===1);
 }

@@ -4,7 +4,7 @@
  * Wiped with the rest of memory (Settings, Privacy).
  */
 import { readJson, writeJson, deleteFile } from './storage';
-import { LogTurn, recall, describeTurns } from './recallCore';
+import { LogTurn, recall, describeTurns, type ConversationSource } from './recallCore';
 import { getSettings } from './settings';
 
 let log: LogTurn[] = [];
@@ -26,20 +26,20 @@ const saveSoon = () => {
   }, 1500);
 };
 
-export async function logTurn(role: LogTurn['role'], text: string) {
+export async function logTurn(role: LogTurn['role'], text: string, source?: ConversationSource) {
   if (wiping || !getSettings().memoryEnabled) return;
   const epoch = version;
   await load();
   if (wiping || epoch !== version || !getSettings().memoryEnabled) return;
   const t = text.trim(); if (!t) return;
-  log.push({ t: Date.now(), role, text: t.slice(0, 4000) });
+  log.push({ t: Date.now(), role, text: t.slice(0, 4000), ...(source ? { source } : {}) });
   if (log.length > 20000) log = log.slice(-20000);
   saveSoon();
 }
 export async function recentTurns(n: number) { await load(); return log.slice(-n); }
-export async function recallText(query: string, last?: number, who?: 'user' | 'assistant' | 'any'): Promise<string> {
+export async function recallText(query: string, last?: number, who?: 'user' | 'assistant' | 'any', source?: ConversationSource): Promise<string> {
   await load();
-  return describeTurns(recall(log, query, { last, who }));
+  return describeTurns(recall(log, query, { last, who, source }));
 }
 /** The last actions Alice took and what came of each, for "why did you do that?". */
 export async function recentActions(n = 8): Promise<string> {

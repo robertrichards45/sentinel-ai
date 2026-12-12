@@ -8,7 +8,7 @@ import { speak } from './voice';
 import { isDeepAsleep, wakeUp, whenSleeping, whenWoken } from './quiet';
 
 /** Floating strip above the tab bar while Alice is taking notes or giving directions, with a Stop button. */
-export function ActivityBanner() {
+export function ActivityBanner({ inline = false }: { inline?: boolean }) {
   const inset = useSafeAreaInsets();
   const [, tick] = useState(0);
   useEffect(() => {
@@ -33,7 +33,7 @@ export function ActivityBanner() {
     </Glass>
   );
   return (
-    <View pointerEvents="box-none" style={{ position: 'absolute', left: 14, right: 14, bottom: Math.max(inset.bottom, 12) + 78, gap: 8 }}>
+    <View pointerEvents="box-none" style={inline ? { gap: 8 } : { position: 'absolute', left: 14, right: 14, bottom: Math.max(inset.bottom, 12) + 78, gap: 8 }}>
       {notes ? row('document-text', `Taking notes · ${mins} min`, 'Stop notes', () => { stopNotes().then((t) => speak(t)).catch(() => {}); }) : null}
       {sleeping ? row('moon', 'Alice is asleep — not listening', 'Wake', () => { wakeUp(); tick((n) => n + 1); }) : null}
       {to ? row('navigate', `Directions to ${to}`, 'Stop', () => { stopDirections(); }) : null}

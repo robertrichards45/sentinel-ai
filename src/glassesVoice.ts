@@ -32,7 +32,7 @@ export const onGlassesVoice = (l: Listener) => { listeners.add(l); return () => 
 const emit = <K extends keyof Listener>(k: K, v: Parameters<NonNullable<Listener[K]>>[0]) => listeners.forEach((l) => (l[k] as any)?.(v));
 
 const FRAME_MS = 40;
-const SILENCE_END_MS = 900; // pause that ends your turn
+const SILENCE_END_MS = 1250; // pause that ends your turn
 const FOLLOW_UP_MS = 7000; // how long Alice waits for a follow-up before ending the conversation
 const MAX_TURN_MS = 30000;
 
@@ -73,7 +73,7 @@ function startTurn() {
   sessionToken=generation.begin();
   recording = true; frames = []; spoke = 0; quiet = 0;
   // Stream your voice into the live conversation while you talk (no speech-to-text step afterwards).
-  if (liveWanted() && liveUp()) streamStart();
+  if (liveWanted() && liveUp() && !live.useMic) streamStart();
   emit('state', 'listening');
 }
 
@@ -126,7 +126,7 @@ async function finish() {
       await streamEnd();
       if(!current(t))return;
       const t0 = Date.now();
-      while (current(t)&&Date.now() - t0 < 4000 && live.state === 'listening') await new Promise((r) => setTimeout(r, 80));
+      while (current(t)&&Date.now() - t0 < 7000 && live.state === 'listening') await new Promise((r) => setTimeout(r, 80));
       if(!current(t))return;
       if (live.state === 'speaking' || live.state === 'thinking') {
         const first = await waitLiveReply(t);
@@ -148,7 +148,7 @@ async function finish() {
       const [text, ready] = await Promise.all([transcribeAudio(audio), liveReady()]); // in parallel
       if(!current(t))return;
       const tHeard = Date.now();
-      if (text && ready) { if(!live.sendText(text)){emit('error','Conversation disconnected before the request was sent.');endSession();return;} const first = await waitLiveReply(t); note('reply-timing', { path: 'live', transcribeMs: tHeard - tEnd, firstVoiceMs: first ? first - tEnd : null }); }
+      if (text && ready) { if(!live.sendText(text, true, 'voice')){if(!isAsleep())emit('error','Conversation disconnected before the request was sent.');endSession();return;} const first = await waitLiveReply(t); note('reply-timing', { path: 'live', transcribeMs: tHeard - tEnd, firstVoiceMs: first ? first - tEnd : null }); }
       else if (text) { const ex = await ask({ text,isCurrent:()=>current(t) }); if(current(t))emit('exchange', ex); note('reply-timing', { path: 'fallback', liveReady: ready, totalMs: Date.now() - tEnd }); }
       else note('reply-timing', { path: 'live', heard: false, transcribeMs: tHeard - tEnd });
     } else {

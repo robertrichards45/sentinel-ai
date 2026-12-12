@@ -12,12 +12,11 @@ import { appMicBusy,onPhoneMic } from './micState';
 import { onSpeaking } from './voice';
 import { live } from './live';
 import { wakeInterrupted, updateKeepAlive, setLiveCheck, off as keepAliveOff } from './keepAlive';
-import { isDeepAsleep, whenSleeping, whenWoken } from './quiet';
+import { isDeepAsleep, wakeUp, whenSleeping, whenWoken } from './quiet';
 import { glassesVoiceActive } from './glassesVoice';
 import { wake } from './triggers';
 import { note } from './diary';
-import { wakeUp } from './quiet';
-import { cannotInterruptOthers } from './wakeWordCore';
+import { activationBlocked, wakeRecoveryDelay } from './wakeWordCore';
 import {VoiceGeneration,canWake} from './voiceLifecycleCore';
 
 const WAKE = /\b(hey|hi|hay|okay|ok)[\s,.!]*(alice|alyce|alis|allis|elise|alys)\b/i;
@@ -30,6 +29,8 @@ let enabled = false;
 let timer: ReturnType<typeof setInterval> | null = null;
 let startedAt = 0;
 let quickFails = 0;
+let activationFails = 0;
+let lastRepair = 0;
 let pauseUntil = 0;
 let waitForForeground = false;
 let requested=false;
@@ -57,7 +58,7 @@ function start() {
       // Keep Bluetooth glasses in music-quality mode and don't stop other audio.
       iosCategory: { category: 'playAndRecord', categoryOptions: ['defaultToSpeaker', 'allowBluetoothA2DP', 'mixWithOthers'], mode: 'default' },
     });
-  } catch { running = false;quickFails++;if(quickFails>=3){pauseUntil=Date.now()+60000;quickFails=0;} }
+  } catch { running = false; activationFails++; pauseUntil=Date.now()+wakeRecoveryDelay(activationFails); }
 }
 function stop() {
   if (!running) return;
@@ -82,7 +83,7 @@ function ended() {
   // The matching native `end` event follows an audio-session error. Do not let it schedule another
   // background attempt after iOS has told us activation is impossible there.
   if (waitForForeground) return;
-  if (Date.now() - startedAt < 5000) quickFails++; else quickFails = 0;
+  if (Date.now() - startedAt < 5000) quickFails++; else { quickFails = 0; activationFails = 0; }
   if (quickFails >= 3) { pauseUntil = Date.now() + 60000; note('wake-paused', { quickFails }); quickFails = 0; return; }
   // iOS ends each session after about a minute. Restart right away (in the background a 1-second wait can
   // be long enough for iOS to suspend the app).
@@ -95,9 +96,11 @@ ExpoSpeechRecognitionModule.addListener('error', (e: any) => {
   // Apple does not allow a background app to activate a session that would interrupt another app.
   // Retrying once a second only repeats the same failure and churns the Bluetooth route. Wait until
   // Alice is foregrounded, where iOS permits activation, then resume normally.
-  if (AppState.currentState !== 'active' && cannotInterruptOthers(e)) {
+  if (activationBlocked(e)) {
     running = false;
-    waitForForeground = true;
+    activationFails++;
+    waitForForeground = AppState.currentState !== 'active';
+    pauseUntil = Date.now()+wakeRecoveryDelay(activationFails);
     note('wake-deferred', { reason: 'audio-session-busy' });
     return;
   }
@@ -120,12 +123,27 @@ async function setEnabled(on:boolean){
 }
 
 onSettings((s) => { setEnabled(!!s.heyAlice); });
-export const wakeWordReady = () => setEnabled(!!getSettings().heyAlice);
+let watchingLive = false;
+export function wakeWordReady() {
+  // Attach after startup resolves the shared Live → Actions → Diagnostics imports.
+  if (!watchingLive) {
+    live.subscribe({ state: (state) => {
+      if (state === 'connecting' || state === 'off' || state === 'error') updateKeepAlive();
+    } });
+    watchingLive = true;
+  }
+  return setEnabled(!!getSettings().heyAlice);
+}
 /** For self-repair: is "Hey Alice" supposed to be on, and has it been idle (not listening) too long? */
 export const wakeWordHealth = () => ({ enabled, running, idleMs: running ? 0 : Date.now() - startedAt, busy: aliceBusy(), paused: waitForForeground || Date.now() < pauseUntil });
-export function restartWakeWord() { cancelHandoff();stop(); waitForForeground = false; pauseUntil = 0; quickFails = 0; setTimeout(() => { if (enabled && !aliceBusy()) start(); }, 300); }
+export function restartWakeWord():boolean {
+  if (!enabled || !requested || running || wakePending || aliceBusy() || waitForForeground || Date.now()<pauseUntil || Date.now()-lastRepair<60000) return false;
+  lastRepair=Date.now();
+  setTimeout(start,300);
+  return true;
+}
 
-// "Stop listening": mic fully off (orange dot goes away) until you wake her; then Hey Alice comes back.
+// Only an explicit full sleep pauses wake-word recognition.
 whenSleeping(() => { cancelHandoff();if (isDeepAsleep()) { stop(); keepAliveOff(); note('wake-paused-by-user', {}); } });
 whenWoken(() => { setTimeout(() => { if (enabled && !aliceBusy()) start(); updateKeepAlive(); }, 500); });
 setLiveCheck(() => live.state !== 'off' && live.state !== 'error');
@@ -133,7 +151,7 @@ setLiveCheck(() => live.state !== 'off' && live.state !== 'error');
 // Diagnostics: each time Alice goes to the background, record whether she can still hear you there.
 AppState.addEventListener('change', (st) => {
   if (st === 'active' && waitForForeground) {
-    waitForForeground = false; pauseUntil = 0; quickFails = 0;
+    waitForForeground = false; pauseUntil = 0; quickFails = 0; activationFails = 0;
     setTimeout(() => { if (enabled && !aliceBusy()) start(); }, 300);
   }
   if (st === 'background') note('bg-status', { heyAlice: !!getSettings().heyAlice, enabled, running, busy: aliceBusy(), deepAsleep: isDeepAsleep(), paused: waitForForeground || Date.now() < pauseUntil, live: live.state });

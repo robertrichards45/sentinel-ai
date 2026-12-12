@@ -1,3 +1,4 @@
+import {styleConfirmation} from './responseStyleCore';
 import { healthSummary } from './health';
 import { musicControl } from './music';
 import { checkEmail, readEmail, sendEmail, replyEmail, archiveEmail } from './gmail';
@@ -9,8 +10,9 @@ import { CAPABILITIES_SPOKEN } from './capabilities';
 import { coach, logSet, workoutHistory } from './coach';
 import { foresightText } from './foresight';
 import { shop } from './shop';
-import { selfCheck } from './selfRepair';
+import { selfCheck, repairStatus } from './selfRepair';
 import { recallText, logTurn, recentActions } from './convoLog';
+import { dateRange } from './recallCore';
 import { openApp } from './apps';
 import { makeFile } from './makeFile';
 import { learnWord } from './vocab';
@@ -32,10 +34,14 @@ import { callContact, textContact, setTimer, setAlarm, cancelTimers, playMusic }
 import { restartLiveSoon } from './liveRestart';
 import { respond } from './ai';
 import { readJson, writeJson } from './storage';
-import { agendaText } from './agenda';
+import { agendaText, calendarAnswer } from './agenda';
+import { changeCalendarEvent } from './calendarEvents';
 import {calendarWrite} from './calendarWriteQueue';
 import { strictCalendarConflicts } from './calendarConflictCore';
 import { assignments } from './assignments';
+import { roster } from './roster';
+import { REGULAR_SHIFT, rosterEntryText, rosterKey, shiftNames } from './rosterCore';
+import { localDate } from './assignmentCore';
 import { watchtower } from './watchtower';
 import { importedRepwrightStatus } from './repwrightBridge';
 import { goToSleep } from './quiet';
@@ -47,6 +53,7 @@ import * as MailComposer from 'expo-mail-composer';
 import {isolated} from './contextScopeCore';
 import { Action, validateAction } from './intents';
 import {ActionContext,approvalLifetime,memoryApproval,nativeApprovalCurrent} from './actionApprovalCore';
+import { actionReview } from './actionReview';
 import { memory } from './memory';
 import { getSettings, updateSettings, onSettings } from './settings';
 import { glassesStatusText } from './glassesState';
@@ -80,17 +87,18 @@ onSettings(s=>{const next=JSON.stringify([s.privacyMode,isolated(s)]);if(next!==
 AppState.addEventListener('change',st=>{if(st!=='active')approvalRevision++;});
 export async function byVoice<T>(fn:()=>Promise<T>):Promise<T>{voiceDepth++;try{return await fn();}finally{voiceDepth--;}}
 function current(ctx?:ActionContext){return !isolated(getSettings())&&(!ctx||(ctx.isCurrent()&&!getSettings().privacyMode));}
-async function confirm(title:string,msg:string,ctx?:ActionContext):Promise<(()=>boolean)|null>{
+async function confirm(title:string,msg:string,ctx?:ActionContext,inApp=false):Promise<(()=>boolean)|null>{
  if(!ctx&&(!getSettings().confirmActions||voiceDepth>0||AppState.currentState!=='active')){const rev=approvalRevision;return ()=>current(ctx)&&rev===approvalRevision;}
  if(approvalBusy||!current(ctx)||AppState.currentState!=='active')return null;
  approvalBusy=true;const began=Date.now(),rev=approvalRevision;
  try{
-  const yes=await new Promise<boolean>(res=>{
+  const valid=(yes:boolean)=>nativeApprovalCurrent(yes,current(ctx),AppState.currentState==='active',!!ctx&&getSettings().privacyMode,Date.now()-began,rev,approvalRevision);
+  const yes=inApp?await actionReview.request(title,msg,()=>valid(true)):await new Promise<boolean>(res=>{
    let done=false;const finish=(ok:boolean)=>{if(done)return;done=true;clearTimeout(timer);res(ok);};
    const timer=setTimeout(()=>finish(false),approvalLifetime);
    Alert.alert(title,msg,[{text:'Cancel',style:'cancel',onPress:()=>finish(false)},{text:'Confirm',onPress:()=>finish(true)}],{cancelable:true,onDismiss:()=>finish(false)});
   });
-  const guard=()=>nativeApprovalCurrent(yes,current(ctx),AppState.currentState==='active',!!ctx&&getSettings().privacyMode,Date.now()-began,rev,approvalRevision);
+  const guard=()=>valid(yes);
   return guard()?guard:null;
  }finally{approvalBusy=false;}
 }
@@ -112,7 +120,8 @@ const fmt = (iso?: string) => (iso ? new Date(iso).toLocaleString() : 'no time s
 /** Runs one action. Returns a short sentence to speak about the outcome (truthful). */
 /** Every action Alice takes is logged (with what came of it), so "why did you do that?" has an answer. */
 function executeAction(a: Action,ctx?:ActionContext): Promise<string> {
-  return a.type==='event'?calendarWrite(()=>runActionInner(a,ctx)):runActionInner(a,ctx);
+  return a.type==='event'||a.type==='calendar_update'||a.type==='calendar_remove'
+    ? calendarWrite(()=>runActionInner(a,ctx)):runActionInner(a,ctx);
 }
 export async function runAction(a: Action,ctx?:ActionContext): Promise<string> {
   if(isolated(getSettings()))return 'Actions are disabled in isolated conversation. Switch to personal conversation to use assistant tools.';
@@ -124,6 +133,8 @@ export async function runAction(a: Action,ctx?:ActionContext): Promise<string> {
   return out;
 }
 function logAction(a: Action, result: string) {
+  if (a.type === 'calendar_update' || a.type === 'calendar_remove') return;
+  if (a.type === 'roster_add' || a.type === 'roster_list' || a.type === 'names_save' || a.type === 'names_list') return;
   if (isolated(getSettings())||!getSettings().memoryEnabled||getSettings().privacyMode||memoryApproval(a)) return;
   const { type, ...rest } = a as any;
   const args = Object.entries(rest).filter(([k]) => k !== 'content').map(([k, v]) => `${k}: ${String(v).slice(0, 60)}`).join(', ');
@@ -136,7 +147,8 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
   const proposal=ctx?memoryApproval(a):null;
   const undoTarget=a.type==='undo_last'?lastMade:null;
   if(a.type==='undo_last'&&!undoTarget)return "There's nothing for me to undo.";
-  const approved=proposal?await confirm(proposal.title,a.type==='undo_last'&&undoTarget?undoTarget.what:proposal.body,ctx):()=>current(ctx);
+  if (a.type === 'remember' && !getSettings().memoryEnabled) return 'Turn on Personal memory in the Memory tab before saving a fact.';
+  const approved=proposal?await confirm(proposal.title,a.type==='undo_last'&&undoTarget?undoTarget.what:proposal.body,ctx,true):()=>current(ctx);
   if(!approved||!approved())return 'Memory or undo action not approved. Nothing was changed.';
   switch (a.type) {
     case 'assignment_create': {
@@ -146,6 +158,28 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'watch_draft': {const r=await watchtower.draft(a);return r.created?'Drafted '+r.rule.title+'. Review and enable it on the Home screen. It is not active.':'A rule with that name already exists; review it on Home.';}
     case 'watch_review': return watchtower.describe();
     case 'assignment_list': return assignments.describe();
+    case 'roster_list': return roster.describe(a);
+    case 'names_list':
+      return !a.label || rosterKey(a.label) === rosterKey(REGULAR_SHIFT)
+        ? roster.describeShift(a.date ?? localDate(new Date())) : roster.describeNames(a.label, a.date);
+    case 'names_save': {
+      const label = a.label ?? REGULAR_SHIFT;
+      const existing = await roster.loadNames(label, a.date);
+      const names = shiftNames(a.append && existing ? [...existing.names, ...a.names] : a.names);
+      if (!names) return 'A names list can hold up to 50 people.';
+      const heading = existing && !a.append ? 'Replace the names on this list?' : 'Save these names?';
+      const detail = [label, a.date, '', ...names].filter(line => line !== undefined).join('\n');
+      const guard = await confirm(heading, detail, ctx ?? { isCurrent: () => current(ctx) }, true);
+      if (!guard) return 'Names list not approved.';
+      await roster.saveNames(label, names, a.date, existing?.stamp ?? null, guard);
+      return `Saved ${names.length} names in ${label}${a.date ? ' for ' + a.date : ''}.`;
+    }
+    case 'roster_add': {
+      const guard = await confirm('Add this person to the roster?', rosterEntryText(a), ctx, true);
+      if (!guard) return 'Roster entry not approved. Nothing was saved.';
+      await roster.save(a, undefined, guard);
+      return `${a.person} was added to ${a.roster} on ${a.date} as ${a.role}.`;
+    }
     case 'repwright_status': return importedRepwrightStatus();
     case 'assignment_update': {
       const r=await assignments.update(a.ref,a);
@@ -330,11 +364,12 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'learn_word': return learnWord(a.word);
     case 'open_app': return openApp(a.name);
     case 'self_check': return selfCheck();
+    case 'repair_status': return repairStatus();
     case 'shop': return shop(a.item, a.store, a.fulfillment, a.brand);
     case 'recall': {
       if(!getSettings().memoryEnabled)return 'Personal memory is turned off.';
       const transcript=await recallText(a.query,a.last,a.who);
-      if(a.last||a.who==='assistant'||/\b(today|yesterday|last|this week|this month|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.test(a.query))return transcript;
+      if(a.last || a.who === 'assistant' || dateRange(a.query)) return transcript;
       const saved=memory.search(a.query);
       return saved?saved+'\n\nConversation search:\n'+transcript:transcript;
     }
@@ -348,6 +383,7 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'ifttt': return iftttTrigger(a.event, a.value,()=>current(ctx));
     case 'webhook': return runWebhook(a.name, a.value,()=>current(ctx));
     case 'capabilities': return CAPABILITIES_SPOKEN;
+    case 'response_style': {if(!current(ctx))return 'The preference change was cancelled.';const patch={...(a.style?{responseStyle:a.style}:{}),...(a.length?{responseLength:a.length}:{})};await updateSettings(patch);return styleConfirmation(a);}
     case 'music_control': return musicControl(a.command);
     case 'email_check': return checkEmail(a.query, a.count);
     case 'email_read': return readEmail(a.which);
@@ -365,8 +401,8 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'scan_doc': return scanDocument();
     case 'photo_file': return photoToPlanner(a.target, !!a.fromLibrary, (x) => { const v = validateAction(x, []); return v ? runAction(v as Action,ctx) : Promise.resolve('That did not work.'); });
     case 'stop_listening': {
-      setTimeout(() => goToSleep(true), 1500); // after she says goodbye; Hey Alice pauses too
-      return 'Okay, I\'ll stop listening. Tap me or press your glasses button when you need me.';
+      goToSleep();
+      return getSettings().heyAlice ? 'Conversation ended. Say “Hey Alice” to talk again.' : 'Conversation ended. Tap Talk to start again.';
     }
     case 'report_problem': {
       note('user-report', { text: a.text });
@@ -401,7 +437,11 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'glasses_status':
       return glassesStatusText();
     case 'agenda':
-      return agendaText(a.days ?? 7);
+      return a.from || a.query ? calendarAnswer(a.from, a.through, a.query, a.offset, a.details, a.attendees) : agendaText(a.days ?? 7);
+    case 'calendar_update':
+    case 'calendar_remove':
+      return changeCalendarEvent(a, a.type === 'calendar_update' ? a : null,
+        (title, description) => confirm(title, description, ctx ?? { isCurrent: () => current(ctx) }, true));
     case 'set_mode':
       await updateSettings({ activeMode: a.mode });
       return `Switched to ${a.mode} mode.`;

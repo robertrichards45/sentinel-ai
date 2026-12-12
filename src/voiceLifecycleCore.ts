@@ -10,3 +10,13 @@ export function canWake(s:{enabled:boolean;running:boolean;busy:boolean;pending:
 }
 /** A bounded wait: callers must stop their session rather than reopen a mic on timeout. */
 export const canFollowUp=(current:boolean,busy:boolean,elapsed:number,max=30000)=>current&&!busy&&elapsed<max;
+
+export function voiceStopMode(text: string): 'conversation' | 'microphone' | null {
+  const command = text.toLowerCase().replace(/[’]/g, "'").replace(/[,.!?]+/g, ' ')
+    .replace(/\s+/g, ' ').trim()
+    .replace(/^(?:(?:hey|hay) )?alice\s+/, '').replace(/^please\s+/, '')
+    .replace(/\s+(?:alice|please)$/, '');
+  if (/^(go to sleep|pause (?:the )?wake word|pause hey alice|turn (?:the )?microphone off|turn off (?:the )?microphone)$/.test(command)) return 'microphone';
+  if (/^(stop(?: listening(?: to me)?)?|quit listening|be quiet|that'?s all(?: for now)?|good ?bye|bye|you can stop|stop the conversation|end the conversation)$/.test(command)) return 'conversation';
+  return null;
+}

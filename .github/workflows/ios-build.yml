@@ -36,7 +36,10 @@ jobs:
       - run: npx tsx test/wakeWordCore.test.ts
       - run: bash test/android-build-retry.sh
       - run: bash test/native-release-publish.sh
-      - run: npx tsx --test test/council.test.ts test/trainingImport.test.ts test/trainingCalendar.test.ts
+      - run: npx tsx --test test/council.test.ts test/trainingImport.test.ts test/trainingCalendar.test.ts test/otaCore.test.ts test/musicCore.test.ts test/crashCore.test.ts test/calendarZone.test.ts
+      - run: node --test test/ota.test.mjs
+      - run: node scripts/secret-scan.mjs
+      - run: node --test test/secretScan.test.mjs
       - run: npx tsx test/stress.test.ts
       - run: npx tsx test/core.test.ts
         env: { G2_FIXTURES: test/fixtures }
@@ -55,6 +58,62 @@ jobs:
       - name: Record offline-only verification
         if: github.event_name != 'workflow_dispatch' || inputs.live_ai_test != true
         run: echo 'Live provider tests not requested; offline validation only.'
+
+  ota:
+    # Over-the-air code update: JavaScript and images only, published on every push to main. Phones with the same
+    # native runtime pick it up from the Alice server without reinstalling (docs/OTA_UPDATES.md). Signing is off
+    # for now; when app.json names a codeSigningCertificate, this job signs with the ALICE_OTA_PRIVATE_KEY secret.
+    needs: [test, live]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      OTA_PRIVATE_KEY: ${{ secrets.ALICE_OTA_PRIVATE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Signing key present if signing is on
+        id: key
+        run: |
+          if node -e "process.exit(require('./app.json').expo.updates?.codeSigningCertificate?0:1)" && [ -z "$OTA_PRIVATE_KEY" ]; then
+            echo "::warning::Update signing is on in app.json but ALICE_OTA_PRIVATE_KEY is not set, so no over-the-air update was published."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v4
+        if: steps.key.outputs.ready == 'true'
+        with: { node-version: 24, cache: npm }
+      - if: steps.key.outputs.ready == 'true'
+        run: npm ci
+      - name: Native code unchanged for this runtime version
+        if: steps.key.outputs.ready == 'true'
+        run: node scripts/ota-native-guard.mjs
+      - name: Stamp actual build identity
+        if: steps.key.outputs.ready == 'true'
+        run: node scripts/stamp-build.mjs
+      - name: Export the update (signed if signing is on)
+        if: steps.key.outputs.ready == 'true'
+        run: |
+          npx expo export --platform ios --platform android --output-dir dist
+          npx expo config --type public --json > expo-config.json
+          node scripts/ota-publish.mjs dist expo-config.json ota-out
+        env: { CI: 1 }
+      - name: Publish as an update release
+        if: steps.key.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="alice-ota-$GITHUB_RUN_NUMBER"
+          # Never publish an older commit over a newer one.
+          [ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA" ] || { echo "Main advanced; skipping stale update"; exit 0; }
+          # Draft first: the server ignores drafts, so phones only see the update once every file is uploaded.
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --latest=false \
+            --title "Alice code update (build $GITHUB_RUN_NUMBER)" \
+            --notes "Over-the-air code update for phones already running Alice. Not an install file. Source commit: $GITHUB_SHA" \
+            ota-out/*
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
+          echo "Published $tag"
 
   ios:
     needs: [test, live]

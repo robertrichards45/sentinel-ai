@@ -18,7 +18,23 @@ test.after(() => server.close());
 test('health reports providers without secrets', async () => {
   const j = await (await fetch(base + '/health')).json();
   assert.equal(j.ok, true);
+  assert.equal(j.photoReview, true);
   assert.ok(!JSON.stringify(j).includes('test-secret'));
+});
+
+test('photo review forwards a bounded photo set to the provider', async () => {
+  const { issueToken } = await import('../src/auth.mjs');
+  const photoToken = issueToken('photo-review-test').token;
+  const photo = '/9j/AA==';
+  const response = await post('/v1/respond', { mode: 'photo_review', text: 'Compare the photos', photos: [photo, photo] }, photoToken);
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.photosReviewed, 2);
+  assert.match(result.text, /\[photos 2\]/);
+  assert.doesNotMatch(result.text, /\[search\]/);
+  assert.equal((await post('/v1/respond', { mode: 'isolated', photos: [photo] }, photoToken)).status, 400);
+  assert.equal((await post('/v1/respond', { mode: 'photo_review', photos: Array(5).fill(photo) }, photoToken)).status, 400);
+  assert.equal((await post('/v1/respond', { mode: 'photo_review', photos: ['not a photo'] }, photoToken)).status, 400);
 });
 
 let token;
@@ -241,6 +257,7 @@ test('usage view isolates installs and separates unknown estimates from known an
 test('diagnostic ingestion strips raw text, unknown fields and unrecognized event names',async()=>{
  const {diagnosticSummary}=await import('../src/diagnostic.mjs');
  assert.deepEqual(diagnosticSummary({t:100,k:'js-error',d:{msg:'private',stack:'private',fatal:true,ms:5,nested:{token:'private'}}}),{t:100,k:'js-error',d:{fatal:true,ms:5}});
+ assert.deepEqual(diagnosticSummary({t:1,k:'app-start',d:{run:166,runtime:2,embedded:true,sha:'abc'}}),{t:1,k:'app-start',d:{run:166,runtime:2,embedded:true}});
  assert.equal(diagnosticSummary({t:100,k:'my private message',d:{count:1}}),null);
  assert.deepEqual(diagnosticSummary({t:100,k:'ai-error',d:{ms:'secret',count:Infinity}}),{t:100,k:'ai-error'});
  const {issueToken}=await import('../src/auth.mjs');
