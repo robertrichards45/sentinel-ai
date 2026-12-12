@@ -6,8 +6,18 @@
 import { Linking, Platform } from 'react-native';
 import { AliceMusic } from '../modules/alice-music';
 import { note } from './diary';
-import { parseMusicRequest } from './musicCore';
+import { parseMusicRequest, controlConfirmed, playbackConfirmed, PlayerState } from './musicCore';
 export { parseMusicRequest };
+
+const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
+const readPlayer = (): Promise<PlayerState | null> => AliceMusic ? AliceMusic.nowPlaying().catch(() => null) : Promise.resolve(null);
+/** Reads the player a few times over about two seconds until `ok` holds, so replies describe what actually happened. */
+async function settle(ok: (s: PlayerState | null) => boolean): Promise<PlayerState | null> {
+  let s: PlayerState | null = null;
+  for (let i = 0; i < 5; i++) { await wait(i ? 400 : 250); s = await readPlayer(); if (ok(s)) break; }
+  return s;
+}
+const notStarted = (what: string) => `I queued ${what}, but the Music player hasn't started playing. Open the Music app and press play if it doesn't start.`;
 
 export async function playAppleMusic(query: string): Promise<string | null> {
   if (!AliceMusic) return null; // older build without the music part
@@ -16,14 +26,20 @@ export async function playAppleMusic(query: string): Promise<string | null> {
   const r = parseMusicRequest(query);
   if (!r.term) return 'What should I play?';
   const res = await AliceMusic.play(r.kind, r.term, r.shuffle).catch(() => ({ found: false, reason: 'native-error' } as Awaited<ReturnType<NonNullable<typeof AliceMusic>['play']>>));
-  note('music-play', { found: res.found, kind: res.kind });
-  if (res.found && res.kind === 'playlist') return `I requested playback of your ${res.playlistName || r.term} playlist${r.shuffle ? ', shuffled' : ''}${res.count ? ' (' + res.count + ' tracks)' : ''}.`;
+  const started = res.found ? playbackConfirmed(await settle(playbackConfirmed)) : false;
+  note('music-play', { found: res.found, kind: res.kind, started });
+  if (res.found && res.kind === 'playlist') return started
+    ? `Playing your ${res.playlistName || r.term} playlist${r.shuffle ? ', shuffled' : ''}${res.count ? ' (' + res.count + ' tracks)' : ''}.`
+    : notStarted(`your ${res.playlistName || r.term} playlist`);
   if (res.reason === 'ambiguous-playlist') return `I found multiple matching playlists: ${(res.matches ?? []).join(', ')}. Which exact playlist should I play?`;
   if (res.reason === 'empty-playlist') return `I found ${res.playlistName || r.term}, but Apple Music returned no playable library tracks.`;
   if (res.reason === 'native-error') return 'Apple Music could not complete the request. Try again after checking music access.';
   if (res.reason === 'permission') return 'Apple Music access is not authorized.';
   if (r.kind === 'playlist') return `I could not find your ${r.term} playlist in the music library available to Alice. Check the exact playlist name and that it is saved in your Apple Music library.`;
-  if (res.found) return `Playing ${res.kind === 'artist' ? `${res.artist || r.term}${r.shuffle ? ', shuffled' : ''}` : res.kind === 'album' ? `the album ${r.term}` : `${res.title}${res.artist ? ' by ' + res.artist : ''}`}.`;
+  if (res.found) {
+    const what = res.kind === 'artist' ? `${res.artist || r.term}${r.shuffle ? ', shuffled' : ''}` : res.kind === 'album' ? `the album ${r.term}` : `${res.title}${res.artist ? ' by ' + res.artist : ''}`;
+    return started ? `Playing ${what}.` : notStarted(what);
+  }
   await Linking.openURL(`music://music.apple.com/us/search?term=${encodeURIComponent(r.term)}`).catch(() => {});
   return `${r.term} isn't in your library, so I opened it in Apple Music. Tap play, or add it to your library and next time I'll play it straight away.`;
 }
@@ -48,6 +64,14 @@ export async function musicControl(command: string): Promise<string> {
     if (!n || !n.title) return 'Nothing is playing in Apple Music right now.';
     return `${n.state === 'playing' ? "That's" : 'Paused on'} ${n.title}${n.artist ? ' by ' + n.artist : ''}${n.album ? `, from ${n.album}` : ''}.`;
   }
+  const before = await readPlayer();
   const ok = await AliceMusic.control(command).catch(() => false);
-  return ok ? ({ pause: 'Paused.', resume: 'Playing.', next: 'Skipped.', previous: 'Going back.', restart: 'From the top.', shuffle_on: 'Shuffle on.', shuffle_off: 'Shuffle off.', repeat_on: 'Repeat on.', repeat_off: 'Repeat off.', stop: 'Stopped.' } as Record<string, string>)[command] ?? 'Done.' : "I couldn't do that.";
+  if (!ok) return "I couldn't do that.";
+  const check = (s: PlayerState | null) => controlConfirmed(command, before, s) !== false;
+  const unverifiable = controlConfirmed(command, before, null) === null; // shuffle and repeat don't show in nowPlaying
+  const confirmed = unverifiable ? null : controlConfirmed(command, before, await settle(check));
+  if (confirmed === false) return command === 'next' && before?.title
+    ? "I asked Apple Music to skip, but it's still on the same song. It may be the end of the queue."
+    : `I sent that to Apple Music, but the player didn't change. It's ${before?.state === 'playing' ? 'still playing' : 'not playing'}.`;
+  return ({ pause: 'Paused.', resume: 'Playing.', next: 'Skipped.', previous: 'Going back.', restart: 'From the top.', shuffle_on: 'Shuffle on.', shuffle_off: 'Shuffle off.', repeat_on: 'Repeat on.', repeat_off: 'Repeat off.', stop: 'Stopped.' } as Record<string, string>)[command] ?? 'Done.';
 }
