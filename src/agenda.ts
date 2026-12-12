@@ -1,7 +1,7 @@
 /** What's coming up: calendar events and unfinished reminders for the next few days, spoken naturally. */
 import * as Calendar from 'expo-calendar';
 import { calendarWindow } from './calendarRange';
-import { calendarSearchScore } from './calendarEventCore';
+import { calendarSearchScore, eventZoneNote, phoneTimeZone, phoneZoneLine } from './calendarEventCore';
 
 const day = (d: Date) => {
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -72,6 +72,7 @@ export async function calendarAnswer(from?: string, through?: string, query?: st
     if (!events.length) return (from ? 'No matching events for those dates.'
       : 'No matching events in the next 120 days. Give a specific date range to check earlier or later events.') + ' ' + checked;
     const date = (value: string | Date) => new Date(value).toLocaleDateString([], { dateStyle: 'full' });
+    const zone = phoneTimeZone();
     const rows = events.slice(offset, offset + 20).map(e => {
       const start = new Date(e.startDate), end = new Date(e.endDate);
       const inclusiveEnd = e.allDay && end.getHours() === 0 && end.getMinutes() === 0 && end.getTime() > start.getTime()
@@ -80,11 +81,12 @@ export async function calendarAnswer(from?: string, through?: string, query?: st
       const endLabel = !Number.isFinite(end.getTime()) || end <= start ? '' : e.allDay
         ? (inclusiveEnd.toDateString() === start.toDateString() ? '' : ` through ${date(inclusiveEnd)}`)
         : ` to ${end.toDateString() === start.toDateString() ? '' : date(end) + ' at '}${time(end)}`;
-      return `${startLabel}${endLabel} · ${e.title || 'Untitled event'} · ${names.get(e.calendarId) ?? 'Calendar'}`;
+      const zoneNote = eventZoneNote(e.timeZone, zone, start, !!e.allDay);
+      return `${startLabel}${endLabel}${zoneNote} · ${e.title || 'Untitled event'} · ${names.get(e.calendarId) ?? 'Calendar'}${e.recurrenceRule ? ' · repeats' : ''}`;
     });
     const next = offset + rows.length;
     const output = [`${events.length} event(s) found${from ? '' : ' in the next 120 days'}. Showing ${rows.length ? offset + 1 : 0}–${next}.`, ...rows,
-      next < events.length ? `More events available. Use offset ${next} for the next page.` : '', checked];
+      next < events.length ? `More events available. Use offset ${next} for the next page.` : '', phoneZoneLine(zone), checked];
     if (details || attendees) {
       if (events.length !== 1) output.push('More than one event matches. Ask which event the user means before reading its details.');
       else {
