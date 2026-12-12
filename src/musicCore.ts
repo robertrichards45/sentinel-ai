@@ -19,3 +19,26 @@ export function parseMusicRequest(q: string): { kind: MusicKind; term: string; s
   t=t.trim().replace(/^["“](.+)["”]$/,'$1').replace(/^'(.+)'$/,'$1').trim();
   return {kind,term:t,shuffle:shuffle||kind==='artist'};
 }
+
+/** What the Music player reports right now (from AliceMusic.nowPlaying). */
+export type PlayerState = { state: string; title: string; artist: string; album: string };
+
+/**
+ * Whether the player's state after a command shows the command took effect. null means nowPlaying can't show it
+ * (shuffle, repeat), so the caller reports the command without claiming a confirmed result.
+ */
+export function controlConfirmed(command: string, before: PlayerState | null, after: PlayerState | null): boolean | null {
+  if (['shuffle_on', 'shuffle_off', 'repeat_on', 'repeat_off'].includes(command)) return null;
+  if (!after) return false;
+  switch (command) {
+    case 'pause': case 'stop': return after.state !== 'playing';
+    case 'resume': case 'restart': return after.state === 'playing';
+    // Skipping past the last song stops the player; going back early in a song may restart the same one.
+    case 'next': return !!before && (after.title !== before.title || after.state !== before.state);
+    case 'previous': return after.state === 'playing' || (!!before && after.title !== before.title);
+    default: return null;
+  }
+}
+
+/** Playback started when the player is playing something. */
+export const playbackConfirmed = (after: PlayerState | null) => !!after && after.state === 'playing' && !!after.title;

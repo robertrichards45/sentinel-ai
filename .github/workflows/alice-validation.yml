@@ -35,7 +35,7 @@ jobs:
         env: { G2_FIXTURES: test/fixtures }
       - run: npx tsx test/wiring.test.ts
       - run: npx tsx test/wakeWordCore.test.ts
-      - run: npx tsx --test test/council.test.ts test/trainingImport.test.ts test/trainingCalendar.test.ts test/otaCore.test.ts
+      - run: npx tsx --test test/council.test.ts test/trainingImport.test.ts test/trainingCalendar.test.ts test/otaCore.test.ts test/musicCore.test.ts
       - run: node --test test/ota.test.mjs
       - run: node scripts/ota-native-guard.mjs
       - run: bash test/android-build-retry.sh
