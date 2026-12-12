@@ -2,11 +2,11 @@
 //
 //   GET /ota/manifest   headers: expo-platform, expo-runtime-version, expo-protocol-version: 1
 //
-// CI signs each update manifest with a key that lives only in GitHub Actions secrets and uploads it, with its
-// bundle and images, to a GitHub prerelease named alice-ota-<run>. This server only finds the newest such
-// release for the phone's platform and runtime version and passes the signed manifest through unchanged.
-// It holds no signing key: the app checks every manifest against the certificate built into it, so even a
-// compromised server cannot push code to a phone. No answer means "no update"; errors never break the app.
+// CI uploads each update manifest, with its bundle and images, to a GitHub prerelease named alice-ota-<run>.
+// This server only finds the newest such release for the phone's platform and runtime version, from this
+// repository's own release URLs, and passes the manifest (and its signature, if signing is on) through unchanged.
+// It holds no signing key. With signing on, the app checks every manifest against the certificate built into it;
+// signing is currently off (docs/OTA_UPDATES.md). No answer means "no update"; errors never break the app.
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const RUNTIME=/^[A-Za-z0-9._-]{1,64}$/;
 const TAG=/^alice-ota-([1-9]\d{0,9})$/;
@@ -70,20 +70,22 @@ export function createOta({repo=process.env.OTA_REPO||'robertrichards45/sentinel
   if(typeof runtime!=='string'||!RUNTIME.test(runtime))return fail(400,'Missing or invalid runtime version.');
   const update=await latest(platform,runtime);
   // Nothing published for this runtime, or the phone already runs it: an empty answer means "no update".
-  if(!update||String(req.headers['expo-current-update-id']??'').toLowerCase()===update.id){res.writeHead(204,common);res.end();return true;}
+  // A phone built with a signing certificate asks for a signature; it would reject an unsigned update, so it gets none.
+  const wantsSig=req.headers['expo-expect-signature']!==undefined;
+  if(!update||(wantsSig&&!update.signature)||String(req.headers['expo-current-update-id']??'').toLowerCase()===update.id){res.writeHead(204,common);res.end();return true;}
   const boundary='alice-'+update.id.replace(/-/g,'');
-  const part=[`--${boundary}`,'Content-Disposition: form-data; name="manifest"','Content-Type: application/json; charset=utf-8',`expo-signature: sig="${update.signature}", keyid="main"`,'',update.manifest,`--${boundary}--`,''].join('\r\n');
+  const part=[`--${boundary}`,'Content-Disposition: form-data; name="manifest"','Content-Type: application/json; charset=utf-8',...(update.signature?[`expo-signature: sig="${update.signature}", keyid="main"`]:[]),'',update.manifest,`--${boundary}--`,''].join('\r\n');
   res.writeHead(200,{...common,'Content-Type':`multipart/mixed; boundary=${boundary}`});
   res.end(part);
   return true;
  };
 }
 
-/** Checks the CI-written file's shape. The signature itself is verified on the phone, not here. */
+/** Checks the CI-written file's shape. A signature, when there is one, is verified on the phone, not here. */
 export function parseUpdateFile(text,runtime){
  let file,m;
  try{file=JSON.parse(text);m=JSON.parse(file?.manifest);}catch{return null;}
- if(typeof file.manifest!=='string'||typeof file.signature!=='string'||!/^[A-Za-z0-9+/]+={0,2}$/.test(file.signature)||file.keyid!=='main')return null;
+ if(typeof file.manifest!=='string'||!(file.signature===null&&file.keyid===null||typeof file.signature==='string'&&/^[A-Za-z0-9+/]+={0,2}$/.test(file.signature)&&file.keyid==='main'))return null;
  if(!m||typeof m!=='object'||!UUID.test(String(m.id))||m.runtimeVersion!==runtime||!Number.isFinite(Date.parse(m.createdAt))||!m.launchAsset?.url||!Array.isArray(m.assets))return null;
  return {id:String(m.id).toLowerCase(),manifest:file.manifest,signature:file.signature};
 }

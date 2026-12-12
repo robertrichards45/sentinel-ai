@@ -58,8 +58,9 @@ jobs:
         run: echo 'Live provider tests not requested; offline validation only.'
 
   ota:
-    # Signed over-the-air code update: JavaScript and images only. Phones with the same native runtime pick it up
-    # from the Alice server without reinstalling (docs/OTA_UPDATES.md). The signing key never leaves this job.
+    # Over-the-air code update: JavaScript and images only, published on every push to main. Phones with the same
+    # native runtime pick it up from the Alice server without reinstalling (docs/OTA_UPDATES.md). Signing is off
+    # for now; when app.json names a codeSigningCertificate, this job signs with the ALICE_OTA_PRIVATE_KEY secret.
     needs: [test, live]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -67,17 +68,16 @@ jobs:
     env:
       OTA_PRIVATE_KEY: ${{ secrets.ALICE_OTA_PRIVATE_KEY }}
     steps:
-      - name: Signing key present
+      - uses: actions/checkout@v4
+      - name: Signing key present if signing is on
         id: key
         run: |
-          if [ -z "$OTA_PRIVATE_KEY" ]; then
-            echo "::warning::ALICE_OTA_PRIVATE_KEY is not set, so no over-the-air update was published."
+          if node -e "process.exit(require('./app.json').expo.updates?.codeSigningCertificate?0:1)" && [ -z "$OTA_PRIVATE_KEY" ]; then
+            echo "::warning::Update signing is on in app.json but ALICE_OTA_PRIVATE_KEY is not set, so no over-the-air update was published."
             echo "ready=false" >> "$GITHUB_OUTPUT"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/checkout@v4
-        if: steps.key.outputs.ready == 'true'
       - uses: actions/setup-node@v4
         if: steps.key.outputs.ready == 'true'
         with: { node-version: 24, cache: npm }
@@ -89,7 +89,7 @@ jobs:
       - name: Stamp actual build identity
         if: steps.key.outputs.ready == 'true'
         run: node scripts/stamp-build.mjs
-      - name: Export and sign the update
+      - name: Export the update (signed if signing is on)
         if: steps.key.outputs.ready == 'true'
         run: |
           npx expo export --platform ios --platform android --output-dir dist
