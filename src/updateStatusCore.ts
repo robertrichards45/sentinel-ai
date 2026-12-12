@@ -55,3 +55,11 @@ export function installationNews(previous:SeenBuild,key:string,version:string,re
  const cmp=(a:string,b:string)=>{const x=a.split('.').map(Number),y=b.split('.').map(Number);return x[0]-y[0]||x[1]-y[1]||x[2]-y[2];};
  return releases.filter(r=>versionValid(r.version)&&cmp(r.version,previous.v)>0&&cmp(r.version,version)<=0).flatMap(r=>r.items);
 }
+
+/** What the Alice server is actually running, compared with main. The server reports its deployed commit. */
+export function gatewayReport(health:unknown,main:string|null){
+ const sha=(health as {version?:{sha?:unknown}}|null)?.version?.sha;
+ if(health===null)return 'I could not reach the Alice server to read its version.';
+ if(!shaValid(sha))return 'The Alice server did not report which version it is running.';
+ return 'The Alice server is running source '+sha.slice(0,7)+(main?(main===sha?', which matches main.':'; main is '+main.slice(0,7)+', so server changes since then may not be deployed yet.'):'.');
+}

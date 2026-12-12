@@ -4,14 +4,15 @@
  * just said, and one big Talk button. Open the phone (or tap the grid) for everything else.
  */
 import React, { useEffect, useState } from 'react';
-import { Pressable, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Orb, OrbState, VoiceBars } from '../Orb';
 import { LiveCamera } from '../LiveCamera';
 import { useGlasses } from '../hooks';
 import { activeGlasses } from '../glasses/connector';
 import { C, F, Glass, Ionicons, tick } from '../ui';
-import { LinearGradient } from 'expo-linear-gradient';
+import { ActivityBanner } from '../ActivityBanner';
+import { coverLayout } from '../layoutCore';
 
 function useClock() {
   const [now, setNow] = useState(new Date());
@@ -46,19 +47,20 @@ export function CoverGlance(props: Props) {
   const g = useGlasses();
   const info = activeGlasses();
   const own = info.caps.dataLink;
-  const orb = Math.round(Math.min(width * 0.42, height * 0.25, 200)); // the Orb draws its glow around this size
+  const { compact, orbSize, dockSize, padding } = coverLayout(width, height, inset, p.look);
   const time = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/i, '');
   const ampm = (now.toLocaleTimeString([], { hour: 'numeric' }).match(/[AP]M/i)?.[0] ?? '').toUpperCase();
   const date = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
   const glassesOn = own ? g.link === 'connected' : info.id !== 'none';
 
   return (
-    <View style={{ flex: 1, paddingHorizontal: 24, paddingBottom: Math.max(inset.bottom, 14) + 6 }}>
+    <View style={{ flex: 1, paddingLeft: inset.left + padding, paddingRight: inset.right + padding, paddingBottom: Math.max(inset.bottom, 10) + 6, gap: 8 }}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, gap: 10, paddingBottom: 6 }} showsVerticalScrollIndicator={false}>
       {/* Time and date, with the glasses at a glance */}
-      <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', paddingTop: 6 }}>
-        <View>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', paddingTop: 6, gap: 8 }}>
+        <View style={{ flex: 1 }}>
           <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 6 }}>
-            <Text style={{ fontFamily: F.light, fontSize: 58, lineHeight: 62, color: C.ink, letterSpacing: -2.4 }} accessibilityLabel={now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}>{time}</Text>
+            <Text numberOfLines={1} adjustsFontSizeToFit style={{ flexShrink: 1, fontFamily: F.light, fontSize: compact ? 46 : 58, lineHeight: compact ? 52 : 62, color: C.ink, letterSpacing: -2.4 }} accessibilityLabel={now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}>{time}</Text>
             {ampm ? <Text style={{ fontFamily: F.medium, fontSize: 15, color: C.sub, marginBottom: 10 }}>{ampm}</Text> : null}
           </View>
           <Text style={{ fontFamily: F.medium, fontSize: 15, color: C.sub, marginTop: 2 }}>{date}</Text>
@@ -73,39 +75,39 @@ export function CoverGlance(props: Props) {
       </View>
 
       {/* Alice */}
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 4 }}>
+      <View style={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: 4 }}>
         <Pressable onPress={p.onTalk} accessibilityRole="button" accessibilityLabel={p.talking ? 'Stop talking to Alice' : 'Talk to Alice'}>
-          <Orb size={orb} state={p.state} />
+          <Orb size={orbSize} state={p.state} />
         </Pressable>
-        <View style={{ height: 34, justifyContent: 'center' }}>
-          {p.voiceActive ? <VoiceBars active /> : <Text numberOfLines={1} style={{ fontFamily: F.light, fontSize: 21, color: C.ink, letterSpacing: -0.3 }}>{p.status}</Text>}
+        <View style={{ minHeight: 34, justifyContent: 'center' }}>
+          {p.voiceActive ? <VoiceBars active /> : <Text style={{ fontFamily: F.medium, fontSize: compact ? 17 : 20, textAlign: 'center', color: C.ink, letterSpacing: -0.3 }}>{p.status}</Text>}
         </View>
       </View>
 
       {/* What was just said, or the live camera */}
       {p.look ? (
-        <View style={{ marginBottom: 14 }}><LiveCamera hidden={p.cameraHidden} onClose={p.onLook} /></View>
+        <LiveCamera hidden={p.cameraHidden} onClose={p.onLook} />
       ) : p.lastAlice ? (
-        <Glass radius={22} intensity={40} style={{ paddingHorizontal: 16, paddingVertical: 13, gap: 4, marginBottom: 14 }}>
+        <Glass radius={22} intensity={40} style={{ paddingHorizontal: 16, paddingVertical: 13, gap: 4, backgroundColor: C.surface }}>
           {p.lastYou ? <Text numberOfLines={1} style={{ fontFamily: F.regular, fontSize: 13, color: C.faint }}>{p.lastYou}</Text> : null}
           <Text numberOfLines={3} style={{ fontFamily: F.regular, fontSize: 16, lineHeight: 22, color: p.isError ? C.red : C.ink }}>{p.lastAlice}</Text>
         </Glass>
       ) : null}
+      <ActivityBanner inline />
+      </ScrollView>
 
       {/* Dock: look · talk · everything else */}
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 10 }}>
+      <Glass radius={30} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 8, backgroundColor: C.surface }}>
         <DockButton icon={p.look ? 'eye-off-outline' : 'eye-outline'} label={p.look ? 'Stop showing Alice' : 'Show Alice what you see'} onPress={p.onLook} on={p.look} />
-        <Pressable onPress={p.onTalk} accessibilityRole="button" accessibilityLabel={p.talking ? 'Stop' : 'Talk to Alice'}
+        <Pressable onPress={p.onTalk} accessibilityRole="button" accessibilityLabel={p.talking ? 'End conversation' : 'Talk to Alice'}
           style={({ pressed }) => ({ transform: [{ scale: pressed ? 0.95 : 1 }] })}>
-          <View style={{ width: 84, height: 84, borderRadius: 42, shadowColor: p.talking ? C.pink : C.violet, shadowOpacity: 0.85, shadowRadius: 22, shadowOffset: { width: 0, height: 4 } }}>
-            <LinearGradient colors={p.talking ? ['#FF9BE4', '#FF5CC8', '#D9339F'] : ['#A58BFF', '#7A55FF', '#5B36E8']} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }}
-              style={{ flex: 1, borderRadius: 42, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(255,255,255,0.25)', borderTopColor: 'rgba(255,255,255,0.5)' }}>
-              <Ionicons name={p.talking ? 'stop' : 'mic'} size={32} color="#FFFFFF" />
-            </LinearGradient>
+          <View style={{ width: dockSize, height: dockSize, borderRadius: dockSize / 2, alignItems: 'center', justifyContent: 'center',
+            backgroundColor: p.talking ? C.surfaceRaised : C.lavender, borderWidth: 1, borderColor: p.talking ? C.focusLine : C.lavender }}>
+            <Ionicons name={p.talking ? 'stop' : 'mic'} size={28} color={p.talking ? C.lavender : C.onLavender} />
           </View>
         </Pressable>
         <DockButton icon="grid-outline" label="Open all of Alice" onPress={() => { tick('select'); p.onOpenApp?.(); }} />
-      </View>
+      </Glass>
     </View>
   );
 }

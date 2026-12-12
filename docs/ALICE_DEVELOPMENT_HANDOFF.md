@@ -2,6 +2,34 @@
 
 This is a public-safe engineering checkpoint, not the complete owner directive. Keep the owner-provided 597-ID V2.1 register in an authorized private workspace; do not publish personal context or the complete private specification without approval.
 
+## Alice 0.25.7
+
+- Calendar lookup can return one event’s location, notes, recurrence and available attendee statuses when explicitly requested.
+- Names-only lists support regular crews, date-specific shifts, RSVPs and other named groups. The existing structured roster remains available for dated roles and assignments.
+- Build 150’s iPhone diary recorded roughly 3–8 seconds for several initial live connections and two server replies reporting cancellation after the response ended. Removed the serial health preflight and prepared the ticket alongside the audio session.
+- Added short playback buffering, playback echo recognition and separate local timings for transcription and first reply audio. Medium semantic turn detection retains the completed-transcript gate.
+
+## Alice 0.25.6
+
+- Calendar queries can find events using surnames and other meaningful words, with explicit date ranges or a 120-day upcoming search. Results report actual event titles and start and end times.
+- Voice and typed calendar changes review a single exact, writable event and recheck it before saving. Repeating events and all-day time changes use the native calendar editor. The month view includes search and event creation.
+- Live voice captions appear near the Talk controls. New conversation archive entries carry a typed or spoken source, with unclassified older entries still available in All.
+- The wake cue uses the selected natural voice with a short readiness deadline and a local voice fallback. The iPhone test of build 150 confirmed the approval sheet and wake cue before the voice change.
+
+## Alice 0.25.5
+
+- Expanded personal memory to 2,000 facts and 1,500 notes. The Memory tab can search the existing conversation archive by topic, exact date, or date range.
+- Added an in-app approval sheet for model-proposed memory changes. Explicit typed and OpenAI live “remember” commands route directly to review.
+- Work and event rosters use an on-device SQLite store. Add, edit and remove individual entries in Home → Plan. Alice can answer roster questions and propose additions for review.
+- Physical iPhone testing is required for approval presentation and the native SQLite store.
+
+## Alice 0.25.4
+
+- The “Hey Alice” handoff plays a local readiness cue after voice setup. Live microphone frames stay out of the conversation while the cue plays.
+- OpenAI live replies wait for final, non-noise transcriptions before responding or interrupting. Playback decodes in order. Gemini and glasses give users longer to finish speaking.
+- Home includes a calendar browser with month navigation, native editing, and confirmed removal of individual occurrences. Explicit calendar queries support past and future date ranges across calendars available to iOS.
+- Physical iPhone acceptance remains open for wake-cue playback, microphone and glasses routing, and native calendar editing and removal.
+
 ## Baseline
 
 - Main baseline: da6203ecb845c49b9af51fecc09658a10793eba4.
@@ -109,3 +137,19 @@ This is a public-safe engineering checkpoint, not the complete owner directive. 
 ## Batch 29 checkpoint
 - Prevent silent loss of saved notes at the 500-note limit; accept image-only notes but reject empty notes. Generate collision-resistant fact and note identities with a deterministic collision fallback. Reject duplicate stored identities and malformed optional metadata while preserving unreadable files.
 - Watchtower uses the same name normalization for saved rules and new drafts, including legacy whitespace and titles shortened at the length limit. An identical draft reuses the existing rule, and conflicting settings are rejected. Duplicate normalized stored names fail closed. Added eleven offline regression checks across memory and Watchtower. CI and native device verification are separate gates. No live provider calls were made.
+
+## Follow-up to the Home and conversation redesigns
+
+- Home now opens to Today with a compact Talk action, upcoming calendar entries and four labeled shortcuts. Sticky Home sections group assignments under Plan, Watchtower and Council under Tools, and hardware controls under Devices. Switching sections preserves in-progress work within Home. Watchtower review notifications open Tools directly.
+- Up next uses the current Expo Calendar API. Rows show wrapping titles and locations and an explicit per-event Ask Alice button. Loading, missing permission and read failures have distinct states. The bundled What’s New entry describes the screen changes. Verify touch targets, text scaling, notification routing and the folded and unfolded layouts on a physical device.
+
+## Home and Talk polish, wake-word recovery and photo review
+
+- Home and Talk share a quieter background, layered feature panels and lavender primary controls. Talk shows when a conversation has ended or the microphone is fully paused.
+- “Stop listening” closes the active conversation while leaving the configured wake word available. “Go to sleep” and explicit microphone-pause commands keep the wake microphone off until manual wake. Native microphone and background handoff still need device verification.
+- Talk accepts up to four selected JPEG photos in one review, within an 8 MB encoded budget. Analysis runs only when requested. The screen asks what to do or offers a calendar event, reminder or note for explicit review through the existing approval checks. Photo review requires the updated gateway. Provider calls are mocked in automated tests.
+
+## Violet orb and folding layouts
+
+- One Skia material draws the violet sphere and halo. Listening, thinking, and speaking use distinct lighting and an orbit accent. Reduced Motion freezes the presentation, and the small Home orb stays still. Rendered all four states with CanvasKit.
+- Unfolded panes account for both side insets, rail width, divider, and font scale. Tight or large-text configurations keep a single content pane. The cover clock, transcript, and camera scroll above a fixed dock. Added offline layout tests for asymmetric Duo insets, large text, and the camera view. Physical fold and unfold testing remains open.

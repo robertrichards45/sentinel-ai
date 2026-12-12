@@ -10,7 +10,10 @@
 //   POST /v1/places       {q, lat, lon}                         -> {places: [{name, address, lat, lon}]}  nearest first
 //   POST /v1/read         {url}                                 -> {title, text}  readable text of a public web page
 //   GET  /v1/status       (token) -> today's usage + routing (no secrets)
+//   GET  /ota/manifest    Expo Updates protocol: newest code update for the phone's runtime (see ota.mjs)
 import { createServer } from 'node:http';
+import {ownerAuthorized} from './ownerDevelopment.mjs';
+import {developmentQueue} from './developmentQueue.mjs';
 import {isolatedInput} from './isolated.mjs';
 import {diagnosticSummary} from './diagnostic.mjs';
 import { config, costUsd } from './config.mjs';
@@ -19,8 +22,10 @@ import * as gemini from './providers/gemini.mjs';
 import * as openai from './providers/openai.mjs';
 import * as mock from './providers/mock.mjs';
 import { readPage, findPlaces } from './reader.mjs';
+import { createOta } from './ota.mjs';
 
 const PROVIDERS = { gemini, openai };
+const handleOta = createOta();
 const providerFor = (name) => (config.mock ? mock : PROVIDERS[name]);
 const hasKey = (name) => config.mock || !!config.keys[name];
 
@@ -87,13 +92,33 @@ export const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://x');
   const ip = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '').split(',')[0].trim();
   try {
-    if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true, providers: Object.keys(PROVIDERS).filter(hasKey), mock: config.mock });
+    if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true, providers: Object.keys(PROVIDERS).filter(hasKey), mock: config.mock, photoReview: true, version: { sha: /^[a-f0-9]{40}$/.test(process.env.RAILWAY_GIT_COMMIT_SHA ?? '') ? process.env.RAILWAY_GIT_COMMIT_SHA : null } });
+
+    if (url.pathname.startsWith('/ota/') && await handleOta(req, res, url)) return;
 
     if (req.method === 'POST' && url.pathname === '/v1/register') {
       if (!config.secret) return send(res, 503, { error: 'Server is not configured (SERVER_SECRET missing).' });
       if (!take('reg:' + ip, config.limits.registrationsPerIpPerDay)) return send(res, 429, { error: 'Too many new installs from this network today.' });
       const b = await body(req);
       return send(res, 200, issueToken(clean(b.installId, 64)));
+    }
+
+    // Owner development is isolated from ordinary install authentication.
+    if(url.pathname.startsWith('/v1/owner/development/')){
+      if(!ownerAuthorized(req.headers.authorization))return send(res,403,{error:'Owner authorization required.'});
+      if(!take('owner-development',120))return send(res,429,{error:'Owner development request limit reached.'});
+      const queue=developmentQueue(process.env.ALICE_DEVELOPMENT_QUEUE_FILE);
+      if(!queue)return send(res,503,{error:'Durable development queue is not configured.'});
+      if(req.method==='GET'&&url.pathname==='/v1/owner/development/status')return send(res,200,{...queue.snapshot(),dispatchEnabled:false});
+      if(req.method==='POST'&&url.pathname==='/v1/owner/development/propose'){
+        const b=await body(req);const result=queue.propose(b.proposals);
+        return result?send(res,200,result):send(res,400,{error:'Invalid proposal or missing acceptance criteria.'});
+      }
+      if(req.method==='POST'&&url.pathname==='/v1/owner/development/approve'){
+        const b=await body(req);const result=queue.approve(b.revision,b.selection);
+        return result?send(res,202,result):send(res,409,{error:'Invalid selection or stale proposal list. Review current proposals.'});
+      }
+      return send(res,404,{error:'Unknown development operation.'});
     }
 
     // Everything below needs a valid install token.
@@ -185,6 +210,13 @@ export const server = createServer(async (req, res) => {
     }
 
     const mode = clean(b.mode, 32) || 'general';
+    const photos = b.photos;
+    if (mode === 'photo_review' || photos !== undefined) {
+      const valid = mode === 'photo_review' && Array.isArray(photos) && photos.length >= 1 && photos.length <= 4
+        && photos.every(photo => typeof photo === 'string' && photo.length <= 8_000_000 && photo.startsWith('/9j/') && photo.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(photo))
+        && photos.reduce((total, photo) => total + photo.length, 0) <= 8_000_000;
+      if (!valid || b.file || b.audio || b.imageBase64) return send(res, 400, { error: 'Send one to four JPEG photos, up to 8 MB total encoded, without other attachments.' });
+    }
     if(mode==='isolated'){const safe=isolatedInput(b);for(const k of Object.keys(b))delete b[k];Object.assign(b,safe);}
     const rt = route(mode, b.provider);
     let audio = b.audio && typeof b.audio.base64 === 'string' && AUDIO_TYPES.includes(b.audio.mime) ? { mime: b.audio.mime, base64: b.audio.base64 } : undefined;
@@ -197,7 +229,7 @@ export const server = createServer(async (req, res) => {
     const history = Array.isArray(b.history) ? b.history.slice(-24).map((h) => ({ role: h.role === 'assistant' ? 'assistant' : 'user', text: clean(h.text, 4000) })) : [];
     const args = {
       system: withToday(clean(b.system, 20000), rt.search, clean(b.tz, 60)), history, text: clean(b.text, 8000),
-      imageBase64: typeof b.imageBase64 === 'string' ? b.imageBase64 : undefined, search: rt.search,
+      imageBase64: typeof b.imageBase64 === 'string' ? b.imageBase64 : undefined, photos, search: mode !== 'photo_review' && rt.search,
       audio,
       file: b.file && typeof b.file.base64 === 'string' && FILE_TYPES.includes(b.file.mime) ? { mime: b.file.mime, base64: b.file.base64, name: clean(b.file.name, 120) || 'document' } : undefined,
     };
@@ -211,7 +243,7 @@ export const server = createServer(async (req, res) => {
     const model = config.models[used][rt.tier];
     const estimate=costUsd(model,r.usage);
     recordAnswerUsage(installId,rt.tier,estimate);
-    return send(res, 200, { text: r.text, heard, provider: used, model, tier: rt.tier, ms: Date.now() - t0, usage: r.usage, costUsd: estimate, sources: r.sources });
+    return send(res, 200, { text: r.text, heard, provider: used, model, tier: rt.tier, ms: Date.now() - t0, usage: r.usage, costUsd: estimate, sources: r.sources, ...(photos ? { photosReviewed: photos.length } : {}) });
   } catch (e) {
     const status = e.status && e.status >= 400 && e.status < 600 ? (e.status === 401 || e.status === 403 ? 502 : e.status) : 500;
     console.error(new Date().toISOString(), req.method, url.pathname, status, 'request-failed'); // never logs bodies or keys

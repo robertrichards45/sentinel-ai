@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Linking, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useAudioRecorder } from 'expo-audio';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
@@ -9,8 +9,9 @@ import { useKeepAwake } from 'expo-keep-awake';
 import { ask, Exchange } from '../assistant';
 import { allModes } from '../modeStore';
 import { onListenRequest } from '../triggers';
+import { prepareWakeCue, speakWakeCue } from '../wakeCue';
 import { setLastAttachment } from '../attachments';
-import { offlineNow, checkNet } from '../netState';
+import { offlineNow } from '../netState';
 import { offlineTurn,offlineListening,onOfflineListening,cancelOffline } from '../offline';
 import { live, LiveState, LiveLine, liveBlocked } from '../live';
 import { onGlassesVoice } from '../glassesVoice';
@@ -18,13 +19,14 @@ import {isolated} from '../contextScopeCore';
 import { updateSettings,contextRevision,onSettings,getSettings } from '../settings';
 import { useSettings } from '../hooks';
 import { setPhoneMic } from '../micState';
-import { goToSleep, wakeUp,isAsleep } from '../quiet';
+import { goToSleep, wakeUp, isAsleep, isDeepAsleep, whenSleeping, whenWoken } from '../quiet';
 import { VOICE_PRESET, enableVoiceSession, chooseInput, stopSpeaking, prepareRecorder, onSpeaking, speak } from '../voice';
 import { Orb, VoiceBars, OrbState } from '../Orb';
 import { LiveCamera } from '../LiveCamera';
 import { onLook, onAsk } from '../triggers';
-import { Btn, C, Card, F, Glass, Ionicons, S, tick } from '../ui';
+import { Btn, C, Card, F, FeaturePanel, Glass, Ionicons, S, tick } from '../ui';
 import { CoverGlance } from './CoverGlance';
+import { PhotoReview } from './PhotoReview';
 
 const HINT: Record<string, string> = {
   general: 'Ask anything. Try "remind me to call the VA at 9 tomorrow".',
@@ -38,7 +40,9 @@ const HINT: Record<string, string> = {
   navigator: 'Try "where am I" or "walking directions to…".',
 };
 
-export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: { variant?: 'full' | 'cover'; onOpenApp?: () => void; orbSize?: number } = {}) {
+export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, paneWidth }: {
+  variant?: 'full' | 'cover'; onOpenApp?: () => void; orbSize?: number; paneWidth?: number;
+} = {}) {
   useKeepAwake();
   const s = useSettings();
   const rec = useAudioRecorder(VOICE_PRESET);
@@ -50,6 +54,18 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
   const [speaking, setSpeakingState] = useState(false);
   const [mic, setMic] = useState('');
   const [typed, setTyped] = useState('');
+  const {width,height,fontScale}=useWindowDimensions();
+  const displayOrb = Math.min(orbSize, Math.max(1, Math.round(Math.min((paneWidth ?? width) * 0.33, height * 0.17))));
+  const compact = paneWidth !== undefined && paneWidth < 340;
+  const sidePadding = compact ? 10 : 20;
+  const [photoOpen, setPhotoOpen] = useState(false);
+  const [idleMode, setIdleMode] = useState(() => isDeepAsleep() ? 'sleeping' : isAsleep() ? 'standby' : 'ready');
+  useEffect(() => {
+    const offSleep = whenSleeping(() => setIdleMode(isDeepAsleep() ? 'sleeping' : 'standby'));
+    const offWake = whenWoken(() => setIdleMode('ready'));
+    return () => { offSleep(); offWake(); };
+  }, []);
+  const [toolsOpen,setToolsOpen]=useState(false);
   const [log, setLog] = useState<Exchange[]>([]);
   const [err, setErr] = useState('');
   const [attached, setAttached] = useState<Attachment | null>(null);
@@ -57,6 +73,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
   const [liveState, setLiveState] = useState<LiveState>(live.state);
   const [liveNote, setLiveNote] = useState(live.detail);
   const [lines, setLines] = useState<LiveLine[]>(live.lines);
+  const [caption, setCaption] = useState({ you: '', alice: '' });
   const liveOn = liveState !== 'off' && liveState !== 'error';
   // Live voice is used unless it's turned off or Google refused it (out of credit): then one question at a time.
   const restricted=isolated(s);
@@ -66,10 +83,11 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
   useEffect(() => live.subscribe({
     state: (st, detail) => {
       setLiveState(st);
-      if (st === 'error' && liveBlocked()) { setErr(''); setLiveNote(detail ?? ''); setTimeout(() => fallbackRef.current(), 400); return; } // carry on without live voice
+      if (st === 'error' && (liveBlocked() || offlineNow())) { setErr(''); setLiveNote(detail ?? ''); setTimeout(() => fallbackRef.current(), 400); return; }
       if (st === 'error') setErr(detail ?? 'The conversation stopped.'); else setLiveNote(detail ?? '');
     },
     line: () => setLines(live.lines),
+    caption: setCaption,
   }), []);
   const [glassesNote, setGlassesNote] = useState('');
   useEffect(() => onGlassesVoice({
@@ -77,13 +95,13 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
     exchange: (ex) => setLog((l) => [ex, ...l].slice(0, 30)),
     error: (m) => setErr(m),
   }), []);
-  const toggleLive = async () => {
+  const toggleLive = async (announceReady = false) => {
     if(offlineListening()){goToSleep();cancelOffline();return;}
     if(live.state!=='off'&&live.state!=='error'){goToSleep();await live.stop();return;}
     if(starting.current){goToSleep();return;}
     starting.current=true;wakeUp();
-    try{if(s.privacyMode||offlineNow()||!(await checkNet())){if(!isAsleep())void offlineTurn();return;}
-    if(isAsleep())return;stopSpeaking();setErr('');setLiveNote('');await live.start();}finally{starting.current=false;}
+    try{if(s.privacyMode||offlineNow()){if(!isAsleep())void offlineTurn(announceReady);return;}
+    if(isAsleep())return;stopSpeaking();setErr('');setLiveNote('');await live.start({ announceReady });}finally{starting.current=false;}
   };
   const mode = allModes().find((m) => m.id === s.activeMode) ?? allModes()[0];
   const listeningRef = useRef(false);
@@ -114,12 +132,12 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
       else if (!heard && now - t0 > 7000) { cancel(); }
     }, 150);
   };
-  const listenHandsFree = async () => {
+  const listenHandsFree = async (announceReady = false) => {
     if(isAsleep()||listeningRef.current||busy||offlineListening())return;
-    if(s.privacyMode||offlineNow()){void offlineTurn();return;}
+    if(s.privacyMode||offlineNow()){void offlineTurn(announceReady);return;}
     handsFreeRef.current = true; setHandsFree(true);
     pressingRef.current = true;
-    await start(true);
+    await start(true, announceReady);
     pressingRef.current = false;
     if (listeningRef.current) watchSilence();
   };
@@ -138,18 +156,20 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
   const askRef = useRef<(t: string) => void>(() => {});
   askRef.current = (t: string) => { if (liveOn) live.sendText(t, true); else run({ text: t }); };
   useEffect(() => onAsk((t) => askRef.current(t)), []);
-  useEffect(() => onListenRequest(() => {if(offlineListening())return;wakeUp();if(s.privacyMode||offlineNow())void offlineTurn();else if(useLive){if(!liveOn)void toggleLive();}else void listenHandsFree();}));
+  useEffect(() => onListenRequest(announceReady => {if(offlineListening())return;wakeUp();if(s.privacyMode||offlineNow())void offlineTurn(announceReady);else if(useLive){if(!liveOn)void toggleLive(announceReady);}else void listenHandsFree(announceReady);}));
 
-  const start = async (fromHandsFree = false) => {
+  const start = async (fromHandsFree = false, announceReady = false) => {
     const scope=contextRevision();
     if(!fromHandsFree){wakeUp();pressedAt.current=Date.now();handsFreeRef.current=false;}
     if(isAsleep()||offlineListening()||s.privacyMode)return;
+    if (announceReady) void prepareWakeCue();
     pressingRef.current = true; setErr('');
     try {
       stopSpeaking();
       await enableVoiceSession();
       const fmt = await prepareRecorder(rec);
       setMic(`${await chooseInput(rec)}, ${fmt}`);
+      if (announceReady) await speakWakeCue(() => scope===contextRevision() && !isAsleep() && pressingRef.current);
       if (scope!==contextRevision()||isAsleep()||(!pressingRef.current && !handsFreeRef.current)) return; // cancelled while preparing: no stray recording
       rec.record(); setPhoneMic(true);
       listeningRef.current = true; setListening(true);
@@ -205,36 +225,45 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
 
   const liveOrb: Record<LiveState, OrbState> = { off: 'idle', error: 'idle', connecting: 'thinking', listening: 'listening', thinking: 'thinking', speaking: 'speaking' };
   const liveStatus: Record<LiveState, string> = { off: 'Tap Alice to start talking', error: 'Tap Alice to try again', connecting: liveNote || 'Connecting…', listening: 'Listening… just talk', thinking: 'Thinking…', speaking: 'Speaking · just talk to interrupt' };
-  const state: OrbState = localOn ? 'listening' : useLive ? liveOrb[liveState] : listening ? 'listening' : busy ? 'thinking' : speaking ? 'speaking' : 'idle';
-  const status = localOn ? 'Local voice session · tap to stop' : useLive ? liveStatus[liveState] : listening ? (handsFree ? 'Listening… just talk' : 'Listening… let go to send') : busy ? 'Thinking…' : speaking ? 'Speaking · tap Alice to stop' : 'Tap Alice, or hold to talk';
+  const state: OrbState = localOn || listening ? 'listening' : busy ? 'thinking' : liveOn && useLive ? liveOrb[liveState] : speaking ? 'speaking' : 'idle';
+  const status = localOn ? 'Local voice session · tap to stop' : listening ? (handsFree ? 'Listening… just talk' : 'Listening… let go to send') : busy ? 'Thinking…' : liveOn && useLive ? liveStatus[liveState] : speaking ? 'Speaking · tap Alice to stop' : idleMode === 'sleeping' ? 'Microphone paused' : idleMode === 'standby' ? 'Conversation ended' : useLive && liveState==='error' ? 'Ready to try again' : 'Ready when you are';
+  const routeLabel=restricted?'Isolated session':s.privacyMode||offlineNow()||localOn?'Local voice':useLive?'Live voice':'Voice & text';
+  const submitText=()=>{const text=typed.trim();if(!text||busy||listening||localOn||offlineListening())return; if(liveOn){if(liveState==='connecting'||!live.sendText(text,true))return;}else void run({text});setTyped('');};
+  const canSend=!!typed.trim()&&!busy&&!listening&&!localOn&&(!liveOn||liveState!=='connecting');
   const hint = restricted?'Isolated · one question at a time, no saved personal context or assistant actions.':mode.id === 'translator' ? `Speak, and Alice says it in ${s.translateTo}.` : HINT[mode.id] ?? mode.prompt.slice(0, 90);
+  const standbyHint = !localOn && !listening && !busy && !liveOn && !speaking
+    ? idleMode === 'sleeping' ? 'Tap Start talking to wake Alice.' : idleMode === 'standby' && s.heyAlice ? 'Say “Hey Alice” or tap Start talking.' : undefined
+    : undefined;
 
+  const latestVoice = (who: 'you' | 'alice') => liveOn
+    ? caption[who] || lines.find(line => line.who === who)?.text
+    : who === 'you' ? log[0]?.you : log[0]?.alice;
+  const lastAlice = latestVoice('alice'), lastYou = latestVoice('you');
   if (variant === 'cover') {
-    const lastAlice = useLive ? [...lines].reverse().find((l) => l.who === 'alice')?.text : log[0]?.alice;
-    const lastYou = useLive ? [...lines].reverse().find((l) => l.who === 'you')?.text : log[0]?.you;
     const active = localOn || (useLive ? liveOn : listening);
     return (
       <CoverGlance state={state} status={status} lastAlice={err || lastAlice} lastYou={err ? undefined : lastYou} isError={!!err}
         talking={active} voiceActive={localOn||(useLive ? liveState === 'listening' : listening)}
-        onTalk={localOn||s.privacyMode||offlineNow()||useLive ? toggleLive : () => (listeningRef.current ? finish() : speaking ? stopSpeaking() : listenHandsFree())}
+        onTalk={localOn||s.privacyMode||offlineNow()||useLive ? () => toggleLive() : () => (listeningRef.current ? finish() : speaking ? stopSpeaking() : listenHandsFree())}
         look={look} onLook={() => setLook(!look)} cameraHidden={s.cameraHidden}
         onOpenApp={onOpenApp} />
     );
   }
 
   return (
-    <ScrollView style={S.screen} contentContainerStyle={S.pad} keyboardShouldPersistTaps="handled">
+    <ScrollView style={S.screen} contentContainerStyle={[S.pad, compact && { paddingHorizontal: sidePadding, gap: 12 }]} keyboardShouldPersistTaps="handled">
+      <View style={{ gap: 4 }}><Text accessibilityRole="header" style={S.h1}>Talk to Alice</Text><Text style={S.dim}>{routeLabel} · {mode.name}</Text>{!restricted&&mode.id!=='translator'?<Text accessibilityLiveRegion="polite" style={{color:C.cyan,fontFamily:F.medium,fontSize:13}}>Tone: {s.responseStyle} · {s.responseLength==='auto'?'Adaptive':s.responseLength} answers</Text>:null}</View>
       {restricted?<Text style={S.dim}>Isolated conversation · current question only. Uses online AI; not Privacy mode. Change in Settings.</Text>:null}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingRight: 20, paddingTop: 4 }} style={{ marginHorizontal: -20, paddingLeft: 20 }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: sidePadding, paddingTop: 4 }} style={{ marginHorizontal: -sidePadding }}>
         {(restricted?[]:allModes()).map((m) => {
           const on = m.id === mode.id;
           return (
-            <Pressable key={m.id} onPress={() => updateSettings({ activeMode: m.id })} accessibilityRole="button" accessibilityState={{ selected: on }}>
+            <Pressable key={m.id} onPress={() => updateSettings({ activeMode: m.id })} accessibilityRole="button" accessibilityLabel={m.name} accessibilityState={{ selected: on }}>
               {on
-                ? <View style={{ paddingVertical: 9, paddingHorizontal: 15, borderRadius: 999, backgroundColor: C.violet, shadowColor: C.violet, shadowOpacity: 0.8, shadowRadius: 12, shadowOffset: { width: 0, height: 0 } }}>
+                ? <View style={{ paddingVertical: 11, paddingHorizontal: 15, minHeight:44, justifyContent:'center', borderRadius: 999, backgroundColor: C.violet, shadowColor: C.violet, shadowOpacity: 0.8, shadowRadius: 12, shadowOffset: { width: 0, height: 0 } }}>
                     <Text style={{ color: '#FFFFFF', fontFamily: F.semibold, fontSize: 15 }}>{m.name}</Text>
                   </View>
-                : <Glass radius={999} style={{ paddingVertical: 9, paddingHorizontal: 15 }}>
+                : <Glass radius={999} style={{ paddingVertical: 11, paddingHorizontal: 15, minHeight:44, justifyContent:'center' }}>
                     <Text style={{ color: C.ink, fontFamily: F.regular, fontSize: 15 }}>{m.name}</Text>
                   </Glass>}
             </Pressable>
@@ -242,20 +271,51 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
         })}
       </ScrollView>
 
+      <FeaturePanel>
       <View style={{ alignItems: 'center', gap: 6 }}>
         <Pressable onPressIn={useLive||localRoute ? undefined : () => (listeningRef.current && handsFreeRef.current ? finish() : start())}
           onPressOut={useLive||localRoute ? undefined : () => stop()}
           onPress={useLive||localRoute ? () => { tick(); toggleLive(); } : () => speaking && stopSpeaking()}
           accessibilityRole="button" accessibilityLabel={useLive||localRoute ? (liveOn||localOn ? 'End conversation with Alice' : 'Start conversation with Alice') : listening ? 'Listening. Release to send.' : 'Hold to talk to Alice'}>
-          <Orb size={orbSize} state={state} />
+          <Orb size={displayOrb} state={state} />
         </Pressable>
-        <View style={{ height: 44, justifyContent: 'center' }}>
-          {(useLive ? liveState === 'listening' : listening) ? <VoiceBars active /> : <Text style={{ fontFamily: F.light, fontSize: 24, color: C.ink, letterSpacing: -0.3 }}>{status}</Text>}
+        <View style={{minHeight:32,justifyContent:'center',alignItems:'center',gap:6}}>
+          {state==='listening'?<VoiceBars active/>:null}
+          <Text accessibilityLiveRegion="polite" style={{fontFamily:F.display,fontSize:fontScale>1.3?19:22,color:C.ink,textAlign:'center'}}>{status}</Text>
         </View>
-        <Text style={[S.dim, { textAlign: 'center' }]}>{glassesNote || (useLive && liveState === 'listening' && liveNote ? liveNote : listening ? `Microphone: ${mic}` : hint)}</Text>
+        <Text style={[S.dim, { textAlign: 'center' }]}>{standbyHint || glassesNote || (useLive && liveState === 'listening' && liveNote ? liveNote : listening ? `Microphone: ${mic}` : hint)}</Text>
       </View>
 
-      <View style={S.row}>
+      <Btn kind={localOn || liveOn ? 'ghost' : 'accent'} title={localOn||liveOn?'End conversation':listening?'Send recording':speaking?'Stop speaking':'Start talking'} icon={localOn||liveOn||listening||speaking?'stop-circle-outline':'mic'} disabled={busy&&!liveOn&&!listening&&!localOn} onPress={()=>{if(localOn||liveOn)void toggleLive();else if(listening)finish();else if(speaking)stopSpeaking();else if(useLive||localRoute)void toggleLive();else{wakeUp();void listenHandsFree();}}}/>
+      {(liveOn || localOn || listening || busy || speaking) && (lastYou || lastAlice) ? (
+        <Glass style={{ padding: 12, gap: 5 }}>
+          {lastYou ? <Text style={S.body} numberOfLines={4}>You · {lastYou}</Text> : null}
+          {lastAlice ? <Text style={S.body} numberOfLines={5}>Alice · {lastAlice}</Text> : null}
+        </Glass>
+      ) : null}
+      </FeaturePanel>
+      <View style={{gap:6}}>
+        <Text accessibilityRole="header" style={S.h2}>Message Alice</Text>
+        <Glass radius={20} style={{flexDirection:'row',alignItems:'center',paddingLeft:14,paddingRight:6,paddingVertical:6,gap:6,backgroundColor:C.surface}}>
+          <TextInput style={{flex:1,minHeight:44,fontFamily:F.regular,fontSize:16,color:C.ink,paddingVertical:8}} value={typed} onChangeText={setTyped}
+            placeholder="Type a question or request" placeholderTextColor={C.sub} returnKeyType="send" accessibilityLabel="Type a question" keyboardAppearance="dark" onSubmitEditing={submitText}/>
+          <Pressable accessibilityRole="button" accessibilityLabel="Send message" accessibilityState={{disabled:!canSend}} disabled={!canSend} onPress={submitText}
+            style={{width:48,height:48,borderRadius:24,backgroundColor:canSend?C.lavender:C.surfaceRaised,alignItems:'center',justifyContent:'center'}}>
+            <Ionicons name="arrow-up" size={22} color={canSend ? C.onLavender : C.sub}/>
+          </Pressable>
+        </Glass>
+        {listening||localOn?<Text style={S.dim}>Finish the current recording before sending a typed message.</Text>:null}
+      </View>
+      {!restricted && !s.privacyMode ? photoOpen
+        ? <PhotoReview close={() => setPhotoOpen(false)} />
+        : <Btn kind="ghost" icon="images-outline" title="Review photos" onPress={() => setPhotoOpen(true)} />
+        : null}
+
+      <Pressable accessibilityRole="button" accessibilityLabel="Conversation tools" accessibilityState={{expanded:toolsOpen}} onPress={()=>setToolsOpen(v=>!v)} style={{minHeight:48,justifyContent:'center'}}>
+        <View style={{flexDirection:'row',alignItems:'center',gap:10}}><Ionicons name="construct-outline" size={20} color={C.cyan}/><Text style={[S.h2,{flex:1}]}>Conversation tools</Text><Ionicons name={toolsOpen?'chevron-up':'chevron-down'} size={20} color={C.sub}/></View>
+      </Pressable>
+      {(toolsOpen||!!attached||look||mode.wantsImage)?<>
+      <View style={[S.row, compact && { flexWrap: 'wrap' }]}>
         <Btn style={{ flex: 1 }} kind="ghost" icon="document-text-outline" title={attached ? 'Read another file' : 'Read a file'} disabled={restricted} onPress={pickFile} />
         {attached ? <Btn kind="ghost" icon="close" title="Done" onPress={() => setAttached(null)} /> : null}
       </View>
@@ -263,28 +323,22 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
 
       {look&&!restricted ? <LiveCamera hidden={s.cameraHidden} onClose={() => setLook(false)} /> : null}
       {useLive ? (
-        <View style={S.row}>
+        <View style={[S.row, compact && { flexWrap: 'wrap' }]}>
           <Btn style={{ flex: 1 }} kind={look ? 'primary' : 'ghost'} icon={look ? 'eye-off-outline' : 'eye-outline'} title={look ? 'Stop showing Alice' : 'Show Alice (live camera)'} onPress={() => setLook(!look)} />
           <Btn kind="ghost" icon={s.cameraHidden ? 'videocam-outline' : 'videocam-off-outline'} title={s.cameraHidden ? 'Show view' : 'Hide view'} onPress={() => updateSettings({ cameraHidden: !s.cameraHidden })} />
         </View>
       ) : null}
       {mode.wantsImage || liveOn ? (
-        <View style={S.row}>
+        <View style={[S.row, compact && { flexWrap: 'wrap' }]}>
           <Btn style={{ flex: 1 }} icon="camera-outline" title="Take photo" onPress={async () => { const i = await snap(false); if (i) (liveOn ? live.sendImage(i) : run({ imageBase64: i })); }} />
           <Btn style={{ flex: 1 }} kind="ghost" icon="images-outline" title="Glasses photo" onPress={async () => { const i = await snap(true); if (i) (liveOn ? live.sendImage(i) : run({ imageBase64: i })); }} />
         </View>
       ) : null}
 
-      {/* Chat box: hidden while you're talking by voice, back as soon as voice stops. */}
-      {!(liveOn || listening) ? <Glass radius={999} style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 18, paddingRight: 6, paddingVertical: 6 }}>
-        <TextInput style={{ flex: 1, fontFamily: F.regular, fontSize: 16, color: C.ink, paddingVertical: 8 }} value={typed} onChangeText={setTyped}
-          placeholder="Or type to Alice" placeholderTextColor={C.faint} returnKeyType="send" accessibilityLabel="Type a question" keyboardAppearance="dark"
-          onSubmitEditing={() => { if (typed) { liveOn ? live.sendText(typed, true) : run({ text: typed }); setTyped(''); } }} />
-        <Pressable accessibilityRole="button" accessibilityLabel="Send" disabled={!typed || busy} onPress={() => { liveOn ? live.sendText(typed, true) : run({ text: typed }); setTyped(''); }}
-          style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: typed && !busy ? C.violet : 'rgba(255,255,255,0.12)', alignItems: 'center', justifyContent: 'center' }}>
-          <Ionicons name="arrow-up" size={20} color="#FFFFFF" />
-        </Pressable>
-      </Glass> : null}
+      </>:null}
+
+      <Text accessibilityRole="header" style={S.h2}>Conversation</Text>
+      {!lines.length&&!log.length&&!err?<Text style={S.dim}>Your messages and Alice’s responses will appear here.</Text>:null}
 
       {err ? (
         <Card tone="alert">
@@ -293,19 +347,19 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250 }: {
         </Card>
       ) : null}
 
-      {useLive ? lines.map((l) => (
+      {lines.map((l, index) => (
         l.who === 'you'
-          ? <Text key={l.t + l.who} style={{ fontFamily: F.light, fontSize: 20, lineHeight: 27, color: C.sub, letterSpacing: -0.2 }} selectable>{l.text}</Text>
+          ? <View key={l.t + l.who + index} style={{alignSelf:'flex-end',maxWidth:'92%',gap:4,backgroundColor:C.violetSoft,borderRadius:18,padding:12}}><Text style={{color:C.cyan,fontFamily:F.semibold,fontSize:11}}>YOU</Text><Text style={S.body} selectable>{l.text}</Text></View>
           : l.who === 'done'
             ? <View key={l.t + l.who} style={S.row}><Ionicons name="checkmark-circle" size={16} color={C.mint} /><Text style={[S.dim, { color: C.mint, flex: 1 }]}>{l.text}</Text></View>
-            : <Glass key={l.t + l.who} style={{ padding: 16 }}><Text style={S.body} selectable>{l.text}</Text></Glass>
-      )) : null}
+            : <Glass key={l.t + l.who} style={{ padding: 16,gap:5 }}><Text style={{color:C.cyan,fontFamily:F.semibold,fontSize:11}}>ALICE</Text><Text style={S.body} selectable>{l.text}</Text></Glass>
+      ))}
 
       {log.map((e) => (
         <View key={e.t} style={{ gap: 10 }}>
-          {e.you ? <Text style={{ fontFamily: F.light, fontSize: 20, lineHeight: 27, color: C.sub, letterSpacing: -0.2 }} selectable>{e.you}</Text> : null}
+          {e.you ? <View style={{alignSelf:'flex-end',maxWidth:'92%',gap:4,padding:12,borderRadius:18,backgroundColor:C.violetSoft}}><Text style={{color:C.cyan,fontFamily:F.semibold,fontSize:11}}>YOU</Text><Text style={S.body} selectable>{e.you}</Text></View> : null}
           <Glass style={{ padding: 16, gap: 8 }}>
-            <Text style={S.body} selectable>{e.alice}</Text>
+            <Text style={{color:C.cyan,fontFamily:F.semibold,fontSize:11}}>ALICE</Text><Text style={S.body} selectable>{e.alice}</Text>
             {e.outcomes.map((o, i) => (
               <View key={i} style={S.row}><Ionicons name="checkmark-circle" size={16} color={C.mint} /><Text style={[S.dim, { color: C.mint, flex: 1 }]}>{o}</Text></View>
             ))}

@@ -1,9 +1,10 @@
+import {personalityDelivery} from './responseStyleCore';
 import { note } from './diary';
 import { offlineNow } from './netState';
 import * as Speech from 'expo-speech';
 import { AudioRecorder, AudioPlayer, createAudioPlayer, RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync } from 'expo-audio';
 import { File, Paths } from 'expo-file-system';
-import { speechAudio } from './ai';
+import { speechAudio, isProviderUnavailable } from './ai';
 import { splitForSpeech } from './speechCore';
 import { getSettings,onSettings,contextRevision } from './settings';
 
@@ -144,7 +145,7 @@ async function speakIphone(text: string, language: string, rate: number, pitch: 
   });
 }
 
-async function playWav(base64: string, gen: number): Promise<void> {
+async function playWav(base64: string, gen: number, timeoutMs = 120000): Promise<void> {
   const f = new File(Paths.cache, `alice-voice-${gen}-${Date.now()}.wav`);
   if (f.exists) f.delete();
   f.create();
@@ -156,10 +157,15 @@ async function playWav(base64: string, gen: number): Promise<void> {
     let done = false;
     const finish = () => { if (done) return; done = true; sub.remove(); clearTimeout(guard); try { p.remove(); } catch {} if (player === p) player = null; try { f.delete(); } catch {} resolve(); };
     const sub = p.addListener('playbackStatusUpdate', (st) => { if (st.didJustFinish) finish(); });
-    const guard = setTimeout(finish, 120000); // never hang the assistant
+    const guard = setTimeout(finish, timeoutMs);
     (p as any).__finish = finish;
     p.play();
   });
+}
+
+/** Wake cue playback preserves the active play-and-record session. */
+export function playWakeAudio(audioBase64: string) {
+  return playWav(audioBase64, generation, 2800);
 }
 
 /**
@@ -171,6 +177,7 @@ type LiveSpeaker = { say: (text: string, isCurrent: () => boolean) => Promise<bo
 let liveSpeaker: LiveSpeaker | null = null;
 export const setLiveSpeaker = (s: LiveSpeaker) => { liveSpeaker = s; };
 
+let cloudSpeechRetryAt=0;
 export function speak(text: string, language?: string, modeId?: string, localOnly=false): Promise<void> {
   const s = getSettings();
   const voice = (modeId && s.modeVoices[modeId]) || s.voice;
@@ -181,16 +188,16 @@ export function speak(text: string, language?: string, modeId?: string, localOnl
   const run = async () => {
     await enablePlaybackSession();
     if (gen !== generation) return;
-    if (!localOnly && voice !== 'iphone' && !getSettings().privacyMode && !offlineNow() && liveSpeaker && (!language || language === s.voiceLanguage)) {
+    if (!localOnly && voice !== 'iphone' && !getSettings().privacyMode && !offlineNow() && Date.now()>=cloudSpeechRetryAt && liveSpeaker && (!language || language === s.voiceLanguage)) {
       try { if (await liveSpeaker.say(text.slice(0, 3000), () => gen === generation)) return; } catch {}
       note('voice-fallback', { chars: text.length }); // spoke with the other (text-to-speech) voice
       if (gen !== generation) return;
     }
-    if (!localOnly && voice !== 'iphone' && !getSettings().privacyMode && !offlineNow()) {
-      const style = styleFor(s.voiceStyle, s.speechRate, s.voicePitch);
+    if (!localOnly && voice !== 'iphone' && !getSettings().privacyMode && !offlineNow() && Date.now()>=cloudSpeechRetryAt) {
+      const style = styleFor(s.voiceStyle, s.speechRate, s.voicePitch)+(modeId==='translator'?'':'. '+personalityDelivery(s.responseStyle)+' This delivery direction takes priority over conflicting emotional tone, while preserving the chosen voice and accent.');
       const [first, rest] = splitForSpeech(text.slice(0, 3000));
       // Voice both parts at once; play the first as soon as it's ready.
-      const tts = (t: string) => speechAudio(t, voice, style).catch(() => speechAudio(t, voice, style)); // one retry
+      const tts = (t:string) => speechAudio(t,voice,style).catch(e=>{if(isProviderUnavailable(e))cloudSpeechRetryAt=Date.now()+60000;throw e;});
       const firstP = tts(first);
       const restP = rest ? tts(rest).catch(() => null) : Promise.resolve(null);
       try {

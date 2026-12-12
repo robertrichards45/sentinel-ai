@@ -17,7 +17,8 @@ export {DEFAULT_SERVER} from './serverScopeCore';
  */
 const INSTALL = 'alice_install_id'; // legacy default-server installation identity only
 
-export class AIError extends Error {}
+export class AIError extends Error { constructor(message:string,public readonly status?:number){super(message);this.name='AIError';} }
+export const isProviderUnavailable=(e:unknown):boolean=>e instanceof AIError&&[402,429,503].includes(e.status??0);
 export type Source = { title: string; url: string };
 export type AIAnswer = { heard?: string; text: string; provider: string; model: string; ms: number; sources: Source[]; costUsd: number | null };
 
@@ -74,14 +75,14 @@ async function call(path:string,body:unknown,timeoutMs=60000):Promise<any>{
     const r=await fetch(origin+path,{method:'POST',signal:ctl.signal,redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body)});
     const j=await r.json().catch(()=>({}));assertOnline(rev,origin);
     if(r.status===401&&attempt===0){rejected=token;continue;}
-    if(!r.ok)throw new AIError(typeof j.error==='string'?j.error.slice(0,300):'Alice server request failed ('+r.status+').');
+    if(!r.ok)throw new AIError(typeof j.error==='string'?j.error.slice(0,300):'Alice server request failed ('+r.status+').',r.status);
     return j;
    }finally{clearTimeout(timer);activeRequests.delete(ctl);}
   }
   throw new AIError('Installation authentication failed.');
  }catch(e:any){
   assertOnline(rev,origin);
-  if(path!=='/v1/diag')note('ai-error',{path,ms:Date.now()-t0});
+  if(path!=='/v1/diag')note('ai-error',{path,ms:Date.now()-t0,status:e instanceof AIError?e.status:undefined});
   if(!(e instanceof AIError))void checkNet();
   if(e?.name==='AbortError')throw new AIError('Alice took too long to answer. Check the result before trying again.');
   if(e instanceof AIError)throw e;
@@ -129,6 +130,12 @@ export type Attachment = { mime: string; base64: string; name: string };
 export async function respond(mode: string, system: string, history: ChatMsg[], text: string, imageBase64?: string, file?: Attachment, audio?: { mime: string; base64: string }): Promise<AIAnswer> {
   const j = await call('/v1/respond', { mode, system, history, text, imageBase64, file, audio, provider: getSettings().providerOverride || undefined }, file ? 120000 : 60000);
   return { heard: typeof j.heard === 'string' ? j.heard : undefined, text: String(j.text ?? ''), provider: j.provider ?? '?', model: j.model ?? '?', ms: j.ms ?? 0, sources: Array.isArray(j.sources) ? j.sources : [], costUsd: j.costUsd ?? null };
+}
+
+export async function reviewPhotos(system: string, text: string, photos: string[]): Promise<string> {
+  const response = await call('/v1/respond', { mode: 'photo_review', system, text, photos }, 90000);
+  if (response.photosReviewed !== photos.length) throw new AIError('This Alice server does not yet support photo review.');
+  return String(response.text ?? '');
 }
 
 export async function fetchInstallUsage(){return parseInstallUsage(await call('/v1/usage',{},10000));}

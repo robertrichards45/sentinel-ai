@@ -1,3 +1,4 @@
+import {diagnosticRequest} from './problemCore';
 import {isUpdateRequest} from './updateStatusCore';
 import type { Action } from './intents';
 import {parseOffline} from './offlineCore';
@@ -8,6 +9,9 @@ import {portalId} from './portalCore';
 export function localCommand(input:string):Action|null{
   const t=input.trim().replace(/^hey alice[,:]?\s+/i,'').replace(/[.!?]+$/,'');
   if(!t||t.length>240||/[\r\n]/.test(t))return null;
+  if(/^(?:do not|don't|never|please don't)\b/i.test(t))return null;
+  if(diagnosticRequest(t))return {type:'self_check'};
+  if(/^(?:so[, ]+)?(?:did you fix (?:it|everything|the problems)|what (?:did you fix|repairs have you completed)|(?:show|read|check) (?:your |the )?repair (?:history|status|results))$/i.test(t))return {type:'repair_status'};
   if(isUpdateRequest(t))return {type:'whats_new'};
   if(/^(?:show|list|read|what are) (?:my )?(?:open |active )?assignments$/i.test(t)
     ||/^(?:check|show|review) (?:my )?(?:local )?watchtower(?: alerts)?$/i.test(t)

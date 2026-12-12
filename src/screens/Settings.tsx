@@ -1,3 +1,4 @@
+import {responseStyles,responseLengths} from '../responseStyleCore';
 import { wakeWordHealth } from '../wakeWord';
 import React, { useEffect, useState, useRef } from 'react';
 import { Alert, BackHandler, Linking, Pressable, ScrollView, Text, View } from 'react-native';
@@ -28,6 +29,7 @@ import { Repwright } from './Repwright';
 import {CompanionPortals} from './CompanionPortals';
 import {UsageCard} from './UsageCard';
 import {checkReleaseStatus,installedBuildText,whatsNewText} from '../whatsNew';
+import {checkCodeUpdate,codeUpdateReady,otaStatusText,restartIntoUpdate} from '../otaUpdates';
 import {isolated} from '../contextScopeCore';
 
 const STATUS_COLOR: Record<Status, string> = { tested: C.mint, built: C.violet, partial: C.amber, blocked: C.red, unsupported: C.sub, proposed: C.sub };
@@ -157,6 +159,13 @@ export default function Settings({openTraining=false,onTrainingOpened}:{openTrai
         )) : null}
       </Card>
 
+      <Card title="Conversation personality">
+        <Text style={S.dim}>Change how Alice responds, separately from her speaking voice. Say “be more serious” or “let’s be playful” during conversation.</Text>
+        <Text style={S.h2}>Tone</Text>
+        <View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>{responseStyles.map(v=><Chip key={v} label={v.charAt(0).toUpperCase()+v.slice(1)} on={s.responseStyle===v} onPress={()=>updateSettings({responseStyle:v})}/>)}</View>
+        <Text style={S.h2}>Answer length</Text>
+        <View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>{responseLengths.map(v=><Chip key={v} label={v.charAt(0).toUpperCase()+v.slice(1)} on={s.responseLength===v} onPress={()=>updateSettings({responseLength:v})}/>)}</View>
+      </Card>
       <Card title="Conversation">
         <Toggle label="Live conversation" hint="Talk back and forth like a phone call, and interrupt Alice any time. Turn off to ask one question at a time." value={s.liveConversation} onChange={(v) => updateSettings({ liveConversation: v })} />
       </Card>
@@ -406,13 +415,15 @@ function UpdateCenter(){
  const [busy,setBusy]=useState(false);
  const [result,setResult]=useState<string|null>(null);
  const [checked,setChecked]=useState<number|null>(null);
- const [notes,setNotes]=useState(false);
+   const [notes,setNotes]=useState(false);
+ const [ota,setOta]=useState(()=>otaStatusText());
+ const [updateReady,setUpdateReady]=useState(()=>codeUpdateReady());
  const generation=useRef(0);
  useEffect(()=>{generation.current++;setBusy(false);setResult(null);setChecked(null);return()=>{generation.current++;};},[blocked]);
  const check=async()=>{
   if(busy||blocked)return;
   const token=++generation.current;setBusy(true);setResult(null);setChecked(null);
-  try{const text=await checkReleaseStatus();if(generation.current===token){setResult(text);setChecked(Date.now());}}
+  try{const [text]=await Promise.all([checkReleaseStatus(),checkCodeUpdate()]);if(generation.current===token){setResult(text);setOta(otaStatusText());setUpdateReady(codeUpdateReady());setChecked(Date.now());}}
   catch{if(generation.current===token)setResult('Could not verify the latest release. Try again when connected.');}
   finally{if(generation.current===token)setBusy(false);}
  };
@@ -422,6 +433,8 @@ function UpdateCenter(){
   {blocked?<Text style={S.dim}>Online checks are paused in Privacy or Isolated mode.</Text>:null}
   {result?<Text style={S.body} accessibilityLiveRegion="polite">{result}</Text>:null}
   {checked?<Text style={S.dim}>Checked {new Date(checked).toLocaleString()}</Text>:null}
+  <Text style={S.dim}>{ota}</Text>
+  {updateReady?<Btn kind="primary" icon="refresh" title="Restart Alice to finish the update" onPress={()=>{void restartIntoUpdate().catch(()=>Alert.alert('Unable to restart','The update will start the next time you open Alice.'));}}/>:null}
   <Btn kind="ghost" icon="refresh" title={busy?'Checking…':'Check for updates'} disabled={busy||blocked} onPress={check}/>
   <Btn kind="ghost" title="Open official download page" disabled={blocked} onPress={()=>{void Linking.openURL('https://github.com/robertrichards45/sentinel-ai/releases/latest').catch(()=>Alert.alert('Unable to open release page'));}}/>
   <Btn kind="ghost" title={notes?'Hide installed changes':'Show installed changes'} onPress={()=>setNotes(!notes)}/>

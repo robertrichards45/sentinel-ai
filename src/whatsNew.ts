@@ -8,10 +8,50 @@ import { readJson, writeJson } from './storage';
 import { getSettings,contextRevision,onSettings } from './settings';
 import {Platform} from 'react-native';
 import {BUILD_IDENTITY} from './buildIdentity';
-import {parseRelease,updateReport,shaValid,installedBuildKey,installationNews,SeenBuild} from './updateStatusCore';
+import {parseRelease,updateReport,shaValid,installedBuildKey,installationNews,SeenBuild,gatewayReport} from './updateStatusCore';
+import {healthUrl} from './ai';
 import {isolated} from './contextScopeCore';
+import {checkCodeUpdate,otaStatusText} from './otaUpdates';
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
+  { version: '0.25.7', date: '2026-12-10', items: [
+    'Ask about a calendar event’s location, notes, recurrence, or attendee status when the calendar provides it.',
+    'Save a list of names for your regular shift, a date-specific lineup, an RSVP list or any group.',
+    'Live voice prepares the connection and microphone together, with short buffering to smooth uneven audio.',
+    'Alice waits for a completed transcript and ignores phrases that match her own recent playback.',
+  ] },
+  { version: '0.25.6', date: '2026-12-10', items: [
+    'Calendar search understands surnames and remembered words. You can also ask to move, rename, or remove an event and review the exact change.',
+    'Home → Manage calendar includes search and a native new-event editor.',
+    'Talk shows live captions. Memory can show typed and spoken history separately.',
+    '“Hey Alice” uses your selected Alice voice for “I’m listening” when the natural voice is available.',
+  ] },
+  { version: '0.25.5', date: '2026-12-10', items: [
+    'Memory holds more saved facts and notes, and lets you search older conversations by topic or date.',
+    'Memory approval shows the exact fact or note and gives you an Approve or Cancel button.',
+    'Home → Plan includes a work and event roster for people, roles, and assignments. Ask Alice who’s on the roster, or have her propose a new entry.',
+  ] },
+  { version: '0.25.4', date: '2026-12-10', items: [
+    'Say “Hey Alice” and listen for “I’m listening” before speaking.',
+    'Live voice gives you longer to finish and waits for a completed transcript before answering on OpenAI.',
+    'Home → Manage calendar shows past and future events from the calendars available on your iPhone. Tap an event to edit or remove it when its calendar allows changes.',
+    'Ask Alice for events on specific dates, including past events.',
+  ] },
+  { version: '0.25.3', date: '2026-12-10', items: [
+    'The Alice orb has a deeper violet glass finish and distinct lighting for listening, thinking, and speaking',
+    'On the unfolded Duo, Talk can sit beside your current tab when both panes fit',
+    'On the folded screen, the Talk, camera, and app controls stay reachable while content scrolls',
+  ] },
+  { version: '0.25.2', date: '2026-12-10', items: [
+    'Home and Talk have quieter colors, clearer surfaces, and lavender primary controls',
+    '“Stop listening” ends the conversation while keeping “Hey Alice” available when enabled',
+    'Review up to four photos in Talk and confirm suggested calendar events, reminders, or notes before they are saved',
+  ] },
+  { version: '0.25.1', date: '2026-12-10', items: [
+    'Home opens to your calendar and quick actions, with Talk one tap away',
+    'Plan, Tools and Devices bring assignments, Watchtower and glasses controls into their own sections',
+    'Calendar titles and locations wrap, and each event has an Ask Alice button',
+  ] },
   { version:'0.25.0',date:'2026-12-10',items:[
     'Fresh release checks distinguish the installed build from published downloads and current development',
     'Improved personal memory, privacy, calendar and reminder approvals',
@@ -139,9 +179,11 @@ export async function checkReleaseStatus():Promise<string>{
   }catch{return null;}
  };
  try{
-  const [release,main]=await Promise.all([fetchJson('releases/latest'),fetchJson('commits/main')]);
+  const health=async()=>{try{const u=healthUrl();if(!u||!valid())return null;const r=await fetch(u,{signal:ctl.signal,redirect:'error',cache:'no-store'});return r.ok?await r.json():null;}catch{return null;}};
+  const [release,main,gateway]=await Promise.all([fetchJson('releases/latest'),fetchJson('commits/main'),health()]);
   if(!valid())return installed()+' Update check cancelled.';
   if(Platform.OS!=='ios'&&Platform.OS!=='android')return installed()+' Native release comparison is unavailable on this platform.';
-  return updateReport(appVersion(),Application.nativeBuildVersion??null,identity,parseRelease(release,Platform.OS),shaValid(main?.sha)?main.sha:null);
+  void checkCodeUpdate(); // also look for an over-the-air code update; it downloads in the background
+  return updateReport(appVersion(),Application.nativeBuildVersion??null,identity,parseRelease(release,Platform.OS),shaValid(main?.sha)?main.sha:null)+' '+otaStatusText()+' '+gatewayReport(gateway,shaValid(main?.sha)?main.sha:null);
  }finally{clearTimeout(timer);pendingChecks.delete(ctl);}
 }

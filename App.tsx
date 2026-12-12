@@ -10,10 +10,11 @@ import { Sora_700Bold } from '@expo-google-fonts/sora/700Bold';
 import { Inter_400Regular } from '@expo-google-fonts/inter/400Regular';
 import { Inter_500Medium } from '@expo-google-fonts/inter/500Medium';
 import { Inter_600SemiBold } from '@expo-google-fonts/inter/600SemiBold';
-import Home from './src/screens/Home';
+import Home, { type HomeSection } from './src/screens/Home';
 import Assist from './src/screens/Assist';
 import Media from './src/screens/Media';
 import Memory from './src/screens/Memory';
+import { ActionReview } from './src/screens/ActionReview';
 import Settings from './src/screens/Settings';
 import { loadSettings } from './src/settings';
 import { memory } from './src/memory';
@@ -33,6 +34,7 @@ import { wakeWordReady } from './src/wakeWord';
 import { Onboarding } from './src/screens/Onboarding';
 import { Tour } from './src/screens/Tour';
 import { checkUpdated } from './src/whatsNew';
+import { startAutoUpdates } from './src/otaUpdates';
 import { onTour } from './src/triggers';
 import { startGlasses, activeGlasses as glassesInfoActive } from './src/glasses/connector';
 import { maybeHeadsUp } from './src/headsUp';
@@ -49,7 +51,7 @@ import { live, LiveState } from './src/live';
 import './src/glassesVoice'; // glasses microphone -> Alice, app-wide
 import { Backdrop, Orb } from './src/Orb';
 import { C, F, Glass, Ionicons, tick } from './src/ui';
-import { useLayout, RAIL, knownFoldable } from './src/layout';
+import { useLayout, knownFoldable } from './src/layout';
 
 type IconName = keyof typeof Ionicons.glyphMap;
 export type Tab = 'home' | 'assist' | 'media' | 'memory' | 'settings';
@@ -102,25 +104,25 @@ function TabBar({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
  * Unfolded: a slim vertical rail on the left edge (where the thumb rests when holding an open foldable),
  * like Apple's own apps on iPhone Duo. When Talk has its own column, it isn't repeated in the rail.
  */
-function Rail({ tab, setTab, showTalk }: { tab: Tab; setTab: (t: Tab) => void; showTalk: boolean }) {
+function Rail({ tab, setTab, showTalk, width }: { tab: Tab; setTab: (t: Tab) => void; showTalk: boolean; width: number }) {
   const g = useGlasses();
   const [ls, setLs] = useState<LiveState>(live.state);
   useEffect(() => live.subscribe({ state: (st) => setLs(st) }), []);
   const talking = ls !== 'off' && ls !== 'error';
   return (
-    <View style={{ width: RAIL, alignItems: 'center', justifyContent: 'center', paddingVertical: 16 }}>
-      <Glass radius={34} intensity={50} style={{ paddingVertical: 14, paddingHorizontal: 8, gap: 10, backgroundColor: 'rgba(10,12,30,0.5)' }}>
+    <View style={{ width, alignItems: 'center', justifyContent: 'center', paddingVertical: 12 }}>
+      <Glass radius={26} intensity={45} style={{ paddingVertical: 9, paddingHorizontal: width < 75 ? 2 : 8, gap: 6, backgroundColor: C.surface }}>
         {TABS.filter((t) => showTalk || t.id !== 'assist').map((t) => {
           const on = tab === t.id;
           const badge = t.id === 'assist' && talking ? C.mint : t.id === 'home' ? (g.busy ? C.red : g.link === 'connected' ? C.mint : undefined) : t.id === 'media' && g.newMediaSinceImport ? C.pink : undefined;
           return (
             <Pressable key={t.id} accessibilityRole="tab" accessibilityLabel={t.label} accessibilityState={{ selected: on }} onPress={() => { if (!on) tick('select'); setTab(t.id); }}
-              style={{ width: 62, alignItems: 'center', paddingVertical: 9, gap: 4, borderRadius: 22, backgroundColor: on ? 'rgba(140,107,255,0.22)' : 'transparent' }}>
+              style={{ width: width < 75 ? 50 : 62, minHeight: 52, alignItems: 'center', justifyContent: 'center', paddingVertical: 7, gap: 3, borderRadius: 18, backgroundColor: on ? C.surfaceRaised : 'transparent' }}>
               <View style={on ? { shadowColor: C.violet, shadowOpacity: 1, shadowRadius: 10, shadowOffset: { width: 0, height: 0 } } : undefined}>
                 <Ionicons name={on ? t.iconOn : t.icon} size={23} color={on ? C.ink : C.sub} />
                 {badge ? <View style={{ position: 'absolute', right: -5, top: -3, width: 9, height: 9, borderRadius: 5, backgroundColor: badge }} /> : null}
               </View>
-              <Text style={{ fontSize: 12, fontFamily: on ? F.semibold : F.regular, color: on ? C.ink : C.sub }}>{t.label}</Text>
+              <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ fontSize: width < 75 ? 10 : 12, fontFamily: on ? F.semibold : F.regular, color: on ? C.lavender : C.sub }}>{t.label}</Text>
             </Pressable>
           );
         })}
@@ -137,6 +139,7 @@ function Shell() {
   const [tab, setTab] = useState<Tab>('home');
   const [openTraining,setOpenTraining]=useState(false);
   const trainingOpened=React.useCallback(()=>setOpenTraining(false),[]);
+  const [homeSection, setHomeSection] = useState<HomeSection>('today');
   const [needsSetup, setNeedsSetup] = useState(false);
   const [tour, setTour] = useState(false);
   useEffect(() => onTour(() => setTour(true)), []);
@@ -144,7 +147,14 @@ function Shell() {
   // screen's own "glance" each time it's closed.
   const [coverFull, setCoverFull] = useState(false);
   useEffect(()=>{if(!ready)return;return startPageWatchScheduler();},[ready]);
-  useEffect(()=>{if(!ready)return;return startWatchReviews(()=>{setTab('home');setCoverFull(true);});},[ready]);
+  useEffect(() => {
+    if (!ready) return;
+    return startWatchReviews(() => {
+      setHomeSection('tools');
+      setTab('home');
+      setCoverFull(true);
+    });
+  }, [ready]);
   useEffect(() => {
     if (!ready) return;
     if ((lay.wide || knownFoldable()) && !getSettings().foldable) updateSettings({ foldable: true });
@@ -154,7 +164,7 @@ function Shell() {
   useEffect(() => {
     (async () => {
       await Promise.all([loadSettings(), memory.load(), loadModes()]);
-      setHealthUrl(healthUrl()); checkNet(); void checkUpdated().catch(()=>{});
+      setHealthUrl(healthUrl()); checkNet(); void checkUpdated().catch(()=>{}); startAutoUpdates();
       setNeedsSetup(!getSettings().glassesModel);
       if (getSettings().glassesModel && !getSettings().toured) setTour(true); // existing users see the tour once
       setReady(true);
@@ -164,7 +174,7 @@ function Shell() {
       }
     })();
     // Hands-free starts: alice://talk (Siri shortcut, Action Button) and the glasses' button.
-    const talk = () => { setTab('assist'); setCoverFull(false); requestListen(); };
+    const talk = (announceReady = false) => { setTab('assist'); setCoverFull(false); requestListen(announceReady); };
     const offWake = onWake(talk);
     const offSetup = onSettings((st) => { if (!st.glassesModel) setNeedsSetup(true); });
     wakeWordReady();
@@ -195,8 +205,13 @@ function Shell() {
     return () => { sub.remove(); offBtn(); offWake(); offSetup(); };
   }, []);
 
+  const openTab = (next: Tab) => {
+    if (lay.cover && next === 'assist') setCoverFull(false);
+    setTab(next);
+  };
   const screens: Record<Tab, React.ReactNode> = {
-    home: <Home go={setTab} />, assist: <Assist />, media: <Media />, memory: <Memory />, settings: <Settings openTraining={openTraining} onTrainingOpened={trainingOpened} />,
+    home: <Home go={openTab} section={homeSection} onSection={setHomeSection} talkBeside={lay.split} compact={lay.split && lay.compact} />,
+    assist: <Assist />, media: <Media />, memory: <Memory />, settings: <Settings openTraining={openTraining} onTrainingOpened={trainingOpened} />,
   };
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
@@ -208,20 +223,20 @@ function Shell() {
           : ready && fontsLoaded && lay.wide ? (
             // Unfolded: rail on the left, the screen you picked, and (when there's room) Alice ready to talk on the right.
             <View style={{ flex: 1, flexDirection: 'row', paddingLeft: lay.inset.left, paddingRight: lay.inset.right }}>
-              <Rail tab={lay.split && tab === 'assist' ? 'home' : tab} setTab={setTab} showTalk={!lay.split} />
+              <Rail tab={lay.split && tab === 'assist' ? 'home' : tab} setTab={setTab} showTalk={!lay.split} width={lay.railWidth} />
               {lay.split ? <>
                 <View style={{ width: lay.left }}><FadeIn k={tab}>{screens[tab === 'assist' ? 'home' : tab]}</FadeIn></View>
                 <View style={{ width: 1, marginVertical: 24, backgroundColor: 'rgba(255,255,255,0.08)' }} />
-                <View style={{ width: lay.right - 1 }}><Assist orbSize={200} /></View>
+                <View style={{ width: lay.right }}><Assist orbSize={200} paneWidth={lay.right} /></View>
               </> : <View style={{ flex: 1 }}>{tab === 'assist' ? <Assist orbSize={230} /> : screens[tab]}</View>}
             </View>
           )
           : ready && fontsLoaded && lay.cover && !coverFull ? <Assist variant="cover" onOpenApp={() => { setCoverFull(true); setTab('home'); }} />
           : ready && fontsLoaded ? <FadeIn k={tab}>{screens[tab]}</FadeIn> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><Orb size={140} /></View>}
       </View>
-      {ready && fontsLoaded && !needsSetup && !tour ? <ActivityBanner /> : null}
+      {ready && fontsLoaded && !needsSetup && !tour && !(lay.cover && !coverFull) ? <ActivityBanner /> : null}
       {ready && fontsLoaded && !needsSetup && !tour && !lay.wide && !(lay.cover && !coverFull)
-        ? <TabBar tab={tab} setTab={(t) => { if (lay.cover && t === 'assist') setCoverFull(false); else setTab(t); }} /> : null}
+        ? <TabBar tab={tab} setTab={openTab} /> : null}
     </View>
   );
 }
@@ -244,5 +259,5 @@ function Centered({ wide, children }: { wide: boolean; children: React.ReactNode
 }
 
 export default function App() {
-  return <SafeAreaProvider><Shell /></SafeAreaProvider>;
+  return <SafeAreaProvider><Shell /><ActionReview /></SafeAreaProvider>;
 }

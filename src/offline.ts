@@ -9,8 +9,8 @@ import {getSettings,contextRevision,onSettings} from './settings';
 import {setPhoneMic} from './micState';
 import {note} from './diary';
 import {vocabList} from './vocab';
-import {isAsleep,whenSleeping,wakeUp} from './quiet';
-import {VoiceGeneration} from './voiceLifecycleCore';
+import {goToSleep,isAsleep,whenSleeping,wakeUp} from './quiet';
+import {VoiceGeneration,voiceStopMode} from './voiceLifecycleCore';
 
 let active=false;
 let finishHeard:((text:string)=>void)|null=null;
@@ -56,7 +56,7 @@ function hear():Promise<string>{
     catch{finish('');}
   });
 }
-export async function offlineTurn():Promise<void>{
+export async function offlineTurn(announceReady = false):Promise<void>{
   if(active)return;
   if(isolated(getSettings())){await say('Isolated conversation is unavailable offline. Switch to personal conversation for local commands.');return;}
   wakeUp();setActive(true);setPhoneMic(true);
@@ -65,12 +65,14 @@ export async function offlineTurn():Promise<void>{
     const p=await ExpoSpeechRecognitionModule.requestPermissionsAsync().catch(()=>null);
     if(!current())return;
     if(!p?.granted){await say('I need speech recognition permission to work offline.');return;}
-    await say(getSettings().privacyMode?'Privacy mode is on. What local command do you need?':"I'm offline. What do you need?");
+    await say(announceReady ? "I'm listening." : getSettings().privacyMode?'Privacy mode is on. What local command do you need?':"I'm offline. What do you need?");
     if(!current())return;
     const text=await hear();
     if(!current())return;
     note('offline-heard',{chars:text.length});
     if(!text){await say("I didn't catch that.");return;}
+    const stopMode = voiceStopMode(text);
+    if (stopMode) { goToSleep(stopMode === 'microphone'); return; }
     const r=parseOffline(text,getSettings().shortcuts??[]);
     if(!r){await say(OFFLINE_HELP);return;}
     if('say'in r){await say(r.say);return;}

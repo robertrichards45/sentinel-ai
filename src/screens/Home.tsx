@@ -1,16 +1,18 @@
 import { micExplainsBusy } from '../micState';
 import React from 'react';
-import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { requestListen, requestAsk } from '../triggers';
 import { glasses } from '../ble';
 import { activeGlasses, bluetoothAudioName } from '../glasses/connector';
 import { useGlasses, useMemory, useSettings } from '../hooks';
 import { updateSettings } from '../settings';
 import { Orb } from '../Orb';
-import { Btn, C, Card, F, Glass, Ionicons, Line, Pill, S, Toggle, tick } from '../ui';
+import { Btn, C, Card, F, FeaturePanel, Glass, Ionicons, Line, Pill, S, Toggle, tick } from '../ui';
 import type { Tab } from '../../App';
 import { TodayCard } from './TodayCard';
 import { AssignmentCard } from './AssignmentCard';
+import { RosterCard } from './RosterCard';
+import { NamesCard } from './NamesCard';
 import { WatchtowerCard } from './WatchtowerCard';
 import {PageWatchCard} from './PageWatchCard';
 import {CouncilCard} from './CouncilCard';
@@ -21,18 +23,33 @@ const LINK: Record<string, [string, string]> = {
   idle: ['Glasses not connected', C.sub], 'bluetooth-off': ['Bluetooth is off', C.red], error: ['Glasses not found', C.red],
 };
 
+const SECTIONS = [
+  { id: 'today', label: 'Today', icon: 'calendar-outline' },
+  { id: 'plan', label: 'Plan', icon: 'list-outline' },
+  { id: 'tools', label: 'Tools', icon: 'grid-outline' },
+  { id: 'devices', label: 'Devices', icon: 'glasses-outline' },
+] as const;
+export type HomeSection = typeof SECTIONS[number]['id'];
+
 function greeting() {
   const h = new Date().getHours();
   return h < 5 ? 'Late night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
 }
 
-export default function Home({ go }: { go: (t: Tab) => void }) {
+export default function Home({ go, section, onSection, talkBeside = false, compact = false }: {
+  go: (t: Tab) => void;
+  section: HomeSection;
+  onSection: (section: HomeSection) => void;
+  talkBeside?: boolean;
+  compact?: boolean;
+}) {
   const g = useGlasses();
   const s = useSettings();
   const m = useMemory();
   const info = activeGlasses();
   const own = info.caps.dataLink; // G2: Alice's own data link; others: plain iPhone Bluetooth audio
   const [btName, setBtName] = React.useState<string | null>(null);
+  const scroll = React.useRef<React.ComponentRef<typeof ScrollView>>(null);
   React.useEffect(() => {
     if (own) return;
     const check = () => bluetoothAudioName().then(setBtName);
@@ -41,8 +58,6 @@ export default function Home({ go }: { go: (t: Tab) => void }) {
   const [label, color] = own ? (LINK[g.link] ?? ['Unknown', C.sub])
     : info.id === 'none' ? ['Phone only', C.sub]
     : btName ? [`${btName} connected`, C.mint] : ['Glasses not connected', C.sub];
-  const {width,height}=useWindowDimensions();
-  const orbSize=Math.min(190,Math.max(120,Math.round(Math.min(width,height)*0.40)));
   const talk=()=>{go('assist');requestListen();};
   const ask=(text:string)=>{go('assist');requestAsk(text);};
   const quickActions:{title:string;detail:string;icon:keyof typeof Ionicons.glyphMap;color:string;run:()=>void}[]=[
@@ -52,72 +67,95 @@ export default function Home({ go }: { go: (t: Tab) => void }) {
     {title:'Media',detail:'Photos and videos',icon:'images-outline',color:C.pink,run:()=>go('media')},
   ];
   const connected = g.link === 'connected';
-  const busySec = g.busy && g.busySince ? Math.round((Date.now() - g.busySince) / 1000) : 0;
+  const [warnedSince, setWarnedSince] = React.useState<number>();
+  React.useEffect(() => {
+    if (!own || !g.busy || !g.busySince || g.aiListening) return;
+    const since = g.busySince;
+    const timer = setTimeout(() => setWarnedSince(since), Math.max(0, 15_000 - (Date.now() - since)));
+    return () => clearTimeout(timer);
+  }, [own, g.busy, g.busySince, g.aiListening]);
 
   return (
-    <ScrollView style={S.screen} contentContainerStyle={S.pad}>
-      <View style={{gap:10}}>
-        <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:12}}>
-          <View style={{flex:1,gap:4}}>
-            <Text style={{color:C.cyan,fontFamily:F.semibold,fontSize:11,letterSpacing:2}}>ALICE / PERSONAL ASSISTANT</Text>
-            <Text accessibilityRole="header" style={S.h1}>{greeting()}.</Text>
-            <Text style={S.dim}>{new Date().toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})}</Text>
+    <ScrollView ref={scroll} style={S.screen} contentContainerStyle={[S.pad, compact && { paddingHorizontal: 10, gap: 12 }]} stickyHeaderIndices={[1]} keyboardShouldPersistTaps="handled">
+      <FeaturePanel>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          <View style={{ flex: 1, gap: 6 }}>
+            <Text style={{ color: C.lavender, fontFamily: F.semibold, fontSize: 12 }}>
+              {new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
+            </Text>
+            <Text style={S.h1} accessibilityRole="header">{greeting()}.</Text>
+            {s.privacyMode ? <Text style={S.dim}>Privacy mode is on</Text> : null}
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Open settings" onPress={()=>go('settings')} style={({pressed})=>({width:48,height:48,borderRadius:24,alignItems:'center',justifyContent:'center',backgroundColor:C.glass,borderWidth:1,borderColor:C.glassBorder,opacity:pressed?0.7:1})}>
-            <Ionicons name="options-outline" size={23} color={C.ink}/>
-          </Pressable>
+          <View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <Orb size={compact ? 40 : 54} />
+          </View>
         </View>
-        <View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>
-          <Pill dot text={label} color={color}/>
-          {own && g.heartbeat !== undefined ? <Pill dot text={`${g.heartbeat}%`} color={g.heartbeat <= s.lowBatteryAlert ? C.red : C.mint}/> : null}
-          {s.privacyMode?<Pill dot text="Privacy on" color={C.amber}/>:null}
-        </View>
+        {!talkBeside ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          <Btn title="Talk to Alice" kind="accent" icon="mic-outline" style={{ flexGrow: 1 }} onPress={talk} />
+          <Btn title="Type a message" icon="chatbubble-outline" kind="ghost" style={{ flexGrow: 1 }} onPress={() => go('assist')} />
+        </View> : null}
+      </FeaturePanel>
+
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 3, padding: 4, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line, borderRadius: 20 }}>
+        {SECTIONS.map(({ id, label: name, icon }) => {
+          const selected = section === id;
+          return (
+            <Pressable key={id} accessibilityRole="tab" accessibilityLabel={name} accessibilityState={{ selected }} onPress={() => {
+              if (selected) return;
+              tick('select');
+              onSection(id);
+              scroll.current?.scrollTo({ y: 0, animated: false });
+            }}
+              style={({ pressed }) => ({ flexGrow: 1, flexBasis: compact ? '45%' : 62, minHeight: 50, gap: 3, alignItems: 'center', justifyContent: 'center', padding: 5, borderRadius: 15, borderWidth: 1, borderColor: selected ? C.focusLine : 'transparent', backgroundColor: selected ? C.surfaceRaised : 'transparent', opacity: pressed ? 0.75 : 1 })}>
+              <Ionicons name={icon} size={18} color={selected ? C.lavender : C.sub} />
+              <Text style={{ color: selected ? C.lavender : C.sub, fontFamily: F.semibold, fontSize: 12, textAlign: 'center' }}>{name}</Text>
+            </Pressable>
+          );
+        })}
       </View>
 
-      <Glass radius={30} style={{padding:18,gap:12,borderColor:'rgba(140,107,255,0.38)',backgroundColor:'rgba(30,22,64,0.30)'}}>
-        <View style={{alignItems:'center'}}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Start talking to Alice" onPress={talk} style={({pressed})=>({opacity:pressed?0.8:1})}>
-            <Orb size={orbSize} state={s.privacyMode?'idle':g.busy?'listening':'idle'}/>
-          </Pressable>
-          <Text style={{fontFamily:F.display,fontSize:23,color:C.ink,textAlign:'center'}}>Your day. Your assistant.</Text>
-          <Text style={[S.dim,{textAlign:'center',marginTop:4}]}>{s.privacyMode?'Privacy mode is on. Local commands are available.':'Ask a question, make a plan, or just start talking.'}</Text>
-        </View>
-        <Btn title="Talk to Alice" icon="mic" onPress={talk}/>
-        <Btn title="Type a message" icon="chatbubble-outline" kind="ghost" onPress={()=>go('assist')}/>
-      </Glass>
-
-      <View style={{gap:10}}>
-        <Text accessibilityRole="header" style={S.h2}>Quick actions</Text>
-        <View style={{flexDirection:'row',flexWrap:'wrap',gap:10}}>
-          {quickActions.map(a=><Pressable key={a.title} accessibilityRole="button" accessibilityLabel={a.title} onPress={()=>{tick('select');a.run();}} style={({pressed})=>({flexBasis:'46%',flexGrow:1,minHeight:90,borderRadius:20,opacity:pressed?0.72:1})}>
-            <Glass radius={20} style={{flex:1,padding:13,gap:8}}>
-              <View style={{flexDirection:'row',justifyContent:'space-between',alignItems:'center'}}>
-                <Ionicons name={a.icon} color={a.color} size={23}/>
-                <Ionicons name="chevron-forward" color={C.sub} size={15}/>
-              </View>
-              <Text style={{fontFamily:F.semibold,fontSize:14,color:C.ink}}>{a.title}</Text>
-              <Text style={{fontFamily:F.regular,fontSize:12,color:C.sub}}>{a.detail}</Text>
-            </Glass>
-          </Pressable>)}
-        </View>
-      </View>
-
-      <Text accessibilityRole="header" style={S.h2}>Your day at a glance</Text>
-      <TodayCard go={go}/>
-      <CommandCenterCard/>
-      <AssignmentCard/>
-      <Text accessibilityRole="header" style={S.h2}>Intelligence & monitoring</Text>
-      <WatchtowerCard/>
-      <PageWatchCard/>
-      <CouncilCard/>
-
-      {own && g.busy && !g.aiListening && !micExplainsBusy() && busySec >= 15 ? (
+      {own && g.busy && !g.aiListening && warnedSince !== undefined && warnedSince === g.busySince && !micExplainsBusy() ? (
         <Card tone="alert">
-          <View style={S.row}><Ionicons name="radio-button-on" size={18} color={C.red} /><Text style={[S.h2, { color: C.red }]}>Glasses camera may be recording{busySec ? ` · ${busySec} s` : ''}</Text></View>
-          <Text style={S.dim}>Don't plug the glasses into USB until it stops. Plugging in mid-recording is what overwrote a photo before.</Text>
+          <View style={S.row}><Ionicons name="radio-button-on" size={18} color={C.red} /><Text style={[S.h2, { flex: 1, color: C.red }]}>Glasses camera may be recording</Text></View>
+          <Text style={S.dim}>Wait until recording stops before connecting the glasses to USB.</Text>
         </Card>
       ) : null}
 
+      {/* Keep sections mounted so switching away preserves drafts and review state. */}
+      <View style={{ display: section === 'today' ? 'flex' : 'none', gap: 16 }}>
+        <TodayCard go={go} />
+        <Text accessibilityRole="header" style={S.h2}>More actions</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+          {quickActions.map(a => (
+            <Pressable key={a.title} accessibilityRole="button" accessibilityLabel={a.title}
+              onPress={() => { tick('select'); a.run(); }}
+              style={({ pressed }) => ({ flexBasis: '46%', flexGrow: 1, minHeight: 76, opacity: pressed ? 0.72 : 1 })}>
+              <Glass radius={16} style={{ flex: 1, padding: 12, gap: 4 }}>
+                <Ionicons name={a.icon} color={a.color} size={20} />
+                <Text style={{ fontFamily: F.semibold, fontSize: 14, color: C.ink }}>{a.title}</Text>
+                <Text style={S.dim}>{a.detail}</Text>
+              </Glass>
+            </Pressable>
+          ))}
+        </View>
+      </View>
+      <View style={{ display: section === 'plan' ? 'flex' : 'none', gap: 16 }}>
+        <CommandCenterCard />
+        <AssignmentCard />
+        <NamesCard />
+        <RosterCard />
+      </View>
+      <View style={{ display: section === 'tools' ? 'flex' : 'none', gap: 16 }}>
+        <WatchtowerCard />
+        <PageWatchCard />
+        <CouncilCard />
+      </View>
+      <View style={{ display: section === 'devices' ? 'flex' : 'none', gap: 16 }}>
+      <Btn title="Open settings" icon="options-outline" kind="ghost" onPress={() => go('settings')} />
+      <View style={[S.row, { flexWrap: 'wrap' }]}>
+        <Pill dot text={label} color={color} />
+        {own && g.heartbeat !== undefined ? <Pill dot text={`${g.heartbeat}%`} color={g.heartbeat <= s.lowBatteryAlert ? C.red : C.mint} /> : null}
+      </View>
       <View style={S.row}>
         {own ? <Pressable style={{ flex: 1 }} onPress={() => go('media')} accessibilityRole="button" accessibilityLabel="Photos and videos">
           <Glass style={{ padding: 16, gap: 4 }}>
@@ -137,7 +175,7 @@ export default function Home({ go }: { go: (t: Tab) => void }) {
 
       {!own ? (
         <Card title={info.name}>
-          <Text style={S.dim}>{info.id === 'none' ? 'Alice uses the iPhone speaker, microphone and camera.' : btName ? `Alice talks through ${btName}. Say "Hey Alice" or tap the orb.` : 'Put the glasses on and connect them in iPhone Settings > Bluetooth. Alice uses them automatically.'}</Text>
+          <Text style={S.dim}>{info.id === 'none' ? 'Alice uses this phone’s speaker, microphone and camera.' : btName ? `Alice talks through ${btName}. Open Talk or say “Hey Alice” when enabled.` : 'Connect the glasses in your phone’s Bluetooth settings to use them with Alice.'}</Text>
           {info.comingSoon ? <Text style={[S.dim, { color: C.amber }]}>{info.comingSoon}</Text> : null}
           <Btn kind="ghost" icon="swap-horizontal-outline" title="Change glasses" onPress={() => updateSettings({ glassesModel: '' })} />
         </Card>
@@ -157,6 +195,7 @@ export default function Home({ go }: { go: (t: Tab) => void }) {
         <Toggle label="Privacy mode" hint="Pauses all AI. Nothing leaves this iPhone." value={s.privacyMode} onChange={(v) => updateSettings({ privacyMode: v })} />
         <Toggle label="Announce photos and video" hint={'Alice says "Photo saved" after a photo and "Recording video" when a video starts.'} value={s.announceRecording} onChange={(v) => updateSettings({ announceRecording: v })} />
       </Card>
+      </View>
     </ScrollView>
   );
 }
