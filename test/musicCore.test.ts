@@ -21,6 +21,7 @@ test('controls are confirmed from the player state that follows', () => {
   assert.equal(controlConfirmed('next', s('playing'), s('playing', 'Song B')), true);
   assert.equal(controlConfirmed('next', s('playing'), s('stopped')), true, 'end of queue stops the player');
   assert.equal(controlConfirmed('next', s('playing'), s('playing')), false);
+  assert.equal(controlConfirmed('next', s('playing'), { ...s('playing'), album: 'Live' }), true, 'same title, different version');
   assert.equal(controlConfirmed('previous', s('playing'), s('playing')), true, 'going back can restart the same song');
   assert.equal(controlConfirmed('pause', s('playing'), null), false, 'no reading means not confirmed');
 });
