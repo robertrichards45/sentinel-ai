@@ -557,6 +557,7 @@ class LiveSession {
     }
     if (sc.turnComplete) {
       this.toolsThisTurn = {};
+      this.oneAnswerStyle = null;
       this.turnDone = true;
       this.drainPlayback();
       if (this.muted) { this.muted = false; this.aliceBuf = ''; }

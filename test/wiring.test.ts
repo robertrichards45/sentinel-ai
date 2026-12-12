@@ -46,5 +46,6 @@ check('diagnostic watchdog suspends during active diagnostic work',repair.includ
 check('diagnostic requests coalesce and release guard',repair.includes('if(diagnosticRun)return diagnosticRun;')&&repair.includes('finally(()=>{diagnosticRun=null;})'));
 check('diagnostics defer active audio probes and repair',repair.includes("if(activeVoice())ok.push")&&repair.includes("if (activeVoice()) {did.push")&&repair.includes("if (!activeVoice() && glasses.wantsConnection"));
 check('diagnostic probes bounded and errors handled',repair.includes('Promise.race')&&repair.includes("note('self-check-error')"));
+check('Gemini clears one-answer style at turn end',live.includes('this.toolsThisTurn = {};\n      this.oneAnswerStyle = null;'));
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exitCode = fails ? 1 : 0;
