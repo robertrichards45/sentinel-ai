@@ -38,6 +38,8 @@ jobs:
       - run: bash test/native-release-publish.sh
       - run: npx tsx --test test/council.test.ts test/trainingImport.test.ts test/trainingCalendar.test.ts test/otaCore.test.ts test/musicCore.test.ts test/crashCore.test.ts test/calendarZone.test.ts
       - run: node --test test/ota.test.mjs
+      - run: node scripts/secret-scan.mjs
+      - run: node --test test/secretScan.test.mjs
       - run: npx tsx test/stress.test.ts
       - run: npx tsx test/core.test.ts
         env: { G2_FIXTURES: test/fixtures }
