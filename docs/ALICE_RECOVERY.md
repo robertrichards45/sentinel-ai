@@ -33,7 +33,7 @@ Native changes (new native modules, app.json native settings) need a new install
 1. Reinstall the previous `alice-build-<run>` IPA with Sideloadly. Data in the app stays unless Alice is deleted first.
 2. Fix forward on `main`; the next build run publishes a new `alice-build-<run>`.
 
-A reinstall of a build with a lower runtime only accepts code updates for that runtime, so it keeps working with the code that came with it.
+A reinstalled build only accepts code updates for its own runtime, but it does still take them: at its next check it downloads the newest published update for that runtime. If that update is the faulty one, hide it as in section 1 before reinstalling, or the older build will pick it up again.
 
 ## 4. After any incident
 
