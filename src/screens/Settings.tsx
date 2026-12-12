@@ -1,7 +1,7 @@
 import {responseStyles,responseLengths} from '../responseStyleCore';
 import { wakeWordHealth } from '../wakeWord';
 import React, { useEffect, useState, useRef } from 'react';
-import { Alert, Linking, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, BackHandler, Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import * as Sharing from 'expo-sharing';
 import { File, Paths } from 'expo-file-system';
 import { useSettings } from '../hooks';
@@ -18,7 +18,7 @@ import {takingNotes} from '../meetingNotes';
 import {QuietHoursCard} from './QuietHoursCard';
 import {setEveningRecap,speakRecap} from '../recap';
 import {quietAtMinute} from '../quietHoursCore';
-import { Btn, C, Card, F, Field, Glass, Pill, S, Toggle, Title } from '../ui';
+import { Btn, C, Card, F, Field, Glass, Ionicons, Pill, S, Toggle, Title, tick } from '../ui';
 import { VOICES, VOICE_STYLES, speak } from '../voice';
 import { allModes } from '../modeStore';
 import { connSecret, homeControl } from '../connections';
@@ -34,12 +34,27 @@ import {isolated} from '../contextScopeCore';
 
 const STATUS_COLOR: Record<Status, string> = { tested: C.mint, built: C.violet, partial: C.amber, blocked: C.red, unsupported: C.sub, proposed: C.sub };
 
-export default function Settings() {
+const SETTINGS_GROUPS=[
+ {id:'voice',title:'Voice & conversation',detail:'Voice, wake word, language and listening',icon:'mic-outline',color:C.violet},
+ {id:'devices',title:'Devices & connections',detail:'Glasses, connected services and companion apps',icon:'glasses-outline',color:C.cyan},
+ {id:'personal',title:'Personal assistant',detail:'Daily reviews, vocabulary and shortcuts',icon:'sparkles-outline',color:C.pink},
+ {id:'privacy',title:'Privacy & safety',detail:'Conversation context, approvals and emergency help',icon:'shield-checkmark-outline',color:C.mint},
+ {id:'system',title:'AI & app management',detail:'Updates, usage, server and diagnostics',icon:'settings-outline',color:C.amber},
+] as const;
+type SettingsGroup=typeof SETTINGS_GROUPS[number]['id'];
+
+export default function Settings({openTraining=false,onTrainingOpened}:{openTraining?:boolean;onTrainingOpened?:()=>void}={}) {
   const s = useSettings();
+  const [group,setGroup]=useState<SettingsGroup|null>(null);
+  const scroll=useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const openGroup=(id:SettingsGroup|null)=>{tick('select');setGroup(id);scroll.current?.scrollTo({y:0,animated:false});};
+  useEffect(()=>{if(openTraining){setGroup('devices');scroll.current?.scrollTo({y:0,animated:false});onTrainingOpened?.();}},[openTraining,onTrainingOpened]);
+  useEffect(()=>{if(!group)return;const back=BackHandler.addEventListener('hardwareBackPress',()=>{setGroup(null);scroll.current?.scrollTo({y:0,animated:false});return true;});return()=>back.remove();},[group]);
   const gInfo = glassesInfo(s.glassesModel || 'g2');
   const [srv, setSrv] = useState<{ ok: boolean; detail: string } | null>(null);
   const [msg, setMsg] = useState('');
   const [pack, setPack] = useState('');
+  const [serverMsg,setServerMsg]=useState('');
   const [showMatrix, setShowMatrix] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const [perMode, setPerMode] = useState(false);
@@ -47,7 +62,7 @@ export default function Settings() {
   const checkEpoch=useRef(0);
   const check=()=>{const token=++checkEpoch.current;setSrv(null);void serverStatus().then(v=>{if(checkEpoch.current===token)setSrv(v);});};
   useEffect(()=>{setServerDraft(s.serverUrl);check();return()=>{checkEpoch.current++;};},[s.serverUrl,s.privacyMode]);
-  const saveServer=()=>{const origin=serverOrigin(serverDraft);if(!origin){setMsg('Enter an HTTPS origin only, without a path, credentials or query.');return;}if(serverSaving)return;Alert.alert('Change Alice’s AI server?', 'New AI requests and personal context will go to '+origin+'. Only use a gateway you own and trust. Current conversations will stop.',[{text:'Cancel',style:'cancel'},{text:'Use server',onPress:()=>{setServerSaving(true);void updateSettings({serverUrl:serverDraft.trim()?origin:''}).then(()=>setMsg('Server address saved.')).catch(()=>setMsg('Server changed for this session, but saving failed. Check the setting after restarting.')).finally(()=>setServerSaving(false));}}]);};
+  const saveServer=()=>{const origin=serverOrigin(serverDraft);if(!origin){setServerMsg('Enter an HTTPS origin only, without a path, credentials or query.');return;}if(serverSaving)return;Alert.alert('Change Alice’s AI server?', 'New AI requests and personal context will go to '+origin+'. Only use a gateway you own and trust. Current conversations will stop.',[{text:'Cancel',style:'cancel'},{text:'Use server',onPress:()=>{setServerSaving(true);void updateSettings({serverUrl:serverDraft.trim()?origin:''}).then(()=>setServerMsg('Server address saved.')).catch(()=>setServerMsg('Server changed for this session, but saving failed. Check the setting after restarting.')).finally(()=>setServerSaving(false));}}]);};
   const [, bump] = useState(0);
   useEffect(() => { const off = glasses.on((e: any) => { if (e.kind === 'command' || e.kind === 'link') bump((x) => x + 1); }); return () => { off(); }; }, []);
 
@@ -69,32 +84,30 @@ export default function Settings() {
   };
 
   return (
-    <ScrollView style={S.screen} contentContainerStyle={S.pad} keyboardShouldPersistTaps="handled">
-      <Title>Settings</Title>
-      <UpdateCenter />
-      <Repwright />
-      <CompanionPortals />
-
-      <Card title="Alice's AI" right={<Pill dot text={srv ? (srv.ok ? 'Online' : 'Offline') : 'Checking'} color={srv ? (srv.ok ? C.mint : C.red) : C.amber} />}>
-        <Text style={S.dim}>{srv?.detail ?? 'Checking the connection…'}</Text>
-        <Text style={S.dim}>No API key needed. Alice signs in to her own server automatically, and keys never live on this iPhone.</Text>
-        <View style={S.row}>
-          <Btn kind="ghost" icon="refresh" title="Check again" onPress={check} />
-          <Btn kind="ghost" title={advanced ? 'Hide advanced' : 'Advanced'} onPress={() => setAdvanced(!advanced)} />
+    <ScrollView ref={scroll} style={S.screen} contentContainerStyle={S.pad} keyboardShouldPersistTaps="handled">
+      <View style={{gap:4}}>
+        <Text style={{fontFamily:F.semibold,fontSize:11,letterSpacing:2,color:C.cyan}}>ALICE / PREFERENCES</Text>
+        <Title sub={group?SETTINGS_GROUPS.find(g=>g.id===group)?.detail:'Make Alice work the way you want.'}>{group?SETTINGS_GROUPS.find(g=>g.id===group)?.title:'Settings'}</Title>
+      </View>
+      {!group?<><Glass radius={24} style={{padding:16,gap:8}}>
+        <Text style={S.h2}>Your assistant at a glance</Text>
+        <View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>
+          <Pill dot text={s.privacyMode?'Privacy on':'Privacy off'} color={s.privacyMode?C.amber:C.sub}/>
+          <Pill dot text={s.heyAlice?'Wake word enabled':'Wake word off'} color={s.heyAlice?C.mint:C.sub}/>
+          <Pill dot text={srv?(srv.ok?'Server reachable':'Server unavailable'):'Checking server'} color={srv?(srv.ok?C.mint:C.red):C.amber}/>
         </View>
-        {advanced ? (
-          <>
-            <Field label="Server address (blank = Alice's server)" value={serverDraft} onChange={setServerDraft} placeholder={DEFAULT_SERVER} />
-            <Text style={S.dim}>Current destination: {serverOrigin(s.serverUrl)??'Invalid server address'}</Text>
-            <Btn kind="ghost" title="Save server address" disabled={serverSaving} onPress={saveServer} />
-            <Field label="Force AI for testing: gemini, openai or blank" value={s.providerOverride}
-              onChange={(v) => { const t = v.trim().toLowerCase(); if (t === '' || t === 'gemini' || t === 'openai') updateSettings({ providerOverride: t as any }); }} />
-          </>
-        ) : null}
-      </Card>
-
-      <UsageCard />
-
+        <Text style={S.dim}>{installedBuildText()}</Text>
+      </Glass>
+      {SETTINGS_GROUPS.map(g=><Pressable key={g.id} accessibilityRole="button" accessibilityLabel={g.title} accessibilityHint={g.detail} onPress={()=>openGroup(g.id)} style={({pressed})=>({opacity:pressed?0.72:1})}>
+        <Glass radius={22} style={{padding:15,flexDirection:'row',alignItems:'center',gap:12,minHeight:80}}>
+          <View style={{width:46,height:46,borderRadius:15,backgroundColor:C.glass,alignItems:'center',justifyContent:'center'}}><Ionicons name={g.icon} size={24} color={g.color}/></View>
+          <View style={{flex:1,gap:4}}><Text style={S.h2}>{g.title}</Text><Text style={S.dim}>{g.detail}</Text></View>
+          <Ionicons name="chevron-forward" size={20} color={C.sub}/>
+        </Glass>
+      </Pressable>)}
+      <Btn kind="ghost" icon="sparkles-outline" title="Explore what Alice can do" onPress={showTour}/>
+      </>:<Btn kind="ghost" icon="arrow-back" title="All settings" onPress={()=>openGroup(null)}/>}
+      {group==='voice'?<>
       <Card title="Alice's voice">
         <Text style={S.dim}>Natural voices need internet. Without it, Alice uses the iPhone voice automatically.</Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -157,17 +170,6 @@ export default function Settings() {
         <Toggle label="Live conversation" hint="Talk back and forth like a phone call, and interrupt Alice any time. Turn off to ask one question at a time." value={s.liveConversation} onChange={(v) => updateSettings({ liveConversation: v })} />
       </Card>
 
-      <Card title="Your glasses" right={<Btn kind="ghost" title="Change" onPress={() => updateSettings({ glassesModel: '' })} />}>
-        <Text style={S.body}>{gInfo.name}</Text>
-        <Text style={S.dim}>{gInfo.examples}</Text>
-        {gInfo.comingSoon ? <Text style={[S.dim, { color: C.amber }]}>{gInfo.comingSoon}</Text> : null}
-      </Card>
-
-      {gInfo.caps.dataLink ? <Card title="Talk through your glasses">
-        <Text style={S.dim}>Use your glasses' own AI button or wake word, then just talk. Alice hears you through the glasses' microphone and answers, on any screen and while your phone is locked, as long as Alice is open in the background and the glasses are connected.</Text>
-        <Text style={S.dim}>Also works: a Siri shortcut with "Open URLs" alice://talk named "Alice", then "Hey Siri, Alice".</Text>
-      </Card> : null}
-
       <Card title="Voice">
         <Toggle label="Daily heads-up" hint="The first time your glasses connect each day, Alice tells you what's on your calendar today." value={s.dailyHeadsUp} onChange={(v) => updateSettings({ dailyHeadsUp: v })} />
         <Toggle label={'"Hey Alice"'} hint={'Say "Hey Alice" to start talking, no Siri. Uses the phone\'s microphone and Apple\'s on-device recognition (nothing is sent until she wakes). Works while Alice is open or in the background, not after you swipe her closed.'} value={s.heyAlice} onChange={(v) => updateSettings({ heyAlice: v })} />
@@ -187,18 +189,30 @@ export default function Settings() {
         </View>
       </Card>
 
-      <Btn icon="sparkles-outline" title="What Alice can do" onPress={showTour} />
-
-      <Connections />
-
       <Card title="Listening">
         <Toggle label="Ignore background noise" hint="Alice learns your room's normal noise (TV, fan, people nearby) and only listens when someone is clearly talking to her. Turn off if she misses you when you speak quietly." value={s.noiseFilter} onChange={(v) => updateSettings({ noiseFilter: v })} />
       </Card>
 
-      <Card title="Conversation context">
-        <Text style={S.dim}>Isolated conversation sends only your current text or recorded question to AI. It does not use saved facts, contacts, history, attachments or assistant tools, and does not save the exchange to personal memory. Live voice and automatic personal announcements pause. This is not a separate account, encrypted work profile or offline Privacy mode. Other screens still contain your saved data. Do not enter protected workplace records.</Text>
-        <Toggle label="Isolated conversation" value={s.conversationScope==='isolated'} onChange={v=>{if(!v){void updateSettings({conversationScope:'personal'});return;}if(takingNotes()){Alert.alert('Meeting recording active','Stop the meeting recording before switching conversation context.');return;}Alert.alert('Start isolated conversation?','Current voice and pending assistant requests stop. The current question still goes to your configured AI server. Existing saved data is preserved.',[{text:'Cancel',style:'cancel'},{text:'Start isolated',onPress:()=>{if(takingNotes()){Alert.alert('Meeting recording active','Stop the recording first.');return;}void updateSettings({conversationScope:'isolated'});}}]);}} />
+      </>:null}
+      {group==='devices'?<>
+      <Card title="Your glasses" right={<Btn kind="ghost" title="Change" onPress={() => updateSettings({ glassesModel: '' })} />}>
+        <Text style={S.body}>{gInfo.name}</Text>
+        <Text style={S.dim}>{gInfo.examples}</Text>
+        {gInfo.comingSoon ? <Text style={[S.dim, { color: C.amber }]}>{gInfo.comingSoon}</Text> : null}
       </Card>
+
+      {gInfo.caps.dataLink ? <Card title="Talk through your glasses">
+        <Text style={S.dim}>Use your glasses' own AI button or wake word, then just talk. Alice hears you through the glasses' microphone and answers, on any screen and while your phone is locked, as long as Alice is open in the background and the glasses are connected.</Text>
+        <Text style={S.dim}>Also works: a Siri shortcut with "Open URLs" alice://talk named "Alice", then "Hey Siri, Alice".</Text>
+      </Card> : null}
+
+      <Connections />
+
+      <Repwright />
+      <CompanionPortals />
+
+      </>:null}
+      {group==='personal'?<>
       <QuietHoursCard />
       <Card title="Catch-ups and recaps">
         <Toggle label="Catch me up" hint="When your glasses reconnect after 2+ hours away, Alice tells you what's left today, your timers and anything coming up." value={s.catchUp} onChange={(v) => updateSettings({ catchUp: v })} />
@@ -228,6 +242,22 @@ export default function Settings() {
         <NameList items={s.shortcuts ?? []} onChange={(v) => updateSettings({ shortcuts: v })} placeholder="e.g. Lights Off" />
       </Card>
 
+      <Card title="Mode packs">
+        <Text style={S.dim}>Paste a JSON mode pack to add new modes without updating the app.</Text>
+        <Field label="Mode pack JSON" value={pack} onChange={setPack} placeholder='[{"id":"fishing","name":"Fishing","prompt":"…"}]' />
+        <Btn kind="ghost" title="Install pack" disabled={!pack} onPress={async () => { const r = await addModePack(pack); setMsg(`Added ${r.added.length} mode(s). ${r.errors.join(' ')}`); setPack(''); }} />
+        {msg ? <Text style={S.dim}>{msg}</Text> : null}
+      </Card>
+
+      <Btn icon="sparkles-outline" title="What Alice can do" onPress={showTour} />
+
+      </>:null}
+      {group==='privacy'?<>
+      <Card title="Privacy mode"><Toggle label="Privacy mode" hint="Use local commands instead of online AI." value={s.privacyMode} onChange={v=>updateSettings({privacyMode:v})}/></Card>
+      <Card title="Conversation context">
+        <Text style={S.dim}>Isolated conversation sends only your current text or recorded question to AI. It does not use saved facts, contacts, history, attachments or assistant tools, and does not save the exchange to personal memory. Live voice and automatic personal announcements pause. This is not a separate account, encrypted work profile or offline Privacy mode. Other screens still contain your saved data. Do not enter protected workplace records.</Text>
+        <Toggle label="Isolated conversation" value={s.conversationScope==='isolated'} onChange={v=>{if(!v){void updateSettings({conversationScope:'personal'});return;}if(takingNotes()){Alert.alert('Meeting recording active','Stop the meeting recording before switching conversation context.');return;}Alert.alert('Start isolated conversation?','Current voice and pending assistant requests stop. The current question still goes to your configured AI server. Existing saved data is preserved.',[{text:'Cancel',style:'cancel'},{text:'Start isolated',onPress:()=>{if(takingNotes()){Alert.alert('Meeting recording active','Stop the recording first.');return;}void updateSettings({conversationScope:'isolated'});}}]);}} />
+      </Card>
       <Card title="Emergency help">
         <Text style={S.dim}>Say "Alice, I need help" and she gets a text with your location ready for these people (you tap Send), then offers to call 911. Use names from your Contacts or phone numbers.</Text>
         <NameList items={s.emergencyContacts ?? []} onChange={(v) => updateSettings({ emergencyContacts: v })} placeholder="e.g. Mom or 555-123-4567" />
@@ -243,12 +273,29 @@ export default function Settings() {
         </View>
       </Card>
 
-      <Card title="Mode packs">
-        <Text style={S.dim}>Paste a JSON mode pack to add new modes without updating the app.</Text>
-        <Field label="Mode pack JSON" value={pack} onChange={setPack} placeholder='[{"id":"fishing","name":"Fishing","prompt":"…"}]' />
-        <Btn kind="ghost" title="Install pack" disabled={!pack} onPress={async () => { const r = await addModePack(pack); setMsg(`Added ${r.added.length} mode(s). ${r.errors.join(' ')}`); setPack(''); }} />
-        {msg ? <Text style={S.dim}>{msg}</Text> : null}
+      </>:null}
+      {group==='system'?<>
+      <UpdateCenter />
+      <Card title="Alice's AI" right={<Pill dot text={srv ? (srv.ok ? 'Online' : 'Offline') : 'Checking'} color={srv ? (srv.ok ? C.mint : C.red) : C.amber} />}>
+        <Text style={S.dim}>{srv?.detail ?? 'Checking the connection…'}</Text>
+        <Text style={S.dim}>No API key needed. Alice signs in to her own server automatically, and keys never live on this iPhone.</Text>
+        <View style={S.row}>
+          <Btn kind="ghost" icon="refresh" title="Check again" onPress={check} />
+          <Btn kind="ghost" title={advanced ? 'Hide advanced' : 'Advanced'} onPress={() => setAdvanced(!advanced)} />
+        </View>
+        {advanced ? (
+          <>
+            <Field label="Server address (blank = Alice's server)" value={serverDraft} onChange={setServerDraft} placeholder={DEFAULT_SERVER} />
+            <Text style={S.dim}>Current destination: {serverOrigin(s.serverUrl)??'Invalid server address'}</Text>
+            <Btn kind="ghost" title="Save server address" disabled={serverSaving} onPress={saveServer} />
+            {serverMsg?<Text accessibilityLiveRegion="polite" style={S.dim}>{serverMsg}</Text>:null}
+            <Field label="Force AI for testing: gemini, openai or blank" value={s.providerOverride}
+              onChange={(v) => { const t = v.trim().toLowerCase(); if (t === '' || t === 'gemini' || t === 'openai') updateSettings({ providerOverride: t as any }); }} />
+          </>
+        ) : null}
       </Card>
+
+      <UsageCard />
 
       <Card title="Diagnostics">
         <Text style={S.dim}>Commands to glasses: {WRITES_ENABLED ? 'on' : 'off (read-only)'}. Firmware-update service: always blocked. Packets logged: {glasses.log.length}.</Text>
@@ -267,13 +314,14 @@ export default function Settings() {
           </View>
         )) : null}
       </Card>
+      </>:null}
       <Text style={[S.dim, { textAlign: 'center' }]}>{installedBuildText()}. Unofficial; not affiliated with the glasses maker.</Text>
     </ScrollView>
   );
 }
 
 function Chip({ on, label, onPress }: { on: boolean; label: string; onPress: () => void }) {
-  const t = <Text style={{ color: on ? '#FFFFFF' : C.ink, fontFamily: on ? F.semibold : F.regular, fontSize: 14, paddingVertical: 7, paddingHorizontal: 12 }}>{label}</Text>;
+  const t = <Text style={{ color: on ? '#FFFFFF' : C.ink, fontFamily: on ? F.semibold : F.regular, fontSize: 14, paddingVertical: 12, paddingHorizontal: 14 }}>{label}</Text>;
   return (
     <Pressable onPress={onPress} accessibilityRole="radio" accessibilityState={{ checked: on }} accessibilityLabel={label}>
       {on ? <View style={{ borderRadius: 999, backgroundColor: C.violet }}>{t}</View> : <Glass radius={999}>{t}</Glass>}
