@@ -27,3 +27,20 @@ export function problemRegister(events:readonly ProblemEvent[]):Problem[]{
  }
  return [...issues.values()].sort((a,b)=>b.last-a.last);
 }
+
+/** Compact, local-only problem history. Unknown categories and arbitrary report text are not persisted here. */
+export function mergeProblems(previous:unknown,events:readonly ProblemEvent[]):Problem[]{
+ const result=new Map<string,Problem>();
+ const validCode=/^(?:wake-audio|live-connection|tool-loop|feedback-(?:audio|interruption|connection|calendar|roster|music|general)|repair-failure-[123]|diagnostic-probe-(?:[1-9]|10|unknown))$/;
+ const areas=['audio','interruption','connection','calendar','roster','music','general'];
+ if(Array.isArray(previous))for(const p of previous){
+  if(!p||typeof p.code!=='string'||!validCode.test(p.code)||!areas.includes(p.area)||!Number.isSafeInteger(p.count)||p.count<1||!Number.isSafeInteger(p.last)||p.last<0)continue;
+  const old=result.get(p.code);if(!old||p.last>=old.last)result.set(p.code,{code:p.code,area:p.area,count:p.count,last:p.last});
+ }
+ for(const p of problemRegister(events)){
+  if(!validCode.test(p.code))continue;
+  const old=result.get(p.code);
+  result.set(p.code,{...p,count:Math.min(Number.MAX_SAFE_INTEGER,(old?.count??0)+p.count),last:Math.max(old?.last??0,p.last)});
+ }
+ return [...result.values()].sort((a,b)=>b.last-a.last);
+}

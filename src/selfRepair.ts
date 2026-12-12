@@ -41,37 +41,59 @@ const checkpointLoad=(async()=>{
 
 import {RepairLedger,REPAIR_CODES,type RepairComponent} from './repairCore';
 const ledger=new RepairLedger();
+const LEDGER_FILE='repair-ledger.json';
+let ledgerReady=false;
+let ledgerWrites=Promise.resolve();
+const ledgerLoad=(async()=>{
+ try{ledger.restore(await readJsonStrict<unknown>(LEDGER_FILE,[]),Date.now());await writeJson(LEDGER_FILE,ledger.snapshot());ledgerReady=true;}
+ catch{note('repair-ledger-storage-error');}
+})();
+function persistLedger(){
+ const snapshot=ledger.snapshot();
+ const write=ledgerWrites.then(()=>writeJson(LEDGER_FILE,snapshot));
+ ledgerWrites=write.catch(()=>{ledgerReady=false;note('repair-ledger-storage-error');});
+ return write;
+}
 export const repairSnapshot=()=>ledger.snapshot();
 let fixes=0;
 export async function repairStatus():Promise<string>{
- await checkpointLoad;
+ await Promise.all([checkpointLoad,ledgerLoad]);
  const events=diaryEvents();
  const latest=new Map<number,{t:number;status:number}>();
  for(const e of events){const code=e.d?.code,status=e.d?.status;if(e.k==='repair-outcome'&&typeof code==='number'&&[1,2,3].includes(code)&&typeof status==='number'&&[1,2,3].includes(status)){const old=latest.get(code);if(!old||e.t>=old.t)latest.set(code,{t:e.t,status});}}
+ for(const r of ledger.snapshot()){
+  const code=REPAIR_CODES[r.component];
+  const old=latest.get(code);
+  if(r.outcome!=='pending'&&(!old||r.last>=old.t))latest.set(code,{t:r.last,status:r.outcome==='verified'?1:r.outcome==='failed'?2:3});
+ }
  const labels:Record<number,string>={1:'wake word',2:'live conversation',3:'glasses'};
  const records=[...latest].map(([code,r])=>labels[code]+': '+(r.status===1?(code===2?'stalled session closed; new conversation not verified':'recovery observed at the time of the check'):r.status===2?'attempt failed':'deferred')+' ('+new Date(r.t).toLocaleString()+')');
  const pending=ledger.snapshot().filter(r=>r.outcome==='pending').map(r=>r.component);
  const problems=problemRegister(events);
- return ['Repair evidence, not a guarantee of current health.',records.length?records.join('; '):'No verified repair outcomes in the retained diary.',pending.length?'Pending: '+pending.join(', '):'',checkpoint.quarantined.length?'Isolated checks: '+checkpoint.quarantined.join(', '):'',problems.length?'Recorded problem categories (not proof they are still active): '+problems.map(p=>p.code).join(', '):'','Software upgrades are not performed by runtime diagnostics. I cannot confirm everything is fixed.'].filter(Boolean).join(' ');
+ return ['Repair evidence, not a guarantee of current health.',records.length?records.join('; '):'No recorded repair outcomes in retained evidence.',pending.length?'Pending: '+pending.join(', '):'',!ledgerReady?'Persistent repair storage is unavailable.':'',checkpoint.quarantined.length?'Isolated checks: '+checkpoint.quarantined.join(', '):'',problems.length?'Recorded problem categories (not proof they are still active): '+problems.map(p=>p.code).join(', '):'','Software upgrades are not performed by runtime diagnostics. I cannot confirm everything is fixed.'].filter(Boolean).join(' ');
 }
 let diagnosticRun:Promise<string>|null=null;
 function recover(component:RepairComponent,_what:string,action:()=>boolean|void|Promise<unknown>,verify:()=>boolean){
- if(!ledger.begin(component,Date.now()))return;
+ if(!ledgerReady||!ledger.begin(component,Date.now()))return;
+ const attempt=ledger.snapshot().find(r=>r.component===component)!.attempts;
+ let timeout:ReturnType<typeof setTimeout>|undefined;
  const finish=(outcome:'verified'|'failed'|'deferred')=>{
-  const result=ledger.finish(component,outcome,Date.now());
+  const result=ledger.finish(component,outcome,Date.now(),attempt);
   if(!result)return;
+  if(timeout)clearTimeout(timeout);
+  void persistLedger().catch(()=>{});
   if(outcome==='verified')fixes++;
   note('repair-outcome',{code:REPAIR_CODES[component],attempt:result.attempts,count:result.failures,success:outcome==='verified',status:outcome==='verified'?1:outcome==='failed'?2:3});
  };
- Promise.resolve().then(()=>diagnosticRun?false:action()).then(accepted=>{
+ persistLedger().then(()=>diagnosticRun||!ledgerReady?false:action()).then(accepted=>{
   if(accepted===false){finish('deferred');return;}
   setTimeout(()=>{try{finish(verify()?'verified':'failed');}catch{finish('failed');}},5000);
  },()=>finish('failed'));
- setTimeout(()=>finish('failed'),30000);
+ timeout=setTimeout(()=>finish('failed'),30000);
  note('repair-attempt',{code:REPAIR_CODES[component]});
 }
 function tick(){
- if(diagnosticRun)return; // a diagnostic tool is legitimate work, not a stalled response
+ if(!ledgerReady||diagnosticRun)return; // a diagnostic tool is legitimate work, not a stalled response
  try{
   const age=Date.now()-live.stateSince;
   if((live.state==='thinking'&&age>30000)||(live.state==='connecting'&&age>25000)||(live.state==='speaking'&&age>120000)){
