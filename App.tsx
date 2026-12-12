@@ -34,6 +34,7 @@ import { wakeWordReady } from './src/wakeWord';
 import { Onboarding } from './src/screens/Onboarding';
 import { Tour } from './src/screens/Tour';
 import { checkUpdated } from './src/whatsNew';
+import { startAutoUpdates } from './src/otaUpdates';
 import { onTour } from './src/triggers';
 import { startGlasses, activeGlasses as glassesInfoActive } from './src/glasses/connector';
 import { maybeHeadsUp } from './src/headsUp';
@@ -136,6 +137,8 @@ function Shell() {
   const [fontsLoaded] = useFonts({ Sora_300Light, Sora_600SemiBold, Sora_700Bold, Inter_400Regular, Inter_500Medium, Inter_600SemiBold });
   const [ready, setReady] = useState(false);
   const [tab, setTab] = useState<Tab>('home');
+  const [openTraining,setOpenTraining]=useState(false);
+  const trainingOpened=React.useCallback(()=>setOpenTraining(false),[]);
   const [homeSection, setHomeSection] = useState<HomeSection>('today');
   const [needsSetup, setNeedsSetup] = useState(false);
   const [tour, setTour] = useState(false);
@@ -161,7 +164,7 @@ function Shell() {
   useEffect(() => {
     (async () => {
       await Promise.all([loadSettings(), memory.load(), loadModes()]);
-      setHealthUrl(healthUrl()); checkNet(); void checkUpdated().catch(()=>{});
+      setHealthUrl(healthUrl()); checkNet(); void checkUpdated().catch(()=>{}); startAutoUpdates();
       setNeedsSetup(!getSettings().glassesModel);
       if (getSettings().glassesModel && !getSettings().toured) setTour(true); // existing users see the tour once
       setReady(true);
@@ -178,6 +181,7 @@ function Shell() {
     const link = (u?: string | null) => {
       if (u === ALICE_TRAINING_LINK || u === ALICE_TRAINING_LINK + '/') {
         setCoverFull(true);
+        setOpenTraining(true);
         setTab('settings');
         return;
       }
@@ -207,7 +211,7 @@ function Shell() {
   };
   const screens: Record<Tab, React.ReactNode> = {
     home: <Home go={openTab} section={homeSection} onSection={setHomeSection} talkBeside={lay.split} compact={lay.split && lay.compact} />,
-    assist: <Assist />, media: <Media />, memory: <Memory />, settings: <Settings />,
+    assist: <Assist />, media: <Media />, memory: <Memory />, settings: <Settings openTraining={openTraining} onTrainingOpened={trainingOpened} />,
   };
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>

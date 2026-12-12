@@ -10,7 +10,7 @@ import { CAPABILITIES_SPOKEN } from './capabilities';
 import { coach, logSet, workoutHistory } from './coach';
 import { foresightText } from './foresight';
 import { shop } from './shop';
-import { selfCheck } from './selfRepair';
+import { selfCheck, repairStatus } from './selfRepair';
 import { recallText, logTurn, recentActions } from './convoLog';
 import { dateRange } from './recallCore';
 import { openApp } from './apps';
@@ -35,11 +35,13 @@ import { restartLiveSoon } from './liveRestart';
 import { respond } from './ai';
 import { readJson, writeJson } from './storage';
 import { agendaText, calendarAnswer } from './agenda';
+import { changeCalendarEvent } from './calendarEvents';
 import {calendarWrite} from './calendarWriteQueue';
 import { strictCalendarConflicts } from './calendarConflictCore';
 import { assignments } from './assignments';
 import { roster } from './roster';
-import { rosterEntryText } from './rosterCore';
+import { REGULAR_SHIFT, rosterEntryText, rosterKey, shiftNames } from './rosterCore';
+import { localDate } from './assignmentCore';
 import { watchtower } from './watchtower';
 import { importedRepwrightStatus } from './repwrightBridge';
 import { goToSleep } from './quiet';
@@ -118,7 +120,8 @@ const fmt = (iso?: string) => (iso ? new Date(iso).toLocaleString() : 'no time s
 /** Runs one action. Returns a short sentence to speak about the outcome (truthful). */
 /** Every action Alice takes is logged (with what came of it), so "why did you do that?" has an answer. */
 function executeAction(a: Action,ctx?:ActionContext): Promise<string> {
-  return a.type==='event'?calendarWrite(()=>runActionInner(a,ctx)):runActionInner(a,ctx);
+  return a.type==='event'||a.type==='calendar_update'||a.type==='calendar_remove'
+    ? calendarWrite(()=>runActionInner(a,ctx)):runActionInner(a,ctx);
 }
 export async function runAction(a: Action,ctx?:ActionContext): Promise<string> {
   if(isolated(getSettings()))return 'Actions are disabled in isolated conversation. Switch to personal conversation to use assistant tools.';
@@ -130,7 +133,8 @@ export async function runAction(a: Action,ctx?:ActionContext): Promise<string> {
   return out;
 }
 function logAction(a: Action, result: string) {
-  if (a.type === 'roster_add' || a.type === 'roster_list') return;
+  if (a.type === 'calendar_update' || a.type === 'calendar_remove') return;
+  if (a.type === 'roster_add' || a.type === 'roster_list' || a.type === 'names_save' || a.type === 'names_list') return;
   if (isolated(getSettings())||!getSettings().memoryEnabled||getSettings().privacyMode||memoryApproval(a)) return;
   const { type, ...rest } = a as any;
   const args = Object.entries(rest).filter(([k]) => k !== 'content').map(([k, v]) => `${k}: ${String(v).slice(0, 60)}`).join(', ');
@@ -155,6 +159,21 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'watch_review': return watchtower.describe();
     case 'assignment_list': return assignments.describe();
     case 'roster_list': return roster.describe(a);
+    case 'names_list':
+      return !a.label || rosterKey(a.label) === rosterKey(REGULAR_SHIFT)
+        ? roster.describeShift(a.date ?? localDate(new Date())) : roster.describeNames(a.label, a.date);
+    case 'names_save': {
+      const label = a.label ?? REGULAR_SHIFT;
+      const existing = await roster.loadNames(label, a.date);
+      const names = shiftNames(a.append && existing ? [...existing.names, ...a.names] : a.names);
+      if (!names) return 'A names list can hold up to 50 people.';
+      const heading = existing && !a.append ? 'Replace the names on this list?' : 'Save these names?';
+      const detail = [label, a.date, '', ...names].filter(line => line !== undefined).join('\n');
+      const guard = await confirm(heading, detail, ctx ?? { isCurrent: () => current(ctx) }, true);
+      if (!guard) return 'Names list not approved.';
+      await roster.saveNames(label, names, a.date, existing?.stamp ?? null, guard);
+      return `Saved ${names.length} names in ${label}${a.date ? ' for ' + a.date : ''}.`;
+    }
     case 'roster_add': {
       const guard = await confirm('Add this person to the roster?', rosterEntryText(a), ctx, true);
       if (!guard) return 'Roster entry not approved. Nothing was saved.';
@@ -345,6 +364,7 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'learn_word': return learnWord(a.word);
     case 'open_app': return openApp(a.name);
     case 'self_check': return selfCheck();
+    case 'repair_status': return repairStatus();
     case 'shop': return shop(a.item, a.store, a.fulfillment, a.brand);
     case 'recall': {
       if(!getSettings().memoryEnabled)return 'Personal memory is turned off.';
@@ -417,7 +437,11 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'glasses_status':
       return glassesStatusText();
     case 'agenda':
-      return a.from ? calendarAnswer(a.from, a.through, a.query, a.offset) : agendaText(a.days ?? 7);
+      return a.from || a.query ? calendarAnswer(a.from, a.through, a.query, a.offset, a.details, a.attendees) : agendaText(a.days ?? 7);
+    case 'calendar_update':
+    case 'calendar_remove':
+      return changeCalendarEvent(a, a.type === 'calendar_update' ? a : null,
+        (title, description) => confirm(title, description, ctx ?? { isCurrent: () => current(ctx) }, true));
     case 'set_mode':
       await updateSettings({ activeMode: a.mode });
       return `Switched to ${a.mode} mode.`;

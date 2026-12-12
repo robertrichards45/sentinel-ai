@@ -1,5 +1,6 @@
 import { openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
-import { rosterEntryText, rosterInput, type RosterEntry, type RosterInput, type RosterKind } from './rosterCore';
+import { rosterEntryText, rosterInput, rosterKey as key, shiftNames, REGULAR_SHIFT, type RosterEntry, type RosterInput, type RosterKind } from './rosterCore';
+import { calendarDate } from './calendarRange';
 
 let database: Promise<SQLiteDatabase> | undefined;
 const getDatabase = () => database ??= (async () => {
@@ -20,6 +21,13 @@ const getDatabase = () => database ??= (async () => {
         UNIQUE (kind, roster_key, date, person_key)
       );
       CREATE INDEX IF NOT EXISTS roster_by_date ON roster_entries (date DESC, kind, roster_key, person_key);
+      CREATE TABLE IF NOT EXISTS name_lists (
+        list_key TEXT NOT NULL,
+        label TEXT NOT NULL,
+        date_key TEXT NOT NULL,
+        names_json TEXT NOT NULL,
+        PRIMARY KEY (list_key, date_key)
+      );
     `);
     return db;
   } catch (error) {
@@ -28,11 +36,27 @@ const getDatabase = () => database ??= (async () => {
   }
 })().catch(error => { database = undefined; throw error; });
 
-const key = (value: string) => value.normalize('NFKC').toLocaleLowerCase().replace(/\s+/g, ' ').trim();
 const fields = 'id, kind, roster, date, person, role, assignment, revision';
 type Filter = { query?: string; date?: string; kind?: RosterKind; offset?: number };
 const listeners = new Set<() => void>();
 const publish = () => listeners.forEach(listener => listener());
+
+const shiftKey = (date?: string) => {
+  if (date !== undefined && !calendarDate(date)) throw Error('Choose a valid date in YYYY-MM-DD format.');
+  return date ?? '';
+};
+
+type NameRow = { label: string; names_json: string };
+const decodeNames = (row: NameRow) => {
+  const names = shiftNames(JSON.parse(row.names_json));
+  if (!names) throw Error('The saved names could not be read.');
+  return names;
+};
+async function loadNames(label: string, date?: string) {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<NameRow>('SELECT label,names_json FROM name_lists WHERE list_key = ? AND date_key = ?', key(label), shiftKey(date));
+  return row ? { names: decodeNames(row), stamp: row.names_json } : null;
+}
 
 async function list(filter: Filter = {}, size = 25) {
   const db = await getDatabase();
@@ -49,6 +73,49 @@ async function list(filter: Filter = {}, size = 25) {
 
 export const roster = {
   list,
+  loadNames,
+  async saveNames(label: string, names: string[], date?: string, expected?: string | null, allowed = () => true) {
+    const lineup = shiftNames(names);
+    if (!lineup) throw Error('Enter one to 50 names.');
+    if (!label.trim() || label.length > 120) throw Error('Choose a list name of up to 120 characters.');
+    const dateKey = shiftKey(date);
+    const db = await getDatabase();
+    if (!allowed()) throw Error('The request expired before the shift was saved.');
+    const encoded = JSON.stringify(lineup), listKey = key(label);
+    const result = typeof expected === 'string' ? await db.runAsync(
+      'UPDATE name_lists SET label=?,names_json=? WHERE list_key=? AND date_key=? AND names_json=?',
+      label.trim(), encoded, listKey, dateKey, expected,
+    ) : await db.runAsync('INSERT OR IGNORE INTO name_lists (list_key,label,date_key,names_json) VALUES (?,?,?,?)',
+      listKey, label.trim(), dateKey, encoded);
+    if (!result.changes) throw Error('The names changed while you were reviewing them. Show the list and try again.');
+    publish();
+  },
+  async describeShift(date: string) {
+    const dateKey = shiftKey(date);
+    const lineup = await loadNames(REGULAR_SHIFT, dateKey);
+    if (lineup) return `Your saved shift for ${date}: ${lineup.names.join(', ')}.`;
+    const scheduled = await list({ date: dateKey, kind:'work' }, 50);
+    if (scheduled.rows.length) {
+      const names = [...new Map(scheduled.rows.map(row => [key(row.person), row.person])).values()];
+      return `Scheduled on your work roster for ${date}: ${names.join(', ')}.${scheduled.more ? ' More entries are in the work roster.' : ''}`;
+    }
+    const regular = await loadNames(REGULAR_SHIFT);
+    return regular ? `Your regular shift crew is ${regular.names.join(', ')}. There’s no separate lineup saved for ${date}.`
+      : 'No shift crew is saved yet. Give me the names on your shift and I’ll show them for approval.';
+  },
+  async describeNames(label: string, date?: string) {
+    const db = await getDatabase();
+    const term = key(label), dateKey = shiftKey(date);
+    const rows = await db.getAllAsync<NameRow & {date_key:string}>(
+      'SELECT label,names_json,date_key FROM name_lists WHERE instr(list_key, ?) > 0 AND (? = \'\' OR date_key = ?) ORDER BY (list_key = ?) DESC, date_key DESC LIMIT 4',
+      term, dateKey, dateKey, term);
+    if (!rows.length) return 'No saved names list matches.';
+    const exact = rows.filter(row => key(row.label) === term);
+    const candidates = exact.length ? exact : rows;
+    if (candidates.length > 1) return 'Which list do you mean? ' + candidates.map(row => [row.label, row.date_key].filter(Boolean).join(' on ')).join(', ') + '.';
+    const [row] = candidates;
+    return `${row.label}${row.date_key ? ' on ' + row.date_key : ''}: ${decodeNames(row).join(', ')}.`;
+  },
   onChange(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
   async save(input: RosterInput, editing?: RosterEntry, allowed = () => true) {
     const entry = rosterInput(input);

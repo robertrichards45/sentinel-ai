@@ -1,5 +1,5 @@
 import {parseStyleChange,responsePolicy,splitStyleRequest,temporaryStyle,effectiveStyle} from './responseStyleCore';
-import { respond, transcribe, transcribeAudio, audioOf, Source, Attachment,connectionRevision } from './ai';
+import { respond, transcribe, transcribeAudio, audioOf, Source, Attachment,connectionRevision,isProviderUnavailable } from './ai';
 import { parseAssistantTurn, ACTION_SCHEMA_PROMPT } from './intents';
 import { runAction, byVoice } from './actions';
 import { vocabHint } from './vocab';
@@ -18,6 +18,7 @@ import {advisoryRequest,isAdvisoryMode,ADVISORY_GUARD,advisoryLabel} from './age
 import { goToSleep } from './quiet';
 import { voiceStopMode } from './voiceLifecycleCore';
 import { explicitMemoryFact } from './actionApprovalCore';
+import { explicitNamesList } from './rosterCore';
 
 export type Exchange = { you: string; alice: string; outcomes: string[]; mode: string; t: number; via?: string; ms?: number; sources?: Source[] };
 
@@ -93,8 +94,10 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
   }
   const local = !raw && !opts.imageBase64 && !opts.file && mode.id === 'general' ? localCommand(you) : null;
   const fact = !raw && !opts.imageBase64 && !opts.file && mode.id === 'general' ? explicitMemoryFact(you) : null;
-  if (fact && !s.privacyMode) {
-    const result = await runAction({type:'remember', fact},context).catch(e => String(e?.message ?? e));
+  const names = !raw && !opts.imageBase64 && !opts.file && mode.id === 'general' ? explicitNamesList(you) : null;
+  const memoryAction = names ? { type:'names_save' as const, ...names } : fact ? { type:'remember' as const, fact } : null;
+  if (memoryAction && !s.privacyMode) {
+    const result = await runAction(memoryAction,context).catch(e => String(e?.message ?? e));
     ensureCurrent();
     await speak(result,undefined,mode.id,true);
     return {you,alice:result,outcomes:[result],mode:mode.id,t:Date.now(),via:'On-device action'};
@@ -122,7 +125,15 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
   const history = s.memoryEnabled && !advisory ? memory.history().map((h) => ({ role: h.role, text: h.text })) : [];
   const question = you || (audio ? '' : opts.file ? `Read "${opts.file.name}" to me and tell me what it is.` : mode.wantsImage ? 'What do you see?' : '');
   ensureCurrent();
-  const ans = await respond(mode.id, instructions, history, question, opts.imageBase64, opts.file, audio);
+  let ans:Awaited<ReturnType<typeof respond>>;
+  try{ans=await respond(mode.id,instructions,history,question,opts.imageBase64,opts.file,audio);}
+  catch(e){
+    ensureCurrent();
+    if(!isProviderUnavailable(e))throw e;
+    const reply='My cloud AI is temporarily unavailable because of a payment, quota or service limit. Local functions are still available. I have not performed the requested cloud action.';
+    await speak(reply,undefined,mode.id,true).catch(()=>{});
+    return {you:question||'(spoken question)',alice:reply,outcomes:[],mode:mode.id,t:Date.now(),via:'On-device fallback'};
+  }
   ensureRemote();
   if(getSettings().privacyMode && !startedPrivate)throw Error('Privacy mode was enabled. The pending AI answer was discarded.');
   const turn = parseAssistantTurn(ans.text, allModes().map((m) => m.id));
@@ -136,8 +147,10 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
   const spokenCompound=!spokenTemporary&&audio&&!opts.file&&!opts.imageBase64?splitStyleRequest(asked):null;
   if(spokenCompound){await runAction({type:'response_style',...spokenCompound.change},context);ensureRemote();}
   const spokenFact=audio&&mode.id==='general'&&!opts.file&&!opts.imageBase64&&ans.heard?explicitMemoryFact(ans.heard):null;
+  const spokenNames=audio&&mode.id==='general'&&!opts.file&&!opts.imageBase64&&ans.heard?explicitNamesList(ans.heard):null;
   const proposed = spokenStyle ? [{type:'response_style' as const,...spokenStyle}]
     : advisory ? []
+    : spokenNames ? [{type:'names_save' as const,...spokenNames}]
     : spokenFact ? [{type:'remember' as const,fact:spokenFact}]
     : mode.id==='general'&&!opts.file&&!opts.imageBase64&&isUpdateRequest(asked) ? [{type:'whats_new' as const}]
     : spokenCompound || spokenTemporary || temporary ? turn.actions.filter(a=>a.type!=='response_style') : turn.actions;
@@ -151,6 +164,7 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
   const reply=proposed.length?outcomes.join(' '):turn.reply;
   if(outcomes.length)await speak(reply,undefined,mode.id);
   ensureRemote();
-  if (!advisory && s.memoryEnabled && getSettings().memoryEnabled && !getSettings().privacyMode && memoryRevision===memory.revision()) { try{await memory.turn('user', asked); if(memoryRevision===memory.revision()&&getSettings().memoryEnabled&&!getSettings().privacyMode)await memory.turn('assistant',reply);}catch{outcomes.push('Conversation could not be saved to memory.');} }
+  const source = raw ? 'voice' : opts.text?.trim() ? 'typed' : undefined;
+  if (!advisory && s.memoryEnabled && getSettings().memoryEnabled && !getSettings().privacyMode && memoryRevision===memory.revision()) { try{await memory.turn('user', asked, source); if(memoryRevision===memory.revision()&&getSettings().memoryEnabled&&!getSettings().privacyMode)await memory.turn('assistant',reply,source);}catch{outcomes.push('Conversation could not be saved to memory.');} }
   return { you: asked, alice: reply, outcomes, mode: mode.id, t: Date.now(), via: `${advisory?advisoryLabel(mode.id)+' · ':''}${ans.provider} · ${ans.model}`, ms: ans.ms, sources: ans.sources };
 }

@@ -1,4 +1,4 @@
-import { cannotInterruptOthers } from '../src/wakeWordCore';
+import { cannotInterruptOthers, activationBlocked, wakeRecoveryDelay } from '../src/wakeWordCore';
 
 const check = (name: string, ok: boolean) => {
   if (!ok) throw new Error(`FAIL: ${name}`);
@@ -11,22 +11,53 @@ check('does not hide ordinary capture errors', !cannotInterruptOthers({ error: '
 
 import {VoiceGeneration,canWake,canFollowUp,voiceStopMode} from '../src/voiceLifecycleCore';
 import {goToSleep,isAsleep,isDeepAsleep,wakeUp} from '../src/quiet';
-import { RealtimeReplies, usableVoiceTranscript } from '../src/liveCore';
+import { RealtimeReplies, isPlaybackEcho, usableVoiceTranscript } from '../src/liveCore';
 import { calendarWindow, monthWindow } from '../src/calendarRange';
 import { requestListen, onListenRequest, wake } from '../src/triggers';
 import { explicitMemoryFact } from '../src/actionApprovalCore';
 import { actionReview } from '../src/actionReview';
-import { rosterInput } from '../src/rosterCore';
+import { explicitNamesList, rosterInput, shiftNames } from '../src/rosterCore';
 import { recall } from '../src/recallCore';
+import { calendarMatches, calendarSearchScore, calendarTimes, checkedCalendarChange } from '../src/calendarEventCore';
 
 check('explicit memory requests preserve the proposed fact', explicitMemoryFact('Hey Alice, please remember that the gate opens at 8.') === 'the gate opens at 8.');
 check('memory review does not intercept recall or parking requests', ["Remember what we discussed", "Remember where I parked", "Remember this location as work"].every(t => explicitMemoryFact(t) === null));
 
 const crew = { kind: 'event', roster: 'Open house', date: '2026-12-13', person: ' Alex ', role: 'Host' };
 check('roster requires a valid local date, person and role', rosterInput(crew)?.person === 'Alex' && !rosterInput({ ...crew, date: '2026-02-30' }) && !rosterInput({ ...crew, role: '' }));
+check('a shift crew only needs names and duplicates are collapsed',
+  explicitNamesList('Remember who’s on my shift: Alex, Sam and alex.')?.names.join(',') === 'Alex,Sam' &&
+  explicitMemoryFact('Remember who’s on my shift: Alex, Sam') === null);
+check('RSVP names use the named list without a date or role',
+  explicitNamesList('Save the fundraiser RSVPs: García, Green')?.label === 'the fundraiser RSVPs' &&
+  !explicitNamesList('Who RSVP’d to the fundraiser?') && shiftNames(['  ', 'Sam']) === null);
 const older = { role: 'user' as const, text: 'Pick up the blue truck', t: new Date(2025, 9, 31, 10).getTime() };
 const newer = { ...older, t: new Date(2026, 9, 31, 12).getTime() };
 check('conversation archive searches the exact local day and topic', recall([older, newer], 'truck 2025-10-31')[0] === older && recall([older, newer], '2025-02-30').length === 0);
+check('typed and spoken archive views keep older unclassified records in All', (() => {
+  const typed = { ...older, source:'typed' as const }, voice = { ...newer, source:'voice' as const };
+  return recall([older, typed, voice], 'truck', { source: 'typed' })[0] === typed &&
+    recall([older, typed, voice], 'truck', { source: 'voice' })[0] === voice && recall([older, typed, voice], 'truck').length === 3;
+})());
+check('calendar accepts any meaningful name, even without ranks or exact title',
+  calendarSearchScore('When is Green starting leave?', 'LCpl Green') > 0 &&
+  calendarSearchScore('When does Garcia go on leave?', 'Sgt García Annual Leave') > 0 &&
+  calendarSearchScore('Smith shift', 'Supervisor Smith · swing') > 0 &&
+  calendarSearchScore('Green leave', 'Sgt Smith Annual Leave') === 0);
+const example = { id:'event', calendarId:'work', title:'LCpl Green', allDay:false,
+  startDate:new Date(2026,11,20,9), endDate:new Date(2026,11,20,10) };
+check('calendar writes target exact title, local day and optional start time', (() => {
+  const names = new Map([['work','Work']]);
+  return calendarMatches([example], { title:'Green', date:'2026-12-20' }, names).length === 0 &&
+    calendarMatches([example], { title:'lcpl green', date:'2026-12-20', calendar:'Work', time:'09:00' }, names)[0] === example &&
+    calendarMatches([example], { title:'LCpl Green', date:'2026-12-20', time:'09:30' }, names).length === 0;
+})());
+check('calendar move requires a timezone and preserves the duration', (() => {
+  const change = checkedCalendarChange({ start:'2026-12-20T14:00:00-05:00' });
+  const times = change && calendarTimes(example,change);
+  return !!times && times.end.getTime() - times.start.getTime() === 3600000 &&
+    !checkedCalendarChange({ start:'2026-12-20T14:00:00' }) && !checkedCalendarChange({ start:'2026-02-30T14:00:00Z' });
+})());
 
 void (async () => {
   let valid = true;
@@ -44,6 +75,10 @@ void (async () => {
 
 check('noise-only transcripts do not start a live reply', ['[Music]', '(applause)', '...', 'Thank you for watching.', 'Um.'].every(t => !usableVoiceTranscript(t)));
 check('short replies and other languages count as speech', ['No.', 'Sí.', 'はい', 'Stop listening'].every(usableVoiceTranscript));
+check('only a verbatim multiword playback fragment is ignored as echo',
+  isPlaybackEcho('calendar starts tomorrow morning', 'Your calendar starts tomorrow morning at nine.') &&
+  !isPlaybackEcho('Stop listening', 'You can say stop listening now') &&
+  !isPlaybackEcho('when does the calendar start', 'Your calendar starts tomorrow morning.'));
 const replies = new RealtimeReplies();
 check('only one response starts while reply requests overlap', replies.request() && !replies.request() && !replies.request());
 replies.started('first');
@@ -100,3 +135,7 @@ check('daily review reconciliation retains unrelated alarms and one matching req
 check('daily review denial cancels only owned notifications',!reconcileReview(schedule,requests,false).create&&reconcileReview(schedule,requests,false).cancel.length===3);
 check('daily review change schedules replacement',reconcileReview({...schedule,hour:10},requests,true).create);
 check('daily review invalid hour rejected',!validReview({...schedule,hour:24}));
+
+check('all logged audio activation errors defer recovery', ['Session activation failed','OSStatus error 560557684','com.apple.coreaudio.avfaudio error 2003329396','[InsufficientPriority] Failed to activate audio session, code: 561017449'].every(message=>activationBlocked({error:'audio-capture',message})));
+check('ordinary recognition and network errors do not trigger activation restriction', !activationBlocked({error:'network',message:'Session activation failed'})&&!activationBlocked({error:'no-speech'}));
+check('wake recovery delay increases and is bounded', wakeRecoveryDelay(1)===5000&&wakeRecoveryDelay(2)===10000&&wakeRecoveryDelay(100)===300000);

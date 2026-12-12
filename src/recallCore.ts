@@ -1,6 +1,7 @@
 /** Searching everything you've said to Alice (pure, unit-tested on the PC). */
 import { calendarDate } from './calendarRange';
-export type LogTurn = { t: number; role: 'user' | 'assistant'; text: string };
+export type ConversationSource = 'typed' | 'voice';
+export type LogTurn = { t: number; role: 'user' | 'assistant'; text: string; source?: ConversationSource };
 
 const STOP = new Set(['the', 'a', 'an', 'and', 'or', 'to', 'of', 'in', 'on', 'for', 'about', 'what', 'did', 'i', 'you', 'me', 'my', 'we', 'say', 'said', 'tell', 'told', 'talk', 'talked', 'was', 'is', 'it', 'that', 'this', 'with', 'when', 'do', 'remember']);
 const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9' ]/g, ' ').split(/\s+/).filter((w) => w.length > 1 && !STOP.has(w));
@@ -26,10 +27,11 @@ export function dateRange(q: string, now = new Date()): [number, number] | null 
   return null;
 }
 
-export function recall(log: LogTurn[], query: string, opts: { last?: number; who?: 'user' | 'assistant' | 'any' } = {}, now = new Date()): LogTurn[] {
+export function recall(log: LogTurn[], query: string, opts: { last?: number; who?: 'user' | 'assistant' | 'any'; source?: ConversationSource } = {}, now = new Date()): LogTurn[] {
   const who = opts.who ?? 'any';
   const range = dateRange(query, now);
-  let pool = log.filter((x) => (who === 'any' || x.role === who) && (!range || (x.t >= range[0] && x.t < range[1])));
+  const pool = log.filter((x) => (!opts.source || x.source === opts.source) &&
+    (who === 'any' || x.role === who) && (!range || (x.t >= range[0] && x.t < range[1])));
   if (opts.last) return pool.slice(-opts.last);
   const q = [...new Set(words(query.toLowerCase().replace(isoRange, '').replace(/\b(today|yesterday|last week|this week|last month|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/g, '')))];
   if (!q.length) return pool.slice(-10);

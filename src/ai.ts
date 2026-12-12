@@ -17,7 +17,8 @@ export {DEFAULT_SERVER} from './serverScopeCore';
  */
 const INSTALL = 'alice_install_id'; // legacy default-server installation identity only
 
-export class AIError extends Error {}
+export class AIError extends Error { constructor(message:string,public readonly status?:number){super(message);this.name='AIError';} }
+export const isProviderUnavailable=(e:unknown):boolean=>e instanceof AIError&&[402,429,503].includes(e.status??0);
 export type Source = { title: string; url: string };
 export type AIAnswer = { heard?: string; text: string; provider: string; model: string; ms: number; sources: Source[]; costUsd: number | null };
 
@@ -74,14 +75,14 @@ async function call(path:string,body:unknown,timeoutMs=60000):Promise<any>{
     const r=await fetch(origin+path,{method:'POST',signal:ctl.signal,redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body)});
     const j=await r.json().catch(()=>({}));assertOnline(rev,origin);
     if(r.status===401&&attempt===0){rejected=token;continue;}
-    if(!r.ok)throw new AIError(typeof j.error==='string'?j.error.slice(0,300):'Alice server request failed ('+r.status+').');
+    if(!r.ok)throw new AIError(typeof j.error==='string'?j.error.slice(0,300):'Alice server request failed ('+r.status+').',r.status);
     return j;
    }finally{clearTimeout(timer);activeRequests.delete(ctl);}
   }
   throw new AIError('Installation authentication failed.');
  }catch(e:any){
   assertOnline(rev,origin);
-  if(path!=='/v1/diag')note('ai-error',{path,ms:Date.now()-t0});
+  if(path!=='/v1/diag')note('ai-error',{path,ms:Date.now()-t0,status:e instanceof AIError?e.status:undefined});
   if(!(e instanceof AIError))void checkNet();
   if(e?.name==='AbortError')throw new AIError('Alice took too long to answer. Check the result before trying again.');
   if(e instanceof AIError)throw e;

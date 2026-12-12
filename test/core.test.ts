@@ -787,6 +787,7 @@ check('proactive review independently requires consent',maySuggest({...consent,p
 import {diagnosticSummary} from '../src/diagnosticCore';
 const safeDiag=diagnosticSummary({t:100,k:'js-error',d:{fatal:true,ms:5,msg:'private',stack:'private',extra:{secret:'private'}}});
 check('diagnostic payload strips raw strings and nested data',JSON.stringify(safeDiag)==='{"t":100,"k":"js-error","d":{"fatal":true,"ms":5}}');
+check('diagnostic payload keeps the release run, runtime and embedded flag',JSON.stringify(diagnosticSummary({t:1,k:'app-start',d:{run:166,runtime:2,embedded:false,sha:'abc'}}))===JSON.stringify({t:1,k:'app-start',d:{run:166,runtime:2,embedded:false}}));
 check('diagnostic payload rejects arbitrary category and malformed measurement',diagnosticSummary({t:100,k:'private text'})===null&&diagnosticSummary({t:100,k:'ai-error',d:{ms:'private',count:Infinity}})?.d===undefined);
 
 
@@ -1071,4 +1072,57 @@ import {resolveContact,safePhone,timerSeconds,futureAlarm,selectCancellation,sam
  check('explicit bulk cancels Alice timer and alarm only',all.kind==='found'&&all.value.length===2);
  check('changed notification target invalidates approval',!sameCancellation(t,{...t,title:'Changed'}));
  check('offline cancellation preserves alarm scope',(parseOffline('cancel all alarms') as any)?.action?.kind==='alarm'&&(parseOffline('cancel all alarms') as any)?.action?.all===true&&(parseOffline('cancel my timer') as any)?.action?.all===false);
+}
+
+import {RepairLedger} from '../src/repairCore';
+import {diagnosticRequest,problemRegister} from '../src/problemCore';
+{
+ const l=new RepairLedger(1000);
+ check('repair ledger prevents overlapping attempts',l.begin('wake',1000)&&!l.begin('wake',1001));
+ check('repair failure applies cooldown',l.finish('wake','failed',2000)?.next===4000&&!l.begin('wake',3999));
+ check('verified repair resets failure count',l.begin('wake',4000)&&l.finish('wake','verified',5000)?.failures===0);
+ check('duplicate completion ignored',l.finish('wake','failed',5001)===null);
+ check('diagnostics recognize natural complaints',diagnosticRequest("why aren't you listening to me")==='audio'&&diagnosticRequest("you wouldn't stop talking")==='interruption'&&diagnosticRequest("you keep cutting out")==='connection');
+ check('diagnostic command routes locally',(parseOffline('work on your problems') as any)?.action?.type==='self_check');
+ check('diagnostics exclude instructional questions',diagnosticRequest('how do I fix yourself')===null);
+ const p=problemRegister([{t:1,k:'wake-error'},{t:2,k:'wake-bg-blocked'},{t:3,k:'user-report',d:{text:'calendar event failed'}}]);
+ check('problem register consolidates repeated failures',p.length===2&&p.find(x=>x.code==='wake-audio')?.count===2);
+}
+
+import {emptyCheckpoint,recoverCheckpoint,beginProbe,finishProbe} from '../src/diagnosticCheckpoint';
+{
+ const initial=emptyCheckpoint();
+ const running=beginProbe(initial,'calendar')!;
+ check('diagnostic checkpoint marks active probe before execution',running.active==='calendar');
+ check('diagnostic checkpoint disallows simultaneous probes',beginProbe(running,'microphone')===null);
+ const restarted=recoverCheckpoint(JSON.parse(JSON.stringify(running)));
+ check('interrupted check is detected after simulated restart',restarted.interrupted==='calendar'&&restarted.state.active===null);
+ check('interrupted component is quarantined',beginProbe(restarted.state,'calendar')===null);
+ const next=beginProbe(restarted.state,'contacts')!;
+ check('other components remain available',next.active==='contacts');
+ check('completed probe clears checkpoint without quarantine',!finishProbe(next,'contacts').quarantined.includes('contacts'));
+ check('timed-out probe is isolated',finishProbe(next,'contacts',true).quarantined.includes('contacts'));
+ check('unknown persisted probe names are ignored',recoverCheckpoint({active:'invalid',quarantined:['calendar','invalid','calendar']}).state.quarantined.join(',')==='calendar');
+}
+
+import {localCommand as repairCommand} from '../src/localCommandCore';
+check('self diagnostics use local execution',repairCommand('run self-diagnostics')?.type==='self_check');
+check('repair history uses real status action',repairCommand('So, did you fix everything?')?.type==='repair_status');
+check('negative repair requests do not execute',repairCommand("don't fix yourself")===null);
+
+{
+ const persisted=new RepairLedger(1000);
+ check('repair record begins before execution',persisted.begin('wake',1000));
+ const restored=new RepairLedger(1000);
+ restored.restore(JSON.parse(JSON.stringify(persisted.snapshot())),2000);
+ check('interrupted repair is not considered successful',restored.snapshot()[0]?.outcome==='deferred');
+ check('restart preserves recovery cooldown',!restored.begin('wake',2999));
+ check('restart allows later recovery',restored.begin('wake',3000));
+ check('old asynchronous completion cannot overwrite new repair',restored.finish('wake','verified',3100,1)===null);
+ check('current repair outcome accepted',restored.finish('wake','failed',3200,2)?.failures===1);
+ const reopened=new RepairLedger(1000);
+ reopened.restore(restored.snapshot(),3300);
+ check('failed repair count survives restart',reopened.snapshot()[0]?.failures===1);
+ reopened.restore([{component:'unknown',outcome:'verified',attempts:1,failures:0,last:5000,next:6000}],5000);
+ check('invalid saved repair components ignored',reopened.snapshot().length===1);
 }

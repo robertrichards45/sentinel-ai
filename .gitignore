@@ -45,3 +45,6 @@ dist-check/
 *.ipa
 .env*
 
+
+# Public certificate that verifies over-the-air updates (the private key lives only in GitHub secrets)
+!ota/certificate.pem

@@ -3,6 +3,7 @@ import {isolated} from './contextScopeCore';
 import * as core from './memoryCore';
 import { logTurn, wipeLog } from './convoLog';
 import { getSettings,contextRevision,onSettings } from './settings';
+import type { ConversationSource } from './recallCore';
 
 let state: core.MemoryState = core.EMPTY;
 let revision = 0;
@@ -35,7 +36,7 @@ export const memory = {
   forget(match: string,guard?:()=>boolean) { return queue(async()=>{if(guard&&!guard())throw Error('Memory approval expired. Nothing was removed.');const r=core.forget(state,match);if(r.removed){invalidate();await save(r.state);}return r.removed;}); },
   note(text: string, image?: string,guard?:()=>boolean) { return queue(async()=>{if(guard&&!guard())throw Error('Note approval expired. Nothing was saved.');await save(core.addNote(state,text,Date.now(),image));}); },
   deleteNote(id: string) { return queue(async()=>{invalidate();await save({...state,learnAfter:Date.now(),notes:state.notes.filter(n=>n.id!==id)});}); },
-  turn(role: core.Turn['role'], text: string) { const scope=contextRevision();return queue(async()=>{if(scope!==contextRevision()||isolated(getSettings())||!getSettings().memoryEnabled||getSettings().privacyMode)return;await save(core.addTurn(state,role,text));if(scope===contextRevision()&&!isolated(getSettings()))await logTurn(role,text);}); },
+  turn(role: core.Turn['role'], text: string, source?: ConversationSource) { const scope=contextRevision();return queue(async()=>{if(scope!==contextRevision()||isolated(getSettings())||!getSettings().memoryEnabled||getSettings().privacyMode)return;await save(core.addTurn(state,role,text));if(scope===contextRevision()&&!isolated(getSettings()))await logTurn(role,text,source);}); },
   clearHistory() { return queue(async()=>{invalidate();await save({...state,history:[],learnAfter:Date.now()});await wipeLog();}); },
   /** Privacy: wait for previous writes before clearing so deleted records cannot reappear. */
   wipeAll() { return queue(async()=>{invalidate();await wipeLog();deleteFile('memory.json');state=core.EMPTY;loadError=null;loaded=true;publish();}); },
