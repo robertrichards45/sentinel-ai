@@ -58,3 +58,28 @@ export function calendarTimes(event: CalendarRow, change: CalendarChange) {
   const end = change.end ? Date.parse(change.end) : start + oldEnd - oldStart;
   return Number.isFinite(start) && Number.isFinite(end) && end > start ? { start: new Date(start), end: new Date(end) } : null;
 }
+
+/** The phone's IANA time zone, or null when the platform can't say. */
+export function phoneTimeZone(): string | null {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || null; } catch { return null; }
+}
+
+const zoneName = (zone: string, at: Date) => {
+  try {
+    return new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'short' }).formatToParts(at)
+      .find(p => p.type === 'timeZoneName')?.value ?? null;
+  } catch { return null; }
+};
+
+/** Notes when a timed event was set in another time zone, so a converted time isn't mistaken for the original. */
+export function eventZoneNote(eventZone: string | null | undefined, phoneZone: string | null, start: Date, allDay: boolean): string {
+  if (allDay || !eventZone || !phoneZone || eventZone === phoneZone || !Number.isFinite(start.getTime())) return '';
+  const theirs = zoneName(eventZone, start), ours = zoneName(phoneZone, start);
+  if (!theirs || !ours || theirs === ours) return '';
+  const local = new Intl.DateTimeFormat('en-US', { timeZone: eventZone, hour: 'numeric', minute: '2-digit' }).format(start);
+  return ` (set for ${local} ${theirs})`;
+}
+
+/** Line telling the reader which clock the listed times use. */
+export const phoneZoneLine = (zone: string | null) =>
+  zone ? `Times are shown in this phone's time zone (${zone}).` : 'Times are shown in this phone\'s time zone.';

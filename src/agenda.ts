@@ -1,7 +1,7 @@
 /** What's coming up: calendar events and unfinished reminders for the next few days, spoken naturally. */
 import * as Calendar from 'expo-calendar';
 import { calendarWindow } from './calendarRange';
-import { calendarSearchScore } from './calendarEventCore';
+import { calendarSearchScore, eventZoneNote, phoneTimeZone, phoneZoneLine } from './calendarEventCore';
 
 const day = (d: Date) => {
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -59,15 +59,20 @@ export async function calendarAnswer(from?: string, through?: string, query?: st
     if (!permission.granted) return 'Calendar access is needed. Open Home, then Manage calendar to check access.';
     const calendars = await Calendar.getCalendars(Calendar.EntityTypes.EVENT);
     const names = new Map(calendars.map(c => [c.id, c.title]));
+    // Say which calendars were read, so a miss isn't mistaken for a complete answer (AL-64-05).
+    if (!calendars.length) return 'No calendars are visible to Alice on this phone. Calendars from accounts that aren\'t added in iPhone Settings → Calendar → Accounts can\'t be read.';
+    const titles = [...new Set(calendars.map(c => c.title || 'Untitled calendar'))];
+    const checked = `Checked ${calendars.length} calendar${calendars.length === 1 ? '' : 's'} on this phone: ${titles.slice(0, 8).join(', ')}${titles.length > 8 ? ` and ${titles.length - 8} more` : ''}. Calendars from accounts not added to the iPhone aren't included.`;
     const term = query?.trim();
     const events = (calendars.length ? await Calendar.listEvents(calendars, window.start, window.end) : [])
       .map(event => ({ event, score: term ? calendarSearchScore(term, event.title || '', event.location, names.get(event.calendarId), event.notes) : 1 }))
       .filter(row => row.score > 0)
       .sort((a, b) => b.score - a.score || new Date(a.event.startDate).getTime() - new Date(b.event.startDate).getTime())
       .map(row => row.event);
-    if (!events.length) return from ? 'No matching events on the calendars available on this phone for those dates.'
-      : 'No matching events in the next 120 days. Give a specific date range to check earlier or later events.';
+    if (!events.length) return (from ? 'No matching events for those dates.'
+      : 'No matching events in the next 120 days. Give a specific date range to check earlier or later events.') + ' ' + checked;
     const date = (value: string | Date) => new Date(value).toLocaleDateString([], { dateStyle: 'full' });
+    const zone = phoneTimeZone();
     const rows = events.slice(offset, offset + 20).map(e => {
       const start = new Date(e.startDate), end = new Date(e.endDate);
       const inclusiveEnd = e.allDay && end.getHours() === 0 && end.getMinutes() === 0 && end.getTime() > start.getTime()
@@ -76,11 +81,12 @@ export async function calendarAnswer(from?: string, through?: string, query?: st
       const endLabel = !Number.isFinite(end.getTime()) || end <= start ? '' : e.allDay
         ? (inclusiveEnd.toDateString() === start.toDateString() ? '' : ` through ${date(inclusiveEnd)}`)
         : ` to ${end.toDateString() === start.toDateString() ? '' : date(end) + ' at '}${time(end)}`;
-      return `${startLabel}${endLabel} · ${e.title || 'Untitled event'} · ${names.get(e.calendarId) ?? 'Calendar'}`;
+      const zoneNote = eventZoneNote(e.timeZone, zone, start, !!e.allDay);
+      return `${startLabel}${endLabel}${zoneNote} · ${e.title || 'Untitled event'} · ${names.get(e.calendarId) ?? 'Calendar'}${e.recurrenceRule ? ' · repeats' : ''}`;
     });
     const next = offset + rows.length;
     const output = [`${events.length} event(s) found${from ? '' : ' in the next 120 days'}. Showing ${rows.length ? offset + 1 : 0}–${next}.`, ...rows,
-      next < events.length ? `More events available. Use offset ${next} for the next page.` : ''];
+      next < events.length ? `More events available. Use offset ${next} for the next page.` : '', phoneZoneLine(zone), checked];
     if (details || attendees) {
       if (events.length !== 1) output.push('More than one event matches. Ask which event the user means before reading its details.');
       else {

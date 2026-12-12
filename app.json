@@ -7,6 +7,13 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#05060F",
+    "runtimeVersion": "2",
+    "updates": {
+      "url": "https://alice-server-production-4be3ccd5.up.railway.app/ota/manifest",
+      "enabled": true,
+      "checkAutomatically": "NEVER",
+      "fallbackToCacheTimeout": 0
+    },
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.robert.sentinelai",
