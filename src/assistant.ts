@@ -1,4 +1,4 @@
-import {parseStyleChange,responsePolicy,splitStyleRequest} from './responseStyleCore';
+import {parseStyleChange,responsePolicy,splitStyleRequest,temporaryStyle,effectiveStyle} from './responseStyleCore';
 import { respond, transcribe, transcribeAudio, audioOf, Source, Attachment,connectionRevision,isProviderUnavailable } from './ai';
 import { parseAssistantTurn, ACTION_SCHEMA_PROMPT } from './intents';
 import { runAction, byVoice } from './actions';
@@ -84,9 +84,10 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
   if(!raw&&!opts.imageBase64&&!opts.file&&mode.id==='general'&&isCommandCenterRequest(you)){
     const result=await localReviewText();ensureCurrent();await speak(result,undefined,mode.id,true);return {you,alice:result,outcomes:[],mode:mode.id,t:Date.now(),via:'On-device review'};
   }
-  const styleChange=!raw&&!opts.imageBase64&&!opts.file&&mode.id!=='translator'?parseStyleChange(you):null;
+  const temporary=!raw&&!opts.imageBase64&&!opts.file&&mode.id!=='translator'?temporaryStyle(you):null;
+  const styleChange=!temporary&&!raw&&!opts.imageBase64&&!opts.file&&mode.id!=='translator'?parseStyleChange(you):null;
   if(styleChange){const result=await runAction({type:'response_style',...styleChange});ensureCurrent();await speak(result,undefined,mode.id,true);return {you,alice:result,outcomes:[],mode:mode.id,t:Date.now(),via:'On-device preference'};}
-  const compound=!raw&&!opts.imageBase64&&!opts.file&&mode.id!=='translator'?splitStyleRequest(you):null;
+  const compound=!temporary&&!raw&&!opts.imageBase64&&!opts.file&&mode.id!=='translator'?splitStyleRequest(you):null;
   if(compound){
     await runAction({type:'response_style',...compound.change});ensureCurrent();
     you=compound.request;
@@ -119,7 +120,8 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
     return { you, alice: out.text, outcomes: [], mode: mode.id, t: Date.now(), via: `${out.provider} · ${out.model}`, ms: out.ms };
   }
 
-  const instructions = [mode.prompt,responsePolicy(getSettings().responseStyle,getSettings().responseLength),advisory?ADVISORY_GUARD:'', selfKnowledge(), advisory?'Return one JSON object with reply text and an empty actions array.':ACTION_SCHEMA_PROMPT, !advisory && s.memoryEnabled && vocabHint(200) ? `Names and words this user often says; if what you hear sounds close to one, it is that one: ${vocabHint(200)}.` : '', `Available modes: ${allModes().map((m) => m.id).join(', ')}`, s.memoryEnabled && !advisory ? memory.prompt(you) : `Current local time: ${new Date().toString()}`].join('\n\n');
+  const effective=effectiveStyle(getSettings(),temporary);
+  const instructions = [mode.prompt,responsePolicy(effective.style,effective.length),temporary?'This is a one-answer style override. Answer the actual request, including expanding the preceding answer when asked; do not save a preference or merely acknowledge the instruction.':'',advisory?ADVISORY_GUARD:'', selfKnowledge(), advisory?'Return one JSON object with reply text and an empty actions array.':ACTION_SCHEMA_PROMPT, !advisory && s.memoryEnabled && vocabHint(200) ? `Names and words this user often says; if what you hear sounds close to one, it is that one: ${vocabHint(200)}.` : '', `Available modes: ${allModes().map((m) => m.id).join(', ')}`, s.memoryEnabled && !advisory ? memory.prompt(you) : `Current local time: ${new Date().toString()}`].join('\n\n');
   const history = s.memoryEnabled && !advisory ? memory.history().map((h) => ({ role: h.role, text: h.text })) : [];
   const question = you || (audio ? '' : opts.file ? `Read "${opts.file.name}" to me and tell me what it is.` : mode.wantsImage ? 'What do you see?' : '');
   ensureCurrent();
@@ -140,8 +142,9 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
   if (stopped) return stopped;
 
   const outcomes: string[] = [];
-  const spokenStyle=audio&&!opts.file&&!opts.imageBase64?parseStyleChange(asked):null;
-  const spokenCompound=audio&&!opts.file&&!opts.imageBase64?splitStyleRequest(asked):null;
+  const spokenTemporary=audio&&!opts.file&&!opts.imageBase64?temporaryStyle(asked):null;
+  const spokenStyle=!spokenTemporary&&audio&&!opts.file&&!opts.imageBase64?parseStyleChange(asked):null;
+  const spokenCompound=!spokenTemporary&&audio&&!opts.file&&!opts.imageBase64?splitStyleRequest(asked):null;
   if(spokenCompound){await runAction({type:'response_style',...spokenCompound.change},context);ensureRemote();}
   const spokenFact=audio&&mode.id==='general'&&!opts.file&&!opts.imageBase64&&ans.heard?explicitMemoryFact(ans.heard):null;
   const spokenNames=audio&&mode.id==='general'&&!opts.file&&!opts.imageBase64&&ans.heard?explicitNamesList(ans.heard):null;
@@ -150,7 +153,7 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
     : spokenNames ? [{type:'names_save' as const,...spokenNames}]
     : spokenFact ? [{type:'remember' as const,fact:spokenFact}]
     : mode.id==='general'&&!opts.file&&!opts.imageBase64&&isUpdateRequest(asked) ? [{type:'whats_new' as const}]
-    : spokenCompound ? turn.actions.filter(a=>a.type!=='response_style') : turn.actions;
+    : spokenCompound || spokenTemporary || temporary ? turn.actions.filter(a=>a.type!=='response_style') : turn.actions;
   if(!proposed.length&&turn.reply)await speak(mode.speakFull||opts.file?turn.reply:turn.reply.slice(0,1200),undefined,mode.id);
   for (const a of proposed) {
     ensureRemote();

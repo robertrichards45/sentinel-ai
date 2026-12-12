@@ -1,4 +1,4 @@
-import {responsePolicy,personalityDelivery,parseStyleChange,splitStyleRequest,styleConfirmation,type StyleChange} from './responseStyleCore';
+import {responsePolicy,personalityDelivery,parseStyleChange,splitStyleRequest,temporaryStyle,effectiveStyle,styleConfirmation,type StyleChange} from './responseStyleCore';
 import { note } from './diary';
 import { whenSleeping, goToSleep,isAsleep } from './quiet';
 
@@ -353,8 +353,10 @@ class LiveSession {
     });
   }
 
+  private oneAnswerStyle:StyleChange|null=null;
   private setupMessage(url = '') {
     const s = getSettings();
+    const effective=effectiveStyle(s,this.role==='chat'?this.oneAnswerStyle:null);
     const mode = allModes().find((m) => m.id === this.sessionMode) ?? allModes()[0];
     const voice = NATURAL.includes((s.modeVoices[mode.id] || s.voice)) ? (s.modeVoices[mode.id] || s.voice) : 'Sulafat';
     const tone = VOICE_STYLES.find((v) => v.id === s.voiceStyle);
@@ -365,12 +367,13 @@ class LiveSession {
     } };
     const prompt = [
       mode.prompt,
-      mode.id==='translator'?'':responsePolicy(s.responseStyle,s.responseLength),
+      mode.id==='translator'?'':responsePolicy(effective.style,effective.length),
+      this.oneAnswerStyle?'This override applies to the current answer only. Answer the actual request; do not save the preference.':'',
       isAdvisoryMode(mode.id)?ADVISORY_GUARD:'',
       selfKnowledge(),
       `What you can do (short): ${CAPABILITIES_SPOKEN}`,
       tone && tone.id !== 'natural' ? `Your speaking voice: ${tone.style}.` : '',
-      mode.id==='translator'?'':personalityDelivery(s.responseStyle)+' This delivery instruction overrides conflicting preset emotional style, but preserves the selected voice identity and accent.',
+      mode.id==='translator'?'':personalityDelivery(effective.style)+' This delivery instruction overrides conflicting preset emotional style, but preserves the selected voice identity and accent.',
       mode.id === 'translator' ? '' : 'Always speak English unless the user clearly speaks to you in another language or asks you to translate.',
       'This is a live spoken conversation. Default to a short direct answer unless the user requests detail. Do not repeat the question or add unnecessary closing remarks. Follow explicit answer length preferences. The user can interrupt you.',
       mode.id === 'translator' ? `You are a live two-way interpreter between English and ${s.translateTo}. When you hear English, say it in ${s.translateTo}. When you hear ${s.translateTo} (or any language other than English), say it in English. Speak ONLY the translation, in the first person, with the speaker's tone; no commentary. If the user says "stop translating", call the translator tool with on:false.` : '',
@@ -554,6 +557,7 @@ class LiveSession {
     }
     if (sc.turnComplete) {
       this.toolsThisTurn = {};
+      this.oneAnswerStyle = null;
       this.turnDone = true;
       this.drainPlayback();
       if (this.muted) { this.muted = false; this.aliceBuf = ''; }
@@ -715,7 +719,8 @@ class LiveSession {
           this.ws?.send(JSON.stringify({ type: 'conversation.item.delete', item_id: id }));
           return;
         }
-        const change=this.role==='chat'&&this.sessionMode!=='translator'?(parseStyleChange(this.youBuf)??splitStyleRequest(this.youBuf)?.change):null;
+        this.oneAnswerStyle=this.role==='chat'&&this.sessionMode!=='translator'?temporaryStyle(this.youBuf):null;
+        const change=!this.oneAnswerStyle&&this.role==='chat'&&this.sessionMode!=='translator'?(parseStyleChange(this.youBuf)??splitStyleRequest(this.youBuf)?.change):null;
         this.flushYou();
         this.cutOff();
         const epoch=this.epoch,ws=this.ws;
@@ -751,6 +756,7 @@ class LiveSession {
         this.drainPlayback();
         if (this.muted) { this.muted = false; this.aliceBuf = ''; }
         this.flushYou(); this.flushAlice();
+        if (!next)this.oneAnswerStyle=null;
         if (next) this.requestOpenAIReply();
         else if (!this.pending && this.state !== 'listening') this.set('listening');
         return;
@@ -805,6 +811,7 @@ class LiveSession {
         const result='Not done: the user did not ask for translation. Stay in English.';ledger.finish(c.id,result);functionResponses.push({id:c.id,name:c.name,response:{result}});
         continue;
       }
+      if(c.name==='response_style'&&(this.oneAnswerStyle||temporaryStyle(this.youBuf||this.lines.filter(l=>l.who==='you')[0]?.text||''))){const result='This is a one-answer instruction. Do not save it; answer the current request.';ledger.finish(c.id,result);functionResponses.push({id:c.id,name:c.name,response:{result}});continue;}
       const args=c.args??{};
       const a = typeof args==='object'&&!Array.isArray(args)&&!Object.prototype.hasOwnProperty.call(args,'type')?validateAction({...args,type:c.name},modes) as Action|null:null;
       let result: string;
@@ -837,7 +844,8 @@ class LiveSession {
     if (log && this.stopFromTranscript(text)) return true;
     if (this.ws?.readyState !== 1 || !text.trim() || this.stopping || getSettings().privacyMode) return false;
     if (log && this.reviewMemoryFact(text.trim())) return true;
-    const change=log&&this.role==='chat'&&this.sessionMode!=='translator'?(parseStyleChange(text)??splitStyleRequest(text)?.change):null;
+    if(log)this.oneAnswerStyle=this.role==='chat'&&this.sessionMode!=='translator'?temporaryStyle(text):null;
+    const change=!this.oneAnswerStyle&&log&&this.role==='chat'&&this.sessionMode!=='translator'?(parseStyleChange(text)??splitStyleRequest(text)?.change):null;
     this.requestedSource = source;
     if (log) {
       this.ev.line({ who:'you', text:text.trim(), t:Date.now() });
@@ -861,7 +869,7 @@ class LiveSession {
     if (this.provider === 'openai') {
       this.ws.send(JSON.stringify({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: text.trim() }] } }));
       this.requestOpenAIReply();
-    } else this.ws.send(JSON.stringify({ realtimeInput: { text: text.trim() } }));
+    } else this.ws.send(JSON.stringify({ realtimeInput: { text: text.trim()+(this.oneAnswerStyle?'\nFor this answer only: '+responsePolicy(effectiveStyle(getSettings(),this.oneAnswerStyle).style,effectiveStyle(getSettings(),this.oneAnswerStyle).length)+' Do not save this preference.':'') } }));
     return true;
   }
 
@@ -903,6 +911,7 @@ class LiveSession {
   }
 
   async stop() {
+    this.oneAnswerStyle=null;
     if(this.closing)return this.closing;
     this.stopping=true;this.epoch++;this.toolEpoch++;
     this.partialYou = ''; this.partialItem = undefined;
