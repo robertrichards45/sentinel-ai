@@ -10,7 +10,7 @@
 //   POST /v1/places       {q, lat, lon}                         -> {places: [{name, address, lat, lon}]}  nearest first
 //   POST /v1/read         {url}                                 -> {title, text}  readable text of a public web page
 //   GET  /v1/status       (token) -> today's usage + routing (no secrets)
-//   GET  /ota/manifest    Expo Updates protocol: newest signed code update for the phone's runtime (see ota.mjs)
+//   GET  /ota/manifest    Expo Updates protocol: newest code update for the phone's runtime (see ota.mjs)
 import { createServer } from 'node:http';
 import {ownerAuthorized} from './ownerDevelopment.mjs';
 import {developmentQueue} from './developmentQueue.mjs';

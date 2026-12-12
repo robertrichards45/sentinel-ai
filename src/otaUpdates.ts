@@ -1,6 +1,6 @@
 /**
- * Over-the-air code updates from the Alice server (expo-updates, signed in CI, verified on the phone against
- * ota/certificate.pem). Only JavaScript and images change this way; native changes still need a new install.
+ * Over-the-air code updates from the Alice server (expo-updates; signing is optional, see docs/OTA_UPDATES.md).
+ * Only JavaScript and images change this way; native changes still need a new install.
  * Checks run at launch and when Alice comes to the foreground at most every 6 hours, never in Privacy or
  * Isolated mode. A downloaded update starts on the next launch, or now from Settings → App updates.
  */

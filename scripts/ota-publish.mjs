@@ -1,12 +1,13 @@
-// Builds Alice's signed over-the-air code update from `npx expo export` output.
+// Builds Alice's over-the-air code update from `npx expo export` output.
 //
 //   node scripts/ota-publish.mjs <export-dir> <expo-config.json> <out-dir>
-//   env: OTA_PRIVATE_KEY (PEM, from the ALICE_OTA_PRIVATE_KEY GitHub secret), GITHUB_REPOSITORY, GITHUB_RUN_NUMBER, GITHUB_SHA
+//   env: GITHUB_REPOSITORY, GITHUB_RUN_NUMBER, GITHUB_SHA; OTA_PRIVATE_KEY only when signing is on
 //
 // For each platform it writes ota-<platform>-<runtimeVersion>.json ({manifest, signature, keyid}) plus every bundle
 // and image the manifest names, renamed to <sha256>.<ext> so they can sit flat in one GitHub release.
-// The manifest is signed here, in CI, so the Alice server never needs the private key: the app checks the
-// signature against ota/certificate.pem (built into the app) and refuses anything else.
+// Signing is on when app.json's updates block names a codeSigningCertificate. Then the manifest is signed here,
+// in CI, with the ALICE_OTA_PRIVATE_KEY secret, and the app refuses anything that doesn't verify. With signing off
+// (the current setting, see docs/OTA_UPDATES.md) signature and keyid are null.
 import {createHash,createPrivateKey,createPublicKey,sign,verify,X509Certificate} from 'node:crypto';
 import {copyFileSync,existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
@@ -15,19 +16,22 @@ const [exportDir,configPath,outDir]=process.argv.slice(2);
 if(!exportDir||!configPath||!outDir)throw Error('usage: ota-publish.mjs <export-dir> <expo-config.json> <out-dir>');
 const repo=process.env.GITHUB_REPOSITORY,run=Number(process.env.GITHUB_RUN_NUMBER),sha=process.env.GITHUB_SHA??'';
 if(!/^[\w.-]+\/[\w.-]+$/.test(repo??'')||!Number.isSafeInteger(run)||run<=0||!/^[a-f0-9]{40}$/.test(sha))throw Error('Missing or invalid GitHub build identity');
-const pem=process.env.OTA_PRIVATE_KEY;
-if(!pem)throw Error('OTA_PRIVATE_KEY is not set');
-
-const app=JSON.parse(readFileSync('app.json','utf8')).expo;
+const app=JSON.parse(readFileSync(process.env.OTA_APP_JSON||'app.json','utf8')).expo; // OTA_APP_JSON: tests only
 const runtimeVersion=app.runtimeVersion;
 if(typeof runtimeVersion!=='string'||!/^[A-Za-z0-9._-]{1,64}$/.test(runtimeVersion))throw Error('app.json runtimeVersion must be a plain string like "1"');
 
-// The secret must match the certificate inside the app, or every phone would reject the update.
-const key=createPrivateKey(pem);
-const cert=new X509Certificate(readFileSync(process.env.OTA_CERTIFICATE||'ota/certificate.pem')); // OTA_CERTIFICATE: tests only
-const probe=Buffer.from('alice-ota-key-check');
-if(!verify('sha256',probe,cert.publicKey,sign('sha256',probe,key)))throw Error('ALICE_OTA_PRIVATE_KEY does not match ota/certificate.pem');
-if(createPublicKey(key).export({type:'spki',format:'der'}).compare(cert.publicKey.export({type:'spki',format:'der'}))!==0)throw Error('Signing key and certificate differ');
+const certPath=app.updates?.codeSigningCertificate;
+let key=null;
+if(certPath){
+ // The secret must match the certificate inside the app, or every phone would reject the update.
+ const pem=process.env.OTA_PRIVATE_KEY;
+ if(!pem)throw Error('Signing is on in app.json but OTA_PRIVATE_KEY is not set');
+ key=createPrivateKey(pem);
+ const cert=new X509Certificate(readFileSync(process.env.OTA_CERTIFICATE||certPath)); // OTA_CERTIFICATE: tests only
+ const probe=Buffer.from('alice-ota-key-check');
+ if(!verify('sha256',probe,cert.publicKey,sign('sha256',probe,key)))throw Error('ALICE_OTA_PRIVATE_KEY does not match '+certPath);
+ if(createPublicKey(key).export({type:'spki',format:'der'}).compare(cert.publicKey.export({type:'spki',format:'der'}))!==0)throw Error('Signing key and certificate differ');
+}
 
 const metadata=JSON.parse(readFileSync(join(exportDir,'metadata.json'),'utf8'));
 const expoClient=JSON.parse(readFileSync(configPath,'utf8'));
@@ -61,10 +65,10 @@ for(const platform of ['ios','android']){
  const assets=(files.assets??[]).map(a=>asset(a.path,String(a.ext??'').toLowerCase(),false));
  const id=uuidFrom(createHash('sha256').update([sha,run,platform,runtimeVersion,launchAsset.hash,...assets.map(a=>a.hash)].join('\n')).digest('hex'));
  const manifest=JSON.stringify({id,createdAt,runtimeVersion,launchAsset,assets,metadata:{},extra:{expoClient,alice:{sha,run}}});
- const signature=sign('sha256',Buffer.from(manifest,'utf8'),key).toString('base64');
+ const signature=key?sign('sha256',Buffer.from(manifest,'utf8'),key).toString('base64'):null;
  const name=`ota-${platform}-${runtimeVersion}.json`;
- writeFileSync(join(outDir,name),JSON.stringify({manifest,signature,keyid:'main'}));
+ writeFileSync(join(outDir,name),JSON.stringify({manifest,signature,keyid:key?'main':null}));
  written.push(`${name} (${assets.length} assets, update ${id})`);
 }
 writeFileSync(join(outDir,'ota-build.txt'),`Source commit: ${sha}\nBuild run: ${run}\nRuntime version: ${runtimeVersion}\n`);
-console.log('Prepared '+tag+': '+written.join('; '));
+console.log('Prepared '+(key?'signed':'unsigned')+' '+tag+': '+written.join('; '));
