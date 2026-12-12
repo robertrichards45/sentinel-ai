@@ -52,5 +52,6 @@ check('diagnostic requests coalesce and release guard',repair.includes('if(diagn
 check('diagnostics defer active audio probes and repair',repair.includes("if(activeVoice())ok.push")&&repair.includes("if (activeVoice()) {did.push")&&repair.includes("if (!activeVoice() && glasses.wantsConnection"));
 check('diagnostic probes bounded and errors handled',repair.includes('Promise.race')&&repair.includes("note('self-check-error')"));
 check('Gemini clears one-answer style at turn end',live.includes('this.toolsThisTurn = {};\n      this.oneAnswerStyle = null;'));
+check('settings load quarantines corrupt files and restores the last good copy',src('settings.ts').includes("readJsonRecovering('settings.json', DEFAULTS)")&&src('storage.ts').includes('quarantineName(name)')&&src('screens/Settings.tsx').includes('settingsRecovery()'));
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exitCode = fails ? 1 : 0;
