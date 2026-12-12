@@ -34,11 +34,14 @@ export function controlConfirmed(command: string, before: PlayerState | null, af
     case 'pause': case 'stop': return after.state !== 'playing';
     case 'resume': case 'restart': return after.state === 'playing';
     // Skipping past the last song stops the player; going back early in a song may restart the same one.
-    case 'next': return !!before && (after.title !== before.title || after.state !== before.state);
-    case 'previous': return after.state === 'playing' || (!!before && after.title !== before.title);
+    case 'next': return !!before && (!sameTrack(after, before) || after.state !== before.state);
+    case 'previous': return after.state === 'playing' || (!!before && !sameTrack(after, before));
     default: return null;
   }
 }
+
+/** Same song: title, artist and album all match (a live and a studio version share a title). */
+const sameTrack = (a: PlayerState, b: PlayerState) => a.title === b.title && a.artist === b.artist && a.album === b.album;
 
 /** Playback started when the player is playing something. */
 export const playbackConfirmed = (after: PlayerState | null) => !!after && after.state === 'playing' && !!after.title;
