@@ -92,7 +92,7 @@ export const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://x');
   const ip = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '').split(',')[0].trim();
   try {
-    if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true, providers: Object.keys(PROVIDERS).filter(hasKey), mock: config.mock, photoReview: true });
+    if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true, providers: Object.keys(PROVIDERS).filter(hasKey), mock: config.mock, photoReview: true, version: { sha: /^[a-f0-9]{40}$/.test(process.env.RAILWAY_GIT_COMMIT_SHA ?? '') ? process.env.RAILWAY_GIT_COMMIT_SHA : null } });
 
     if (url.pathname.startsWith('/ota/') && await handleOta(req, res, url)) return;
 

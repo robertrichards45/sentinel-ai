@@ -8,7 +8,8 @@ import { readJson, writeJson } from './storage';
 import { getSettings,contextRevision,onSettings } from './settings';
 import {Platform} from 'react-native';
 import {BUILD_IDENTITY} from './buildIdentity';
-import {parseRelease,updateReport,shaValid,installedBuildKey,installationNews,SeenBuild} from './updateStatusCore';
+import {parseRelease,updateReport,shaValid,installedBuildKey,installationNews,SeenBuild,gatewayReport} from './updateStatusCore';
+import {healthUrl} from './ai';
 import {isolated} from './contextScopeCore';
 import {checkCodeUpdate,otaStatusText} from './otaUpdates';
 
@@ -178,10 +179,11 @@ export async function checkReleaseStatus():Promise<string>{
   }catch{return null;}
  };
  try{
-  const [release,main]=await Promise.all([fetchJson('releases/latest'),fetchJson('commits/main')]);
+  const health=async()=>{try{const u=healthUrl();if(!u||!valid())return null;const r=await fetch(u,{signal:ctl.signal,redirect:'error',cache:'no-store'});return r.ok?await r.json():null;}catch{return null;}};
+  const [release,main,gateway]=await Promise.all([fetchJson('releases/latest'),fetchJson('commits/main'),health()]);
   if(!valid())return installed()+' Update check cancelled.';
   if(Platform.OS!=='ios'&&Platform.OS!=='android')return installed()+' Native release comparison is unavailable on this platform.';
   void checkCodeUpdate(); // also look for an over-the-air code update; it downloads in the background
-  return updateReport(appVersion(),Application.nativeBuildVersion??null,identity,parseRelease(release,Platform.OS),shaValid(main?.sha)?main.sha:null)+' '+otaStatusText();
+  return updateReport(appVersion(),Application.nativeBuildVersion??null,identity,parseRelease(release,Platform.OS),shaValid(main?.sha)?main.sha:null)+' '+otaStatusText()+' '+gatewayReport(gateway,shaValid(main?.sha)?main.sha:null);
  }finally{clearTimeout(timer);pendingChecks.delete(ctl);}
 }
