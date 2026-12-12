@@ -10,6 +10,7 @@
 //   POST /v1/places       {q, lat, lon}                         -> {places: [{name, address, lat, lon}]}  nearest first
 //   POST /v1/read         {url}                                 -> {title, text}  readable text of a public web page
 //   GET  /v1/status       (token) -> today's usage + routing (no secrets)
+//   GET  /ota/manifest    Expo Updates protocol: newest signed code update for the phone's runtime (see ota.mjs)
 import { createServer } from 'node:http';
 import {ownerAuthorized} from './ownerDevelopment.mjs';
 import {developmentQueue} from './developmentQueue.mjs';
@@ -21,8 +22,10 @@ import * as gemini from './providers/gemini.mjs';
 import * as openai from './providers/openai.mjs';
 import * as mock from './providers/mock.mjs';
 import { readPage, findPlaces } from './reader.mjs';
+import { createOta } from './ota.mjs';
 
 const PROVIDERS = { gemini, openai };
+const handleOta = createOta();
 const providerFor = (name) => (config.mock ? mock : PROVIDERS[name]);
 const hasKey = (name) => config.mock || !!config.keys[name];
 
@@ -90,6 +93,8 @@ export const server = createServer(async (req, res) => {
   const ip = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '').split(',')[0].trim();
   try {
     if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true, providers: Object.keys(PROVIDERS).filter(hasKey), mock: config.mock, photoReview: true });
+
+    if (url.pathname.startsWith('/ota/') && await handleOta(req, res, url)) return;
 
     if (req.method === 'POST' && url.pathname === '/v1/register') {
       if (!config.secret) return send(res, 503, { error: 'Server is not configured (SERVER_SECRET missing).' });

@@ -10,6 +10,7 @@ import {Platform} from 'react-native';
 import {BUILD_IDENTITY} from './buildIdentity';
 import {parseRelease,updateReport,shaValid,installedBuildKey,installationNews,SeenBuild} from './updateStatusCore';
 import {isolated} from './contextScopeCore';
+import {checkCodeUpdate,otaStatusText} from './otaUpdates';
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
   { version: '0.25.7', date: '2026-12-10', items: [
@@ -180,6 +181,7 @@ export async function checkReleaseStatus():Promise<string>{
   const [release,main]=await Promise.all([fetchJson('releases/latest'),fetchJson('commits/main')]);
   if(!valid())return installed()+' Update check cancelled.';
   if(Platform.OS!=='ios'&&Platform.OS!=='android')return installed()+' Native release comparison is unavailable on this platform.';
-  return updateReport(appVersion(),Application.nativeBuildVersion??null,identity,parseRelease(release,Platform.OS),shaValid(main?.sha)?main.sha:null);
+  void checkCodeUpdate(); // also look for an over-the-air code update; it downloads in the background
+  return updateReport(appVersion(),Application.nativeBuildVersion??null,identity,parseRelease(release,Platform.OS),shaValid(main?.sha)?main.sha:null)+' '+otaStatusText();
  }finally{clearTimeout(timer);pendingChecks.delete(ctl);}
 }

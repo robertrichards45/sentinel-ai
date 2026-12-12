@@ -7,6 +7,18 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#05060F",
+    "runtimeVersion": "1",
+    "updates": {
+      "url": "https://alice-server-production-4be3ccd5.up.railway.app/ota/manifest",
+      "enabled": true,
+      "checkAutomatically": "NEVER",
+      "fallbackToCacheTimeout": 0,
+      "codeSigningCertificate": "./ota/certificate.pem",
+      "codeSigningMetadata": {
+        "keyid": "main",
+        "alg": "rsa-v1_5-sha256"
+      }
+    },
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.robert.sentinelai",
