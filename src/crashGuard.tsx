@@ -53,6 +53,9 @@ export class CrashGuard extends React.Component<Props, View_> {
 
   static getDerivedStateFromError() { return { phase: 'failed' as const }; }
   componentDidCatch(error: unknown, info: { componentStack?: string | null }) {
+    // A crash means this start did not finish, so it must not later count as stable.
+    if (this.stable) clearTimeout(this.stable);
+    this.stable = undefined;
     recordFailure(failingComponent(info?.componentStack), error);
     this.setState({ failure: state.last });
   }
