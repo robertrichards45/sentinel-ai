@@ -7,6 +7,18 @@ import { AppState } from 'react-native';
 import { readJson, writeJson } from './storage';
 import { getSettings,onSettings } from './settings';
 import {diagnosticSummary} from './diagnosticCore';
+import * as Updates from 'expo-updates';
+import { BUILD_IDENTITY } from './buildIdentity';
+
+/** Which release is running, so each failure can be matched to a build and code update (AL-42-05). */
+function release(): Record<string, number | boolean> {
+  const out: Record<string, number | boolean> = {};
+  if (BUILD_IDENTITY) out.run = BUILD_IDENTITY.run;
+  const runtime = Number(Updates.runtimeVersion);
+  if (Number.isFinite(runtime)) out.runtime = runtime;
+  out.embedded = !!Updates.isEmbeddedLaunch;
+  return out;
+}
 
 export type DiaryEvent = { t: number; k: string; d?: Record<string, unknown> };
 const FILE = 'diary.json';
@@ -55,13 +67,13 @@ const EU: any = (globalThis as any).ErrorUtils;
 if (EU?.getGlobalHandler) {
   const prev = EU.getGlobalHandler();
   EU.setGlobalHandler((err: any, fatal?: boolean) => {
-    note('js-error', { msg: String(err?.message ?? err), stack: String(err?.stack ?? '').slice(0, 600), fatal: !!fatal });
+    note('js-error', { msg: String(err?.message ?? err), stack: String(err?.stack ?? '').slice(0, 600), fatal: !!fatal, ...release() });
     save();
     prev?.(err, fatal);
   });
 }
 
-load().then(() => note('app-start'));
+load().then(() => note('app-start', release()));
 setInterval(save, 20000);
 setInterval(upload, 4 * 60 * 1000);
 setTimeout(upload, 30000);

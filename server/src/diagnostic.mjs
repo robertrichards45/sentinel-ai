@@ -1,7 +1,7 @@
 // Only allow fixed event names and numeric/boolean telemetry. Never forward arbitrary text or nested data.
 const EVENTS=new Set(['app-start','app-foreground','app-background','js-error','ai-error','live-error','live-connected','live-resume','tool-loop','translator-blocked','learned','learn-error','foresight','wake-word','offline-heard','offline-button','stream-no-reply','reply-timing','glasses-turn-error','repair-attempt','repair-outcome','live-barge-in']);
-const NUMBERS=new Set(['ms','chars','count','dropped','n','duration','elapsed','bytes','frames','attempt','retries','code','status']);
-const BOOLS=new Set(['fatal','ok','success']);
+const NUMBERS=new Set(['ms','chars','count','dropped','n','duration','elapsed','bytes','frames','attempt','retries','code','status','run','runtime']);
+const BOOLS=new Set(['fatal','ok','success','embedded']);
 export function diagnosticSummary(raw){
  const e=raw;
  if(!e||typeof e.k!=='string'||!EVENTS.has(e.k)||typeof e.t!=='number'||!Number.isFinite(e.t)||e.t<0||e.t>8640000000000000)return null;
