@@ -5,7 +5,7 @@ import { Alert, BackHandler, Linking, Pressable, ScrollView, Text, View } from '
 import * as Sharing from 'expo-sharing';
 import { File, Paths } from 'expo-file-system';
 import { useSettings } from '../hooks';
-import { updateSettings } from '../settings';
+import { updateSettings, settingsRecovery } from '../settings';
 import { serverStatus, DEFAULT_SERVER } from '../ai';
 import {serverOrigin} from '../serverScopeCore';
 import { addModePack } from '../modeStore';
@@ -89,6 +89,7 @@ export default function Settings({openTraining=false,onTrainingOpened}:{openTrai
         <Text style={{fontFamily:F.semibold,fontSize:11,letterSpacing:2,color:C.cyan}}>ALICE / PREFERENCES</Text>
         <Title sub={group?SETTINGS_GROUPS.find(g=>g.id===group)?.detail:'Make Alice work the way you want.'}>{group?SETTINGS_GROUPS.find(g=>g.id===group)?.title:'Settings'}</Title>
       </View>
+      {settingsRecovery()?<Text accessibilityLiveRegion="polite" style={{color:C.amber}}>{settingsRecovery()==='backup'?'Your saved settings could not be read at startup, so Alice restored the last good copy. Check that everything looks right.':'Your saved settings could not be read at startup and no good copy was found, so Alice started with default settings. The unreadable copy was kept aside.'}</Text>:null}
       {!group?<><Glass radius={24} style={{padding:16,gap:8}}>
         <Text style={S.h2}>Your assistant at a glance</Text>
         <View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>

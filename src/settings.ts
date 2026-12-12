@@ -5,7 +5,7 @@ import { openaiVoice } from './liveCore';
 import type {QuietHours} from './quietHoursCore';
 import {defaultQuietHours} from './quietHoursCore';
 import type {DashboardFocus} from './commandCenterCore';
-import { readJson, writeJson } from './storage';
+import { readJsonRecovering, writeJson } from './storage';
 
 export type Settings = {
   chatModel: string; // text + image model
@@ -119,8 +119,15 @@ let writeTail:Promise<unknown>=Promise.resolve();
 const publish=()=>listeners.forEach(l=>{try{l(cache);}catch{}});
 function persist(snapshot:Settings){const next=writeTail.then(()=>writeJson('settings.json',snapshot));writeTail=next.catch(()=>undefined);return next;}
 
+/** Set when the saved settings could not be read at startup: 'backup' (last good restored) or 'default'. */
+let recovery:'backup'|'default'|null=null;
+export const settingsRecovery=()=>recovery;
+
 export async function loadSettings() {
-  const was=isolated(cache);cache = { ...DEFAULTS, ...(await readJson('settings.json', DEFAULTS)) };
+  const read=await readJsonRecovering('settings.json', DEFAULTS);
+  const was=isolated(cache);cache = { ...DEFAULTS, ...read.value };
+  recovery=read.quarantined?(read.source==='backup'?'backup':'default'):null;
+  if(recovery)void import('./diary').then(d=>d.note('settings-recovered',{ok:recovery==='backup'})).catch(()=>{});
   if(!validStyle(cache.responseStyle))cache.responseStyle='balanced';
   if(!validLength(cache.responseLength))cache.responseLength='auto';
   if(was!==isolated(cache))scopeVersion++;
