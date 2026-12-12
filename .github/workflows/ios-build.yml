@@ -36,7 +36,7 @@ jobs:
       - run: npx tsx test/wakeWordCore.test.ts
       - run: bash test/android-build-retry.sh
       - run: bash test/native-release-publish.sh
-      - run: npx tsx --test test/council.test.ts test/trainingImport.test.ts test/trainingCalendar.test.ts test/otaCore.test.ts test/musicCore.test.ts
+      - run: npx tsx --test test/council.test.ts test/trainingImport.test.ts test/trainingCalendar.test.ts test/otaCore.test.ts test/musicCore.test.ts test/crashCore.test.ts
       - run: node --test test/ota.test.mjs
       - run: npx tsx test/stress.test.ts
       - run: npx tsx test/core.test.ts
