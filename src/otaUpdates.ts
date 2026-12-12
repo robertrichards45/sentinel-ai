@@ -23,6 +23,7 @@ export function checkCodeUpdate():Promise<OtaResult>{
   try{
    const check=await Updates.checkForUpdateAsync();
    if(!check.isAvailable){lastError=null;return 'none';}
+   if(blocked())return 'blocked'; // Privacy or Isolated mode may have turned on while the check was out.
    const fetched=await Updates.fetchUpdateAsync();
    lastError=null;
    if(fetched.isNew){ready=true;return 'downloaded';}

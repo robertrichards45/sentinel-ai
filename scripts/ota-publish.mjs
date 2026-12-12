@@ -44,11 +44,13 @@ function asset(rel,ext,launch){
  if(!file.startsWith(resolve(exportDir)+'/')||!existsSync(file))throw Error('Missing exported file '+rel);
  const data=readFileSync(file);
  const hex=createHash('sha256').update(data).digest('hex');
+ // key must be the MD5 that Metro put in the bundle's asset registry; expo-asset looks local files up by it.
+ const md5=createHash('md5').update(data).digest('hex');
  const name=hex+'.'+(launch?'bundle':ext||'bin');
  if(!/^[a-f0-9]{64}\.[a-z0-9]{1,8}$/.test(name))throw Error('Unexpected asset extension '+ext);
  copyFileSync(file,join(outDir,name));
  const contentType=launch?'application/javascript':TYPES[ext]??'application/octet-stream';
- return launch?{hash:b64url(Buffer.from(hex,'hex')),key:hex,contentType,url:base+name}:{hash:b64url(Buffer.from(hex,'hex')),key:hex,contentType,fileExtension:'.'+ext,url:base+name};
+ return launch?{hash:b64url(Buffer.from(hex,'hex')),key:md5,contentType,url:base+name}:{hash:b64url(Buffer.from(hex,'hex')),key:md5,contentType,fileExtension:'.'+ext,url:base+name};
 }
 
 const written=[];

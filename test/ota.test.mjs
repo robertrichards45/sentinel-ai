@@ -77,6 +77,7 @@ test('signed update round trip: newest build wins, signature and hashes verify',
    assert.ok(a.url.startsWith(`https://github.com/${repo}/releases/download/alice-ota-9/`));
    const bytes=Buffer.from(await (await gh.fetchImpl(a.url)).arrayBuffer());
    assert.equal(createHash('sha256').update(bytes).digest('base64url'),a.hash);
+   assert.equal(createHash('md5').update(bytes).digest('hex'),a.key,'key must be the MD5 Metro uses to find the asset');
   }
   assert.equal(Buffer.from(await (await gh.fetchImpl(m.launchAsset.url)).arrayBuffer()).toString(),'new code ios');
   // Already on it -> empty "no update" answer. Unknown runtime -> no update. Release list is cached.
