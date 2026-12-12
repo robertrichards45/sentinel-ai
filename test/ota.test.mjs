@@ -1,6 +1,6 @@
 // End to end: CI signs an update (scripts/ota-publish.mjs) -> the Alice server serves it (server/src/ota.mjs)
 // -> what the phone receives verifies against the certificate and every file matches its hash.
-// Uses a test-only key in test/fixtures/ota. No network.
+// Uses a throwaway key generated for this run. No network.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,verify,X509Certificate} from 'node:crypto';
@@ -13,7 +13,10 @@ import {createOta,parseUpdateFile} from '../server/src/ota.mjs';
 
 const repo='robertrichards45/sentinel-ai',sha='a'.repeat(40);
 const runtime=JSON.parse(readFileSync('app.json','utf8')).expo.runtimeVersion;
-const cert=new X509Certificate(readFileSync('test/fixtures/ota/certificate.pem'));
+const keys=mkdtempSync(join(tmpdir(),'alice-ota-keys-'));
+execFileSync(process.execPath,['node_modules/expo-updates/bin/cli.js','codesigning:generate','--key-output-directory',keys,'--certificate-output-directory',keys,'--certificate-validity-duration-years','1','--certificate-common-name','Alice OTA test'],{stdio:'pipe'});
+const testKey=readFileSync(join(keys,'private-key.pem'),'utf8'),testCert=join(keys,'certificate.pem');
+const cert=new X509Certificate(readFileSync(testCert));
 
 function publish(run,bundleText){
  const dir=mkdtempSync(join(tmpdir(),'alice-ota-'));
@@ -23,7 +26,7 @@ function publish(run,bundleText){
  writeFileSync(join(exp,'assets','abc'),'PNGDATA');
  writeFileSync(join(exp,'metadata.json'),JSON.stringify({version:0,bundler:'metro',fileMetadata:{ios:{bundle:'_expo/ios.hbc',assets:[{path:'assets/abc',ext:'png'}]},android:{bundle:'_expo/android.hbc',assets:[{path:'assets/abc',ext:'png'}]}}}));
  writeFileSync(join(dir,'config.json'),JSON.stringify({name:'Alice',extra:{googleIosClientId:'x'}}));
- execFileSync(process.execPath,['scripts/ota-publish.mjs',exp,join(dir,'config.json'),out],{env:{...process.env,OTA_PRIVATE_KEY:readFileSync('test/fixtures/ota/private-key.pem','utf8'),OTA_CERTIFICATE:'test/fixtures/ota/certificate.pem',GITHUB_REPOSITORY:repo,GITHUB_RUN_NUMBER:String(run),GITHUB_SHA:sha},stdio:'pipe'});
+ execFileSync(process.execPath,['scripts/ota-publish.mjs',exp,join(dir,'config.json'),out],{env:{...process.env,OTA_PRIVATE_KEY:testKey,OTA_CERTIFICATE:testCert,GITHUB_REPOSITORY:repo,GITHUB_RUN_NUMBER:String(run),GITHUB_SHA:sha},stdio:'pipe'});
  return out;
 }
 
@@ -103,5 +106,5 @@ test('tampered or foreign update files are ignored', async () => {
 });
 
 test('publishing refuses a key that does not match the certificate', () => {
- assert.throws(()=>execFileSync(process.execPath,['scripts/ota-publish.mjs','x','y','z'],{env:{...process.env,OTA_PRIVATE_KEY:readFileSync('test/fixtures/ota/private-key.pem','utf8'),GITHUB_REPOSITORY:repo,GITHUB_RUN_NUMBER:'1',GITHUB_SHA:sha},stdio:'pipe'}),/does not match/);
+ assert.throws(()=>execFileSync(process.execPath,['scripts/ota-publish.mjs','x','y','z'],{env:{...process.env,OTA_PRIVATE_KEY:testKey,GITHUB_REPOSITORY:repo,GITHUB_RUN_NUMBER:'1',GITHUB_SHA:sha},stdio:'pipe'}),/does not match/);
 });
