@@ -356,7 +356,7 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"roster_add","kind":"event","roster":"Open house","date":"YYYY-MM-DD","person":"Alex","role":"Host","assignment":"Main entrance"}   only when explicitly asked to add a person to Alice's roster. Ask for any missing required fields. Assignment is optional; the app requests approval before saving. For edit or remove, direct the user to Home → Plan → Work and event roster.
 {"type":"watch_draft","title":"Upcoming deadlines","kind":"due_soon","days":3} only on explicit user request to draft a LOCAL assignment automation. kind due_soon, overdue, waiting, or follow_up (days 1–30; optional expires local YYYY-MM-DD). Draft only; user enables on screen. No external website/email polling, no guaranteed background alerts.
 {"type":"watch_review"} "check my local Watchtower alerts"
-{"type":"repwright_status"} "what is my imported RepWright workout plan/status?" (read-only local export; no live sync)
+{"type":"repwright_status"} "what is my imported BeyondRep workout plan/status? (RepWright is a legacy alias; always refer to the product as BeyondRep in user-facing responses)" (read-only local export; no live sync)
 {"type":"assignment_update","ref":"exact title","status":"waiting","nextStep":"Await reply"} only when the user explicitly requests update; status open/waiting/done; never infer completion; optional due or followUp local YYYY-MM-DD (null explicitly clears), priority low/normal/high, dependsOn exact existing titles (empty list clears).
 {"type":"remember","fact":"..."}            only when the user asks you to remember something
 {"type":"forget","match":"exact text of the fact to forget, copied from what you know"}
