@@ -146,7 +146,7 @@
         "@kingstinct/react-native-healthkit",
         {
           "NSHealthShareUsageDescription": "Alice reads your sleep, steps, heart rate and workouts when you ask, to tailor workouts and advice. Nothing is written to Health.",
-          "NSHealthUpdateUsageDescription": false,
+          "NSHealthUpdateUsageDescription": "Alice never saves anything to Health. Apple asks every app that uses Health to include this note; Alice only reads your data when you ask.",
           "background": false
         }
       ],
