@@ -3,28 +3,16 @@
 GitHub's Mac runners sign Alice and upload it to App Store Connect, so no Mac is needed.
 The upload is a job in `.github/workflows/ios-build.yml` called **testflight**.
 
-## One-time setup (about 30 minutes, all in a browser on Windows)
+## Setup (done Dec 17, 2026)
 
-1. **Apple Developer Program** - https://developer.apple.com/programs/ ($99/year). Wait for the approval email.
-2. **Team ID** - https://developer.apple.com/account -> Membership details -> *Team ID* (10 characters).
-3. **App Store Connect API key** - https://appstoreconnect.apple.com -> Users and Access -> **Integrations** ->
-   App Store Connect API -> **+**. Name it `GitHub`, access **Admin** (Admin is needed so Apple's automatic signing
-   can create the certificate and profile). Download the `.p8` file (it can only be downloaded once) and note the
-   **Key ID** and the **Issuer ID** at the top of the page.
-4. **GitHub secrets** - github.com/robertrichards45/sentinel-ai -> Settings -> Secrets and variables -> **Actions** ->
-   New repository secret, four times:
-   - `APPLE_TEAM_ID` - the Team ID
-   - `ASC_KEY_ID` - the Key ID
-   - `ASC_ISSUER_ID` - the Issuer ID
-   - `ASC_KEY_P8` - open the `.p8` in Notepad and paste all of it, including the BEGIN/END lines
-5. **App record** - App Store Connect -> Apps -> **+ -> New App**: iOS, name **Alice** (if taken, try something like
-   "Alice Glasses Assistant"; the name on the phone stays "Alice"), bundle ID **com.robert.sentinelai**
-   (if it isn't in the list yet, do step 6 once first - it registers the bundle ID - then come back), SKU `alice`.
-6. **First upload** - GitHub -> Actions -> **iOS build (unsigned IPA)** -> **Run workflow**, tick **testflight**.
-   The run summary says "Uploaded Alice x.y.z (build) to TestFlight" when it worked.
-7. **Install** - App Store Connect -> the app -> **TestFlight** -> Internal Testing -> add yourself. On the iPhone,
-   install **TestFlight** from the App Store, accept the invite and install Alice. Apple takes 10-30 minutes to
-   process each build. Uninstall the Sideloadly copy first (same bundle ID).
+- Team `QMCG6Z35CN`, App Store Connect API key **Alice GitHub TestFlight** (Key ID `S4FZ34CLS7`, Admin),
+  issuer `4f5694e8-4750-4aaf-a557-565e97c97900`. These IDs are in the workflow; they aren't secret.
+- App record **Alice Sentinel AI** (Apple ID 6848663208), bundle ID `com.robert.sentinelai`.
+- The only GitHub secret is `ASC_KEY_P8`: the whole `AuthKey_S4FZ34CLS7.p8` file, BEGIN/END lines included.
+  Apple lets you download it once; if it's lost, revoke the key, make a new one and update the Key ID here.
+
+To install: App Store Connect -> Alice Sentinel AI -> TestFlight -> Internal Testing -> add yourself, then install
+**TestFlight** on the iPhone and accept the invite. Uninstall the Sideloadly copy first (same bundle ID).
 
 ## Every build after that
 

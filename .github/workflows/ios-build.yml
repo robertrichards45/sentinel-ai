@@ -176,9 +176,10 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 75
     env:
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      # Not secret: team, key and issuer IDs (secrets of the same name override them). Only the .p8 is secret.
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID || 'QMCG6Z35CN' }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID || 'S4FZ34CLS7' }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID || '4f5694e8-4750-4aaf-a557-565e97c97900' }}
       ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
     steps:
       - name: Apple keys are set up
