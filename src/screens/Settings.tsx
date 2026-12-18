@@ -28,6 +28,7 @@ import { showTour } from '../triggers';
 import { Repwright } from './Repwright';
 import {CompanionPortals} from './CompanionPortals';
 import {UsageCard} from './UsageCard';
+import {TransferCard} from './TransferCard';
 import {checkReleaseStatus,installedBuildText,whatsNewText} from '../whatsNew';
 import {checkCodeUpdate,codeUpdateReady,otaStatusText,restartIntoUpdate} from '../otaUpdates';
 import {isolated} from '../contextScopeCore';
@@ -106,6 +107,7 @@ export default function Settings({openTraining=false,onTrainingOpened}:{openTrai
           <Ionicons name="chevron-forward" size={20} color={C.sub}/>
         </Glass>
       </Pressable>)}
+      <TransferCard/>
       <Btn kind="ghost" icon="sparkles-outline" title="Explore what Alice can do" onPress={showTour}/>
       </>:<Btn kind="ghost" icon="arrow-back" title="All settings" onPress={()=>openGroup(null)}/>}
       {group==='voice'?<>
