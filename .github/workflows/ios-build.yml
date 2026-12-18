@@ -10,6 +10,10 @@ on:
         description: 'Run optional live AI provider validation (may incur charges)'
         type: boolean
         default: false
+      testflight:
+        description: 'Also sign this build and upload it to TestFlight (needs the Apple keys, see docs/TESTFLIGHT.md)'
+        type: boolean
+        default: false
   push:
     branches: [main]
 
@@ -125,16 +129,7 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - name: Use Xcode 27.1 or newer (needed to fill the iPhone Duo screens; older SDKs are letterboxed)
-        run: |
-          ls -d /Applications/Xcode*.app || true
-          X=$(ls -d /Applications/Xcode_27*.app /Applications/Xcode_28*.app 2>/dev/null | grep -v -i beta | sort -V | tail -n1)
-          [ -z "$X" ] && X=$(ls -d /Applications/Xcode_27*.app /Applications/Xcode_28*.app 2>/dev/null | sort -V | tail -n1)
-          if [ -z "$X" ] && xcodebuild -version | grep -q "Xcode 2[7-9]"; then X=$(xcode-select -p | sed 's#/Contents/Developer##'); fi
-          if [ -z "$X" ]; then echo "::error::No Xcode 27 on this runner"; exit 1; fi
-          sudo xcode-select -s "$X/Contents/Developer"
-          xcodebuild -version
-          xcodebuild -showsdks | grep -i iphoneos
-          xcodebuild -showsdks | grep -Eq "iphoneos27\.[1-9]|iphoneos2[8-9]" || { echo "::error::Need the iOS 27.1 SDK or newer for iPhone Duo"; exit 1; }
+        run: bash scripts/select-xcode.sh
       - name: Stamp actual build identity
         run: node scripts/stamp-build.mjs
       - name: Generate native iOS project
@@ -171,6 +166,83 @@ jobs:
           cp SENTINEL-AI-unsigned.ipa Alice.ipa
           cp SENTINEL-AI-unsigned.ipa "Alice-$VER.ipa"
           bash scripts/publish-native-release.sh ios "$VER"
+
+  testflight:
+    # Signed build uploaded to App Store Connect -> TestFlight. Same build number as this run's unsigned IPA.
+    # Runs when started by hand with "testflight" ticked, or on every push to main once the
+    # repository variable TESTFLIGHT_ON_PUSH is set to true. Setup: docs/TESTFLIGHT.md
+    needs: [test, live]
+    if: (github.event_name == 'workflow_dispatch' && inputs.testflight == true) || (github.event_name == 'push' && vars.TESTFLIGHT_ON_PUSH == 'true')
+    runs-on: xcode-27
+    timeout-minutes: 75
+    env:
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+    steps:
+      - name: Apple keys are set up
+        run: |
+          missing=""
+          for v in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do [ -n "${!v}" ] || missing="$missing $v"; done
+          if [ -n "$missing" ]; then echo "::error::Missing GitHub secrets:$missing (see docs/TESTFLIGHT.md)"; exit 1; fi
+          echo "$ASC_KEY_P8" | grep -q "BEGIN PRIVATE KEY" || { echo "::error::ASC_KEY_P8 must be the whole .p8 file, including the BEGIN/END lines"; exit 1; }
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - name: Use Xcode 27.1 or newer (needed to fill the iPhone Duo screens; older SDKs are letterboxed)
+        run: bash scripts/select-xcode.sh
+      - name: Stamp actual build identity
+        run: node scripts/stamp-build.mjs
+      - name: Set the Apple team for signing
+        run: node -e "const f=require('fs');const c=JSON.parse(f.readFileSync('app.json','utf8'));c.expo.ios.appleTeamId=process.env.APPLE_TEAM_ID;f.writeFileSync('app.json',JSON.stringify(c,null,2)+'\n')"
+      - name: Generate native iOS project
+        run: npx expo prebuild --platform ios --clean
+        env: { CI: 1 }
+      - name: Install the App Store Connect key
+        run: |
+          mkdir -p "$RUNNER_TEMP/asc"
+          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8"
+          chmod 600 "$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8"
+          echo "ASC_KEY_PATH=$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8" >> "$GITHUB_ENV"
+      - name: Archive (Release, signed by Apple automatic signing)
+        run: |
+          set -o pipefail
+          WS=$(ls -d ios/*.xcworkspace | head -n1); SCHEME=$(basename "$WS" .xcworkspace)
+          xcodebuild -workspace "$WS" -scheme "$SCHEME" \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Alice.xcarchive" -derivedDataPath build archive \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            | tail -n 120
+      - name: Upload to App Store Connect (TestFlight)
+        run: |
+          set -o pipefail
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$APPLE_TEAM_ID</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+            <key>uploadSymbols</key><true/>
+            <key>testFlightInternalTestingOnly</key><false/>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Alice.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            | tail -n 80
+          VER=$(node -p "require('./app.json').expo.version"); BN=$(node -p "require('./app.json').expo.ios.buildNumber")
+          echo "### Uploaded Alice $VER ($BN) to TestFlight" >> "$GITHUB_STEP_SUMMARY"
+          echo "Apple takes about 10-30 minutes to process it before it shows in TestFlight." >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove the key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc"
 
   android:
     # The Android version (Galaxy Z Fold and other Android phones). Output: an installable .apk.
