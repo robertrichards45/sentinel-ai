@@ -212,6 +212,8 @@ async function run(a, host) {
       await host.pointer(p);
       return { ok: true, text: type === 'point' ? `Showing ${p.label || 'the spot'} on screen.` : 'Caption shown.' };
     }
+    // Alice's own invisible browser: never uses the real mouse or keyboard, so the user keeps working.
+    if (typeof type === 'string' && type.startsWith('bg_')) return host.bg ? host.bg(a) : { ok: false, text: 'Background browsing needs Alice for Windows 1.16 or later.' };
     if (type === 'cursor_speed') {
       const sp = String(a.speed ?? '').toLowerCase();
       if (!host.input.setCursorSpeed?.(sp)) return { ok: false, text: 'Speeds: instant, fast, normal or slow.' };
