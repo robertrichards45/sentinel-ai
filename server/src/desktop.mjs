@@ -11,6 +11,10 @@
 //   POST /desktop/back       {history}    (desktop token) send Alice back to the phone with what was said here
 //   POST /v1/desktop/inbox   {after}      (install token) -> {events:[{id, kind:'back', history}], cursor}
 //   POST /desktop/active     {device}     (desktop token) "Alice is here now" from the computer (flick up)
+//   POST /v1/desktop/setup                (install token) -> {path:'/pc/<code>', expiresAt}  two-click computer setup
+//   GET  /pc/<code>                       the download page the phone's link opens on the computer
+//   GET  /pc/<code>/download              the Windows installer, named Alice-Setup-<code>.exe
+//   POST /desktop/setup/claim {code}      the newly installed app pairs itself from that name -> {token}
 //   POST /v1/desktop/active  {device}     (install token) the phone took Alice back (you talked to her there)
 // Which device has Alice decides which one answers "Hey Alice": throw → computer, send back → phone.
 //
@@ -41,6 +45,9 @@ export function verifyDesktopToken(header) {
 }
 
 const pairs = new Map();   // pairId -> {code, expiresAt, token?}
+const setups = new Map();  // setup code -> {installId, expiresAt, claimed}
+const SETUP_TTL_MS = 60 * 60 * 1000;
+const SETUP_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I/L
 const codes = new Map();   // code -> pairId
 const boxes = new Map();   // installId -> {events: [], waiters: Set<{res, after, timer}>, lastSeen, nextId}
 const where = new Map();   // installId -> {device: 'phone'|'desktop', at}
@@ -49,6 +56,7 @@ function setWhere(installId, device, now = Date.now()) { where.set(installId, { 
 
 function sweep(now = Date.now()) {
   for (const [id, p] of pairs) if (p.expiresAt < now) { pairs.delete(id); codes.delete(p.code); }
+  for (const [c, s] of setups) if (s.expiresAt < now) setups.delete(c);
   for (const box of boxes.values()) box.events = box.events.filter((e) => e.at + EVENT_TTL_MS > now);
 }
 
@@ -61,6 +69,28 @@ export function startPairing(now = Date.now()) {
   pairs.set(pairId, { code, expiresAt: now + PAIR_TTL_MS });
   codes.set(code, pairId);
   return { pairId, code, expiresAt: now + PAIR_TTL_MS };
+}
+
+// ---------- two-click setup: phone link -> download -> the installed app pairs itself ----------
+export const validSetupCode = (c) => typeof c === 'string' && /^[A-HJ-NP-Z2-9]{8}$/.test(c) && [...c].every((ch) => SETUP_CHARS.includes(ch));
+export function startSetup(installId, now = Date.now()) {
+  sweep(now);
+  if (setups.size > 5000) return null;
+  for (const [c, s] of setups) if (s.installId === installId) setups.delete(c); // one live link per phone
+  let code;
+  do code = Array.from({ length: 8 }, () => SETUP_CHARS[randomInt(0, SETUP_CHARS.length)]).join(''); while (setups.has(code));
+  setups.set(code, { installId, expiresAt: now + SETUP_TTL_MS, claimed: false });
+  return { code, path: '/pc/' + code, expiresAt: now + SETUP_TTL_MS };
+}
+export function setupLive(code, now = Date.now()) { sweep(now); const s = validSetupCode(code) ? setups.get(code) : undefined; return !!s && !s.claimed; }
+/** Single use: the first computer to present the code gets a desktop token for that phone. */
+export function claimSetup(code, now = Date.now()) {
+  sweep(now);
+  const s = validSetupCode(code) ? setups.get(code) : undefined;
+  if (!s || s.claimed) return null;
+  s.claimed = true;
+  setWhere(s.installId, 'desktop', now);
+  return issueDesktopToken(s.installId);
 }
 
 export function pairingResult(pairId) {
@@ -194,4 +224,4 @@ export function desktopPage() {
 export function desktopPageVersion() { desktopPage(); return pageVersion; }
 
 /** Test hook. */
-export function resetDesktop() { where.clear(); phoneBoxes.clear(); pairs.clear(); codes.clear(); for (const b of boxes.values()) for (const w of [...b.waiters]) finish(b, w); boxes.clear(); }
+export function resetDesktop() { setups.clear(); where.clear(); phoneBoxes.clear(); pairs.clear(); codes.clear(); for (const b of boxes.values()) for (const w of [...b.waiters]) finish(b, w); boxes.clear(); }

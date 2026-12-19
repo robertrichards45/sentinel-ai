@@ -24,7 +24,24 @@ import * as openai from './providers/openai.mjs';
 import * as mock from './providers/mock.mjs';
 import { readPage, findPlaces } from './reader.mjs';
 import { createOta } from './ota.mjs';
-import { startPairing, pairingResult, claimPairing, throwToDesktop, waitForEvents, desktopStatus, desktopPage, desktopPageVersion, verifyDesktopToken, backToPhone, phoneInbox, claimAlice } from './desktop.mjs';
+
+const DESKTOP_INSTALLER_URL = 'https://github.com/robertrichards45/sentinel-ai/releases/download/alice-desktop-latest/Alice-Setup.exe';
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+function setupPage(code, live) {
+  const body = live
+    ? `<h1>Set up Alice on this computer</h1>
+<p>Two steps, and she pairs with your iPhone by herself.</p>
+<a class="btn" href="/pc/${esc(code)}/download">Download Alice for Windows</a>
+<ol><li>Open the file when it finishes downloading.</li>
+<li>If Windows shows a blue “Windows protected your PC” box, choose <b>More info</b>, then <b>Run anyway</b>. (Alice isn’t signed with a paid certificate yet.)</li></ol>
+<p class="dim">Alice installs, pairs with your iPhone and appears in the corner of your screen. After this she updates herself. This link works once and for one hour.</p>`
+    : `<h1>This setup link has expired</h1><p>Open Alice on your iPhone, go to Settings → Desktop Alice and tap <b>Set up on a computer</b> for a new link.</p>`;
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Alice for Windows</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#05060F;color:#ECE8FF;font:16px/1.5 system-ui,"Segoe UI",sans-serif}
+main{max-width:520px;padding:32px}h1{font-size:28px;margin:0 0 8px}.btn{display:inline-block;margin:18px 0;padding:14px 22px;border-radius:14px;background:linear-gradient(135deg,#8C5BEA,#B07AFF);color:#fff;text-decoration:none;font-weight:600}
+.dim{color:#A9A3C9;font-size:14px}li{margin:6px 0}</style></head><body><main>${body}</main></body></html>`;
+}
+import { startPairing, pairingResult, claimPairing, throwToDesktop, waitForEvents, desktopStatus, desktopPage, desktopPageVersion, startSetup, setupLive, claimSetup, validSetupCode, verifyDesktopToken, backToPhone, phoneInbox, claimAlice } from './desktop.mjs';
 
 const PROVIDERS = { gemini, openai };
 const handleOta = createOta();
@@ -109,6 +126,33 @@ export const server = createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/manifest+json', 'Cache-Control': 'no-cache' });
       return res.end(JSON.stringify({ name: 'Alice', short_name: 'Alice', start_url: '/desktop', display: 'standalone', background_color: '#05060F', theme_color: '#05060F' }));
     }
+    // Two-click computer setup (see desktop.mjs).
+    if (req.method === 'GET' && /^\/pc\/[A-Za-z0-9]{8}\/?$/.test(url.pathname)) {
+      const code = url.pathname.split('/')[2].toUpperCase();
+      res.writeHead(setupLive(code) ? 200 : 410, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
+        'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'" });
+      return res.end(setupPage(code, setupLive(code)));
+    }
+    if (req.method === 'GET' && /^\/pc\/[A-Za-z0-9]{8}\/download$/.test(url.pathname)) {
+      const code = url.pathname.split('/')[2].toUpperCase();
+      if (!setupLive(code)) return send(res, 410, { error: 'This setup link has expired. Make a new one in Alice on your iPhone.' });
+      if (!take('pcdl:' + ip, 10)) return send(res, 429, { error: 'Too many downloads from this network today.' });
+      let up;
+      try { up = await fetch(DESKTOP_INSTALLER_URL, { redirect: 'follow' }); } catch { up = null; }
+      if (!up?.ok || !up.body) return send(res, 502, { error: 'The installer is not available right now. Try again in a minute.' });
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="Alice-Setup-${code}.exe"`,
+        ...(up.headers.get('content-length') ? { 'Content-Length': up.headers.get('content-length') } : {}), 'Cache-Control': 'no-store' });
+      const { Readable } = await import('node:stream');
+      Readable.fromWeb(up.body).on('error', () => res.destroy()).pipe(res);
+      return;
+    }
+    if (url.pathname === '/desktop/setup/claim' && req.method === 'POST') {
+      if (!take('dsetup:' + ip, 30)) return send(res, 429, { error: 'Too many attempts.' });
+      const b = await body(req);
+      const code = String(b.code ?? '').toUpperCase();
+      const token = validSetupCode(code) ? claimSetup(code) : null;
+      return token ? send(res, 200, { token }) : send(res, 404, { error: 'That setup link has expired or was already used.' });
+    }
     if (url.pathname === '/desktop/pair' && req.method === 'POST') {
       if (!config.secret) return send(res, 503, { error: 'Server is not configured.' });
       if (!take('dpair:' + ip, 60)) return send(res, 429, { error: 'Too many pairing codes from this network today.' });
@@ -171,6 +215,12 @@ export const server = createServer(async (req, res) => {
     if (!installId) return send(res, 401, { error: 'Not signed in. Reopen the app.' });
     if (desktopId && !(req.method === 'POST' && ['/v1/respond', '/v1/speak', '/v1/transcribe', '/v1/live'].includes(url.pathname))) return send(res, 403, { error: 'Not available on a paired computer.' });
 
+    if (req.method === 'POST' && url.pathname === '/v1/desktop/setup') {
+      if (!config.secret) return send(res, 503, { error: 'Server is not configured.' });
+      if (!take('dsetuplink:' + installId, 20)) return send(res, 429, { error: 'Too many setup links today.' });
+      const s = startSetup(installId);
+      return s ? send(res, 200, { path: s.path, expiresAt: s.expiresAt }) : send(res, 503, { error: 'Busy. Try again shortly.' });
+    }
     if (req.method === 'POST' && url.pathname === '/v1/desktop/claim') {
       if (!take('dclaim:' + installId, 20)) return send(res, 429, { error: 'Too many pairing attempts today.' });
       const b = await body(req);

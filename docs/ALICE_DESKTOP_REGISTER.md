@@ -111,6 +111,12 @@ Last updated: 2026-12-18 (Windows app 1.6.0: updates itself).
 - pc_health (verified on the real PC, ~5 s, read only): uptime, memory, drives, heaviest apps, startup apps, temp size, recycle bin, pending restart.
 - pc_cleanup: temp files older than a day (in-use files skipped) or empty Recycle Bin, only after a spoken yes. Not yet run on the real PC.
 
+## 1.11: two-click computer setup
+
+- iPhone Settings → Desktop Alice → Set up on a computer: one-time link (1 hour, single use, one live link per phone) → /pc/<code> page → installer served through Alice's server as Alice-Setup-<code>.exe → NSIS saves its own file name → on first start the app passes the code and the page claims a desktop token for that phone (no 6-digit code). Plugging the phone in can't trigger an install: Windows blocks USB AutoRun by design.
+- SmartScreen "unknown publisher" warning remains until a code-signing certificate is bought (owner's decision; costs money).
+- Server routes tested; the full download → install → self-pair path is untested on a real PC.
+
 ## Next batch
 
 1. Measure wake word on the real PC; tune confidence.
