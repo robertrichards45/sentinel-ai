@@ -82,6 +82,8 @@ const TOOLS = [
   { name: 'names_save', description: 'Save names for a regular work shift, RSVP list, or any group. Names alone are enough for the default My shift list. Use the named group or event as label when provided. Date is optional and only for a date-specific list. Ask only for missing names or which list if the intent is unclear. Use append for explicit additions.', parameters: { type:'OBJECT', properties:{
     names:{type:'ARRAY',items:{type:'STRING'}}, label:{type:'STRING'}, date:{type:'STRING'}, append:{type:'BOOLEAN'},
   }, required:['names'] } },
+  { name: 'computer_task', description: 'Hand a job to Alice on the user\'s paired computer, e.g. "have my computer research the best 75 inch TV", "get my PC to check my GitHub builds". It runs in the background there; the user is told when it finishes.', parameters: { type:'OBJECT', properties:{ goal:{type:'STRING'} }, required:['goal'] } },
+  { name: 'computer_status', description: 'What the user\'s computer is working on, and results of recent jobs.', parameters: { type:'OBJECT', properties:{} } },
   { name: 'change_setting', description: 'Change one of Alice’s own settings when the user asks (e.g. "use military time", "talk faster", "turn off Hey Alice"). setting is one of: clock, answer_length, personality, speaking_speed, recap_hour, translate_to, hey_alice, live_conversation, daily_heads_up, welcome_back, evening_recap, noise_filter, hide_camera_preview, memory, privacy_mode. value is what they asked for, e.g. "24" for the clock, "off", "short", "faster". Other settings: tell them where to find them in Settings.', parameters: { type:'OBJECT', properties:{
     setting:{type:'STRING'}, value:{type:'STRING'},
   }, required:['setting','value'] } },

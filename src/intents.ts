@@ -22,6 +22,8 @@ export type Action =
   | { type: 'names_save'; label?: string; names: string[]; date?: string; append?: boolean }
   | { type: 'names_list'; label?: string; date?: string }
   | { type: 'change_setting'; setting: string; value: string }
+  | { type: 'computer_task'; goal: string }
+  | { type: 'computer_status' }
   | { type: 'repwright_status' }
   | { type: 'assignment_update'; ref:string; status?:AssignmentStatus; due?:string|null; followUp?:string|null; nextStep?:string; priority?:AssignmentPriority; dependsOn?:string[] }
   | { type: 'remember'; fact: string }
@@ -118,6 +120,8 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
     case 'watch_review': return {type:'watch_review'};
     case 'watch_draft': {const title=str(a.title,120);if(!title||!watchKinds.includes(a.kind)||(a.days!==undefined&&!validDays(a.days))||(a.expires!==undefined&&!validDue(a.expires)))return null;return {type:'watch_draft',title,kind:a.kind,...(a.days!==undefined?{days:a.days}:{}),...(a.expires?{expires:a.expires}:{})};}
     case 'assignment_list': return {type:'assignment_list'};
+    case 'computer_task': return typeof a.goal === 'string' && a.goal.trim() && a.goal.length <= 500 ? { type: 'computer_task', goal: a.goal.trim() } : null;
+    case 'computer_status': return { type: 'computer_status' };
     case 'change_setting': {
       if (typeof a.setting !== 'string' || !a.setting.trim() || a.setting.length > 40) return null;
       if (a.value === undefined || a.value === null || String(a.value).length > 60) return null;
@@ -306,6 +310,8 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 "actions" may be empty. Allowed actions (use ISO 8601 with the user's UTC offset for times):
 {"type":"assignment_create","title":"Follow up on application","due":"2026-12-15","nextStep":"Check reply"} only when explicitly asked to track an ongoing assignment; due, followUp (separate local YYYY-MM-DD date), nextStep, priority (low/normal/high), and dependsOn (array of exact existing assignment titles) optional, due local YYYY-MM-DD. Tracking does not perform external actions.
 {"type":"assignment_list"} "show my assignments"
+{"type":"computer_task","goal":"the whole job in plain words"}   when the user wants their computer to do something ("have my computer download…", "on my PC, research…", "get my computer to check…"). It runs in the background on the computer and the user is told when it finishes.
+{"type":"computer_status"}   "what is my computer doing?", "is my computer done?"
 {"type":"change_setting","setting":"clock","value":"24"}   when the user asks you to change one of your own settings. setting is one of: ${VOICE_SETTING_NAMES.join(", ")}. value is what they asked for (e.g. "24" or "military" for the clock, "off", "short", "faster"). For anything else, tell them where it is in Settings.
 {"type":"roster_list","query":"optional roster name, person or role","date":"YYYY-MM-DD","kind":"work","offset":0}   use for questions about Alice's internal crew or event roster. All filters optional, kind is work or event.
 {"type":"names_save","label":"optional list name, defaults to My shift","names":["Alex","Sam"],"date":"optional YYYY-MM-DD","append":false}   use to save names for a work crew, RSVPs, or any group. Names are the only required details for the shift. For other lists use the event or group name provided, or ask which list to use if unclear. Include a date only if the user gave one. Use append for explicit additions to an existing list. No roles are required.

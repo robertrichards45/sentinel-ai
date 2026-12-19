@@ -141,6 +141,10 @@ export async function reviewPhotos(system: string, text: string, photos: string[
 export async function fetchInstallUsage(){return parseInstallUsage(await call('/v1/usage',{},10000));}
 /** Desktop Alice (server/src/desktop.mjs): pair a computer, throw the conversation to it, see if it's open. */
 export async function desktopClaim(code:string):Promise<void>{await call('/v1/desktop/claim',{code},15000);}
+/** Hand a job to Alice on the paired computer (background only). */
+export async function desktopTask(goal:string):Promise<{delivered:boolean;online:boolean}>{const j:any=await call('/v1/desktop/task',{goal},10000);return {delivered:!!j.delivered,online:!!j.online};}
+/** What the paired computer is working on (summaries only). */
+export async function desktopTaskList():Promise<{tasks:{id:number;goal:string;status:string;summary:string;kind:string;ended:number|null;fromPhone:boolean}[];at:number|null}>{const j:any=await call('/v1/desktop/tasks',{},10000);return {tasks:Array.isArray(j.tasks)?j.tasks:[],at:typeof j.at==='number'?j.at:null};}
 /** Share a short summary with the paired computer (kept in server memory only). */
 export async function desktopContext(text:string):Promise<void>{await call('/v1/desktop/context',{text},8000);}
 /** One-time link (1 hour) that installs Alice on a computer and pairs her with this phone automatically. */

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Linking, PanResponder, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { throwToDesktop, onBackFromComputer, rememberComputerTurns, takeAliceBack } from '../desktop';
+import { onComputerJobDone } from '../computerJobs';
 import { useAudioRecorder } from 'expo-audio';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
@@ -277,6 +278,8 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
     onPanResponderTerminate:()=>{Animated.spring(throwY,{toValue:0,useNativeDriver:true}).start();throwFade.setValue(1);throwGrow.setValue(1);throwStretch.setValue(1);},
   })).current;
   // Back from the computer: she flies in from the top and the conversation carries on here.
+  // A job the phone handed to the computer finished: show it, and say it if she isn't busy talking.
+  useEffect(()=>onComputerJobDone(text=>{setLog(l=>[{you:'',alice:text,outcomes:[],mode:'computer',t:Date.now(),via:'computer'} as Exchange,...l].slice(0,30));if(!isAsleep())void speak(text).catch(()=>{});}),[]);
   useEffect(()=>onBackFromComputer(b=>{
     void rememberComputerTurns(b.history);
     throwing.current=true;

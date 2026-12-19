@@ -13,7 +13,7 @@ const ctx = {
   console, setTimeout, clearTimeout, JSON, Math, Date, Promise, String, Number, Array, Object, RegExp, Set, Map,
   localStorage: { _s: {}, getItem(k) { return this._s[k] ?? null; }, setItem(k, v) { this._s[k] = v; } },
   $: () => null, trace: (t) => log.push('trace ' + t), add: (c, t) => log.push(c + ': ' + t), ensureSession: () => ({ history: [] }),
-  rt: { ws: null }, rtSend: () => {}, sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 5))),
+  rt: { ws: null }, rtSend: () => {}, token: '', sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 5))),
   drive: async (goal, t) => { await new Promise((r) => setTimeout(r, 30)); return t.status === 'running' ? 'Done on screen.' : 'Stopped.'; },
   api: async (_p, o) => { const body = JSON.parse(o.body); const id = /Job: (.*)/.exec(body.text)[1]; const q = aiReplies[id] || []; const r = q.length > 1 ? q.shift() : q[0]; await new Promise((res) => setTimeout(res, 15)); return { text: JSON.stringify(r) }; },
   host: { notify: () => {}, act: async (x) => { acts.push(x.type + ':' + (x.session || '')); if (x.type === 'bg_look') return { ok: true, imageBase64: 'img' + Math.random(), url: 'https://x', text: 'controls' }; return { ok: true, text: 'ok' }; } },

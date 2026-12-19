@@ -188,3 +188,20 @@ test('the phone can share a short summary with its paired computer, and only the
   assert.equal(late, true);
   assert.equal(d.phoneContext('desktop-test-install'), null, 'expires after 12 hours');
 });
+
+test('the phone can hand the computer a background job and see its task list', async () => {
+  const d = await import('../src/desktop.mjs');
+  d.resetDesktop();
+  assert.equal((await req('POST', '/v1/desktop/task', { goal: 'find a 75 inch TV' }, phone)).status, 409, 'no paired computer yet');
+  const token = d.issueDesktopToken('desktop-test-install');
+  const first = await (await req('GET', '/desktop/events', undefined, token)).json();
+  const sent = await req('POST', '/v1/desktop/task', { goal: 'find a 75 inch TV' }, phone);
+  assert.equal(sent.status, 200);
+  const ev = await (await req('GET', '/desktop/events?after=' + first.cursor, undefined, token)).json();
+  assert.equal(ev.events[0].kind, 'task'); assert.equal(ev.events[0].goal, 'find a 75 inch TV');
+  await req('POST', '/desktop/tasks', { tasks: [{ id: 3, goal: 'find a 75 inch TV', status: 'done', summary: 'TCL at $499', fromPhone: true, ended: 123 }] }, token);
+  const list = await (await req('GET', '/v1/desktop/tasks', undefined, phone)).json();
+  assert.equal(list.tasks[0].summary, 'TCL at $499');
+  assert.equal((await req('POST', '/desktop/tasks', { tasks: [] })).status, 401);
+  assert.equal((await req('POST', '/v1/desktop/task', { goal: 'x' }, token)).status, 403, 'a computer cannot queue phone jobs');
+});
