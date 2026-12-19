@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { Canvas, Circle, Fill, Path, Shader, Skia, RadialGradient, BlurMask, vec } from '@shopify/react-native-skia';
+import { Canvas, Circle, Fill, Points, Shader, Skia, RadialGradient, BlurMask, vec } from '@shopify/react-native-skia';
 import { orbMaterials, orbShader, type OrbState } from './orbMaterial';
+import { onLevel } from './voiceLevel';
 
 export type { OrbState } from './orbMaterial';
 
@@ -25,95 +26,120 @@ function useReduceMotion() {
 
 const hex = ([r, g, b]: [number, number, number], a = 1) => `rgba(${Math.round(r * 255)},${Math.round(g * 255)},${Math.round(b * 255)},${a})`;
 
-/** One full turn of the slowest ring per state; faster rings turn a whole number of times per loop so it repeats seamlessly. */
-const HUD_LOOP_MS: Record<OrbState, number> = { idle: 60000, listening: 24000, thinking: 15000, speaking: 36000 };
+/**
+ * Alice's living orb: her lit core inside a swirling cloud of glowing specks. Each cloud layer is drawn once
+ * and turned, scaled and faded on the native thread, so it costs nothing per frame in JavaScript. The cloud
+ * breathes when idle, tightens and speeds up while she thinks, and swells with the voice that is talking
+ * (yours while she listens, hers while she speaks; see voiceLevel.ts).
+ */
+type Layer = { k: number; spread: [number, number]; count: number; size: number; tone: 'light' | 'accent' | 'body'; swell: number };
+const LAYERS: Layer[] = [
+  { k: 1,  spread: [0.50, 0.78], count: 260, size: 0.018, tone: 'light',  swell: 0.10 },
+  { k: -2, spread: [0.62, 0.98], count: 320, size: 0.022, tone: 'accent', swell: 0.16 },
+  { k: 3,  spread: [0.72, 1.06], count: 300, size: 0.016, tone: 'light',  swell: 0.18 },
+  { k: -1, spread: [0.86, 1.16], count: 220, size: 0.026, tone: 'accent', swell: 0.22 },
+];
+/** One loop of the slowest layer, per state. Faster layers turn a whole number of times per loop. */
+const LOOP_MS: Record<OrbState, number> = { idle: 90000, listening: 40000, thinking: 16000, speaking: 50000 };
+const CONTRACT: Record<OrbState, number> = { idle: 1, listening: 1.04, thinking: 0.9, speaking: 1.02 };
 
-function hudPaths(c: number, r: number) {
-  const B = () => Skia.PathBuilder.Make();
-  const arc = (b: ReturnType<typeof B>, radius: number, start: number, sweep: number) =>
-    b.addArc({ x: c - radius, y: c - radius, width: radius * 2, height: radius * 2 }, start, sweep);
-  // Outer dial: 72 ticks, every sixth one longer, on a thin circle.
-  const ticks = B(), ro = r * 1.16;
-  for (let i = 0; i < 72; i++) {
-    const a = (i / 72) * Math.PI * 2, len = i % 6 === 0 ? r * 0.09 : r * 0.04;
-    ticks.moveTo(c + Math.cos(a) * ro, c + Math.sin(a) * ro);
-    ticks.lineTo(c + Math.cos(a) * (ro - len), c + Math.sin(a) * (ro - len));
+/** Deterministic pseudo-random numbers so the cloud looks the same every launch. */
+function rand(seed: number) { let x = seed | 0; return () => { x = (x * 1664525 + 1013904223) | 0; return ((x >>> 0) % 100000) / 100000; }; }
+
+/** Specks on a thick spherical shell, projected flat, split by depth so near ones are bigger and brighter. */
+function cloud(c: number, r: number, layer: Layer, seed: number) {
+  const next = rand(seed);
+  const depth: { x: number; y: number }[][] = [[], [], []];
+  for (let i = 0; i < layer.count; i++) {
+    const u = next() * 2 - 1, t = next() * Math.PI * 2;
+    const ring = Math.sqrt(1 - u * u);
+    const radius = r * (layer.spread[0] + (layer.spread[1] - layer.spread[0]) * Math.pow(next(), 0.7));
+    const x = c + Math.cos(t) * ring * radius, y = c + u * radius * 0.96, z = Math.sin(t) * ring;
+    depth[z < -0.33 ? 0 : z < 0.33 ? 1 : 2].push(vec(x, y));
   }
-  const dial = B().addCircle(c, c, ro);
-  // Middle: four heavy segments of different lengths.
-  const segments = B();
-  for (const [a, b] of [[-20, 78], [82, 34], [138, 104], [268, 56]]) arc(segments, r * 0.99, a, b);
-  // Inner: fine dashes with one gap, like a scanning ring.
-  const dashes = B();
-  for (let i = 0; i < 40; i++) if (i % 10 !== 9) arc(dashes, r * 0.8, i * 9, 5);
-  // Thin guide circles framing the core.
-  const guides = B().addCircle(c, c, r * 0.88).addCircle(c, c, r * 0.72);
-  return { ticks: ticks.detach(), dial: dial.detach(), segments: segments.detach(), dashes: dashes.detach(), guides: guides.detach() };
+  return depth;
 }
 
 export function Orb({ size = 220, state = 'idle' }: { size?: number; state?: OrbState }) {
   const material = orbMaterials[state];
   const [spin] = useState(() => new Animated.Value(0));
   const [pulse] = useState(() => new Animated.Value(0));
+  const [level] = useState(() => new Animated.Value(0));
+  const [tighten] = useState(() => new Animated.Value(1));
   const reduce = useReduceMotion();
   const small = size <= 64;
+  const stateRef = useRef(state); stateRef.current = state;
+
   useEffect(() => {
     spin.setValue(0);
     pulse.setValue(0);
+    Animated.timing(tighten, { toValue: CONTRACT[state], duration: 600, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
     if (reduce || small) return;
-    const orbit = Animated.loop(Animated.timing(spin, {
-      toValue: 1, duration: HUD_LOOP_MS[state], easing: Easing.linear, useNativeDriver: true, isInteraction: false,
-    }));
+    const orbit = Animated.loop(Animated.timing(spin, { toValue: 1, duration: LOOP_MS[state], easing: Easing.linear, useNativeDriver: true, isInteraction: false }));
     const pulseOptions = { duration: material.pulseMs, easing: Easing.inOut(Easing.sin), useNativeDriver: true, isInteraction: false };
-    const breathe = Animated.loop(Animated.sequence([
-      Animated.timing(pulse, { ...pulseOptions, toValue: 1 }),
-      Animated.timing(pulse, { ...pulseOptions, toValue: 0 }),
-    ]));
-    orbit.start();
-    breathe.start();
+    const breathe = Animated.loop(Animated.sequence([Animated.timing(pulse, { ...pulseOptions, toValue: 1 }), Animated.timing(pulse, { ...pulseOptions, toValue: 0 })]));
+    orbit.start(); breathe.start();
     return () => { orbit.stop(); breathe.stop(); };
-  }, [material, pulse, reduce, small, spin, state]);
+  }, [material, pulse, reduce, small, spin, state, tighten]);
 
-  const turn = (k: number) => spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', `${360 * k}deg`] });
-  const scale = pulse.interpolate({ inputRange: [0, 1], outputRange: [1, material.scale] });
-  const glow = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.55, 1] });
-  const box = size * 1.5; // room for the rings and glow
+  // Follow the voice: rise fast, fall slowly, like a level meter. Only the matching voice counts.
+  useEffect(() => {
+    if (reduce || small) return;
+    let decay: ReturnType<typeof setTimeout> | null = null;
+    const off = onLevel((v, who) => {
+      const s = stateRef.current;
+      if (!((s === 'speaking' && who === 'alice') || (s === 'listening' && who === 'you'))) return;
+      Animated.timing(level, { toValue: v, duration: 70, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
+      if (decay) clearTimeout(decay);
+      decay = setTimeout(() => Animated.timing(level, { toValue: 0, duration: 420, useNativeDriver: true }).start(), 160);
+    });
+    return () => { off(); if (decay) clearTimeout(decay); level.setValue(0); };
+  }, [level, reduce, small]);
+
+  const box = size * 1.5; // room for the cloud and glow
   const c = box / 2, r = size / 2;
-  const core = r * 0.6;
-  const paths = useMemo(() => hudPaths(c, r), [c, r]);
-  const light = hex(material.light), accent = hex(material.accent);
-  const w = (f: number) => Math.max(0.75, r * f);
-  const layer = (k: number, children: React.ReactNode, opacity?: Animated.AnimatedInterpolation<number>) => (
-    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: opacity ?? 1, transform: [{ rotate: turn(k) }] }]}>
-      <Canvas style={StyleSheet.absoluteFill}>{children}</Canvas>
-    </Animated.View>
-  );
+  const core = small ? r * 0.8 : r * 0.42;
+  const clouds = useMemo(() => (small ? [] : LAYERS.map((l, i) => cloud(c, r, l, 7919 * (i + 1)))), [c, r, small]);
+  const tone = (t: Layer['tone'], a: number) => hex(t === 'light' ? material.light : t === 'accent' ? material.accent : material.body, a);
+  const coreScale = Animated.add(1, Animated.add(Animated.multiply(pulse, material.scale - 1), Animated.multiply(level, 0.12)));
+  const glowOpacity = Animated.add(0.55, Animated.add(Animated.multiply(pulse, 0.2), Animated.multiply(level, 0.45)));
 
   return (
-    <Animated.View style={{ width: box, height: box, alignSelf: 'center', transform: [{ scale }] }} accessible accessibilityRole="image" accessibilityLabel={`Alice is ${state}`}>
-      <Canvas style={StyleSheet.absoluteFill}>
-        {/* Soft light the rings sit in. */}
-        <Circle cx={c} cy={c} r={r * 1.05} color={hex(material.accent, 0.16)}><BlurMask blur={r * 0.35} style="normal" /></Circle>
-        {/* Glowing core: Alice's original lit sphere, smaller, at the centre of the rings. */}
-        {glassEffect ? <Fill><Shader source={glassEffect} uniforms={{
-          radius: small ? r : core, center: vec(c, c), body: material.body, light: material.light, accent: material.accent,
-        }} /></Fill> : <Circle cx={c} cy={c} r={small ? r : core}>
-          <RadialGradient c={vec(c - r * 0.2, c - r * 0.25)} r={core * 1.45} colors={['#F2DFFF', '#7752C8', '#231143']} />
-        </Circle>}
-        {!small ? <Path path={paths.guides} style="stroke" strokeWidth={w(0.008)} color={hex(material.light, 0.28)} /> : null}
-        {small ? <Path path={paths.dial} style="stroke" strokeWidth={w(0.03)} color={hex(material.light, 0.45)} /> : null}
-      </Canvas>
-      {!small ? <>
-        {layer(1, <>
-          <Path path={paths.dial} style="stroke" strokeWidth={w(0.008)} color={hex(material.light, 0.35)} />
-          <Path path={paths.ticks} style="stroke" strokeWidth={w(0.012)} strokeCap="round" color={hex(material.light, 0.6)} />
-        </>)}
-        {layer(-3, <>
-          <Path path={paths.segments} style="stroke" strokeWidth={w(0.07)} color={hex(material.accent, 0.5)}><BlurMask blur={r * 0.06} style="normal" /></Path>
-          <Path path={paths.segments} style="stroke" strokeWidth={w(0.045)} color={accent} />
-        </>, glow)}
-        {layer(5, <Path path={paths.dashes} style="stroke" strokeWidth={w(0.022)} strokeCap="round" color={light} />)}
-      </> : null}
+    <Animated.View style={{ width: box, height: box, alignSelf: 'center' }} accessible accessibilityRole="image" accessibilityLabel={`Alice is ${state}`}>
+      {/* Soft light the cloud floats in. */}
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: glowOpacity }]}>
+        <Canvas style={StyleSheet.absoluteFill}>
+          <Circle cx={c} cy={c} r={r * 0.95} color={hex(material.accent, 0.22)}><BlurMask blur={r * 0.4} style="normal" /></Circle>
+        </Canvas>
+      </Animated.View>
+      {clouds.map((depth, i) => {
+        const l = LAYERS[i];
+        const rotate = spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', `${360 * l.k}deg`] });
+        const scale = Animated.multiply(tighten, Animated.add(1, Animated.add(Animated.multiply(pulse, l.swell * 0.25), Animated.multiply(level, l.swell))));
+        const opacity = Animated.add(0.7, Animated.multiply(level, 0.3));
+        return (
+          <Animated.View key={i} pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity, transform: [{ rotate }, { scale }] }]}>
+            <Canvas style={StyleSheet.absoluteFill}>
+              {depth.map((pts, d) => (
+                <React.Fragment key={d}>
+                  {d === 2 ? <Points points={pts} mode="points" style="stroke" strokeCap="round" strokeWidth={Math.max(2, r * l.size * 3)} color={tone(l.tone, 0.18)}><BlurMask blur={r * 0.03} style="normal" /></Points> : null}
+                  <Points points={pts} mode="points" style="stroke" strokeCap="round" strokeWidth={Math.max(1, r * l.size * (0.55 + d * 0.35))} color={tone(l.tone, [0.28, 0.55, 0.95][d])} />
+                </React.Fragment>
+              ))}
+            </Canvas>
+          </Animated.View>
+        );
+      })}
+      {/* Alice's lit core at the heart of the cloud. */}
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { transform: [{ scale: coreScale }] }]}>
+        <Canvas style={StyleSheet.absoluteFill}>
+          {glassEffect ? <Fill><Shader source={glassEffect} uniforms={{
+            radius: core, center: vec(c, c), body: material.body, light: material.light, accent: material.accent,
+          }} /></Fill> : <Circle cx={c} cy={c} r={core}>
+            <RadialGradient c={vec(c - core * 0.3, c - core * 0.4)} r={core * 1.45} colors={['#F2DFFF', '#7752C8', '#231143']} />
+          </Circle>}
+        </Canvas>
+      </Animated.View>
     </Animated.View>
   );
 }

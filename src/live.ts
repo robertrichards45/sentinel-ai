@@ -4,6 +4,7 @@ import { whenSleeping, goToSleep,isAsleep } from './quiet';
 
 import { voiceStopMode } from './voiceLifecycleCore';
 import { setLiveRestarter } from './liveRestart';
+import { reportLevel, rmsOf } from './voiceLevel';
 import { setPhoneMic } from './micState';
 /**
  * Real-time conversation with Alice (Gemini Live), ChatGPT-voice style:
@@ -341,6 +342,7 @@ class LiveSession {
         const buf = await decodePCMInBase64(base64, rate, 1);
         if (!current()) return;
         this.readyAudio.push(buf);
+        try { reportLevel('alice', rmsOf(buf.getChannelData(0))); } catch { /* level is cosmetic */ }
         this.readySeconds += buf.duration;
         if (this.queuedAudio || this.turnDone || this.readySeconds >= 0.14) this.drainPlayback();
         else if (!this.playbackTimer) this.playbackTimer = setTimeout(() => this.drainPlayback(), 115);
@@ -481,6 +483,7 @@ class LiveSession {
       if (!ws || ws.readyState !== 1 || this.recorder !== rec || cuePlaying || this.state === 'connecting' || epoch!==this.epoch || this.stopping || getSettings().privacyMode) return;
       let f: Float32Array = buffer.getChannelData(0);
       if (buffer.sampleRate !== rate) f = resampleLinear(f, buffer.sampleRate, rate);
+      if (this.state !== 'speaking') reportLevel('you', rmsOf(f));
       if (this.provider === 'openai') { this.sendPcm(ws, f); return; }
       // While Alice talks, only YOUR voice gets through: her own voice leaking back (quiet at the phone mic) is
       // dropped, a clear, close voice ("stop", "shut up", a new question) passes and interrupts her.
