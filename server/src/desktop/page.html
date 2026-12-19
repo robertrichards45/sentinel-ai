@@ -346,6 +346,10 @@
         for (const e of r.events || []) {
           cursor = Math.max(cursor, e.id);
           if (e.kind === 'throw') arrive(e);
+          else if (e.kind === 'task' && host) { // a job sent from the iPhone: background only, never the user's screen
+            const r = startTask(String(e.goal || ''), 'background'); const t = tasks[tasks.length - 1]; if (t) { t.fromPhone = true; saveTasks(); }
+            add('alice', 'From your iPhone: ' + String(e.goal || '').slice(0, 200)); trace('task from the phone: ' + r.slice(0, 60));
+          }
           else if (e.kind === 'active' && e.device === 'phone') { setHere(false); endConversation('Alice is on your phone now. Flick the orb up to bring her here.'); }
         }
       } catch (e) {
@@ -734,7 +738,10 @@ Rules: never type passwords or one-time codes; if a sign-in is needed, fail with
   // Tasks that were running when Alice closed are not restarted by themselves; she offers to continue.
   for (const t of tasks) if (['running', 'queued', 'paused'].includes(t.status)) { t.status = 'interrupted'; }
   setTimeout(() => renderTasks(), 0);
-  const saveTasks = () => { try { localStorage.setItem('alice.tasks', JSON.stringify(tasks.slice(-30).map(({ id, goal, kind, status, priority, created, started, ended, summary, notes, aiCalls, steps }) => ({ id, goal, kind, status, priority, created, started, ended, summary, notes, aiCalls, steps: (steps || []).slice(-15) })))); } catch {} renderTasks(); };
+  // The phone can see what the computer is working on (sent at most every 2 s; summaries only).
+  let pushTimer = null;
+  const pushTasks = () => { clearTimeout(pushTimer); pushTimer = setTimeout(() => { if (!host || !token) return; api('/desktop/tasks', { method: 'POST', body: JSON.stringify({ tasks: tasks.slice(-15).map(({ id, goal, status, summary, kind, ended, fromPhone }) => ({ id, goal, status, summary, kind, ended, fromPhone })) }) }).catch(() => {}); }, 2000); };
+  const saveTasks = () => { pushTasks(); try { localStorage.setItem('alice.tasks', JSON.stringify(tasks.slice(-30).map(({ id, goal, kind, status, priority, created, started, ended, summary, notes, aiCalls, steps, fromPhone }) => ({ id, goal, kind, status, priority, created, started, ended, summary, notes, aiCalls, fromPhone, steps: (steps || []).slice(-15) })))); } catch {} renderTasks(); };
   const activeTasks = () => tasks.filter((t) => ['running', 'queued', 'paused', 'interrupted', 'waiting'].includes(t.status));
   const mins = (ms) => ms < 60000 ? Math.max(1, Math.round(ms / 1000)) + 's' : Math.round(ms / 60000) + ' min';
   function describeTasks() {

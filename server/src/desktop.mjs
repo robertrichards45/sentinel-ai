@@ -11,6 +11,9 @@
 //   POST /desktop/back       {history}    (desktop token) send Alice back to the phone with what was said here
 //   POST /v1/desktop/inbox   {after}      (install token) -> {events:[{id, kind:'back', history}], cursor}
 //   POST /desktop/active     {device}     (desktop token) "Alice is here now" from the computer (flick up)
+//   POST /v1/desktop/task {goal}         (install token) the phone asks the computer to do a job in the background
+//   GET  /v1/desktop/tasks                (install token) -> {tasks:[...], at}  what the computer is working on
+//   POST /desktop/tasks {tasks}           (desktop token) the computer's task list, for the phone (memory only)
 //   POST /v1/desktop/context {text}      (install token) the phone's fresh summary (calendar, who's working) for the PC
 //   GET  /desktop/context                 (desktop token) -> {text, at}   memory only, 12 hours, only once a PC has paired
 //   POST /v1/desktop/setup                (install token) -> {path:'/pc/<code>', expiresAt}  two-click computer setup
@@ -47,6 +50,7 @@ export function verifyDesktopToken(header) {
 }
 
 const pairs = new Map();   // pairId -> {code, expiresAt, token?}
+const desktopTaskLists = new Map(); // installId -> {tasks, at}  memory only
 const contexts = new Map(); // installId -> {text, at}  phone summary for the computer (memory only)
 const CONTEXT_TTL_MS = 12 * 60 * 60 * 1000;
 const setups = new Map();  // setup code -> {installId, expiresAt, claimed}
@@ -62,6 +66,7 @@ function sweep(now = Date.now()) {
   for (const [id, p] of pairs) if (p.expiresAt < now) { pairs.delete(id); codes.delete(p.code); }
   for (const [c, s] of setups) if (s.expiresAt < now) setups.delete(c);
   for (const [id, c] of contexts) if (c.at + CONTEXT_TTL_MS < now) contexts.delete(id);
+  for (const [id, c] of desktopTaskLists) if (c.at + CONTEXT_TTL_MS < now) desktopTaskLists.delete(id);
   for (const box of boxes.values()) box.events = box.events.filter((e) => e.at + EVENT_TTL_MS > now);
 }
 
@@ -212,6 +217,30 @@ export function phoneInbox(installId, after, now = Date.now()) {
   return { events: b.events.filter((e) => e.id > since).map(({ id, kind, history }) => ({ id, kind, history })), cursor: b.nextId - 1 };
 }
 
+/** The phone asks the computer to do a job. It runs in the computer's background browser (never on its screen). */
+export function sendTaskToDesktop(installId, goal, now = Date.now()) {
+  sweep(now);
+  const g = cleanText(goal, 500).trim();
+  if (!g) return { ok: false, error: 'Which job?' };
+  if (!boxes.has(installId)) return { ok: false, error: 'No computer is paired yet.' };
+  const b = box(installId);
+  b.events.push({ id: b.nextId++, kind: 'task', goal: g, at: now });
+  b.events = b.events.slice(-8);
+  const delivered = b.waiters.size;
+  for (const w of [...b.waiters]) finish(b, w);
+  return { ok: true, delivered: delivered > 0, online: desktopStatus(installId, now).online };
+}
+const STATUSES = new Set(['queued', 'running', 'paused', 'waiting', 'interrupted', 'done', 'failed', 'stopped']);
+export function setDesktopTasks(installId, list, now = Date.now()) {
+  const tasks = (Array.isArray(list) ? list : []).slice(-15).map((t) => ({
+    id: Number.isSafeInteger(t?.id) ? t.id : 0, goal: cleanText(t?.goal, 200), status: STATUSES.has(t?.status) ? t.status : 'queued',
+    summary: cleanText(t?.summary, 600), kind: t?.kind === 'screen' ? 'screen' : 'background', ended: Number.isSafeInteger(t?.ended) ? t.ended : null, fromPhone: !!t?.fromPhone,
+  })).filter((t) => t.goal);
+  desktopTaskLists.set(installId, { tasks, at: now });
+  return { ok: true };
+}
+export function desktopTasks(installId, now = Date.now()) { sweep(now); return desktopTaskLists.get(installId) ?? { tasks: [], at: null }; }
+
 /** The computer says Alice is there now (flick up), or the phone took her back. */
 export function claimAlice(installId, device, now = Date.now()) {
   if (device !== 'phone' && device !== 'desktop') return { ok: false };
@@ -240,4 +269,4 @@ export function desktopPage() {
 export function desktopPageVersion() { desktopPage(); return pageVersion; }
 
 /** Test hook. */
-export function resetDesktop() { contexts.clear(); setups.clear(); where.clear(); phoneBoxes.clear(); pairs.clear(); codes.clear(); for (const b of boxes.values()) for (const w of [...b.waiters]) finish(b, w); boxes.clear(); }
+export function resetDesktop() { desktopTaskLists.clear(); contexts.clear(); setups.clear(); where.clear(); phoneBoxes.clear(); pairs.clear(); codes.clear(); for (const b of boxes.values()) for (const w of [...b.waiters]) finish(b, w); boxes.clear(); }

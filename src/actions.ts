@@ -161,6 +161,8 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'watch_draft': {const r=await watchtower.draft(a);return r.created?'Drafted '+r.rule.title+'. Review and enable it on the Home screen. It is not active.':'A rule with that name already exists; review it on Home.';}
     case 'watch_review': return watchtower.describe();
     case 'assignment_list': return assignments.describe();
+    case 'computer_task': return (await import('./computerJobs')).sendJobToComputer(a.goal);
+    case 'computer_status': return (await import('./computerJobs')).computerStatus();
     case 'change_setting': {
       const r = voiceSettingChange(a.setting, a.value);
       if ('error' in r) return r.error;
