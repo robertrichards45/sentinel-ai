@@ -124,3 +124,11 @@ test('only the device Alice is on answers: throw → computer, back → phone, a
   assert.equal(await st(), 'phone', 'sending her back puts her on the phone');
   assert.equal((await req('POST', '/desktop/active', { device: 'desktop' }, p)).status, 401);
 });
+
+test('the desktop page carries its version so open pages can refresh themselves', async () => {
+  const { desktopPage, desktopPageVersion } = await import('../src/desktop.mjs');
+  const v = desktopPageVersion();
+  assert.match(v, /^[0-9a-f]{12}$/);
+  assert.ok(desktopPage().includes(`PAGE_VERSION = '${v}'`));
+  assert.ok(!desktopPage().includes('__PAGE_VERSION__'));
+});

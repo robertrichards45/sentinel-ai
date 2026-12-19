@@ -18,7 +18,7 @@
 // and accepted for that install's AI calls (respond, speak, transcribe), never for pairing or throwing.
 // Pairings, waiting pages and thrown conversations live in memory only (one replica); a redeploy just
 // means the page reconnects. Nothing thrown is logged or kept longer than two minutes.
-import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { config } from './config.mjs';
 
@@ -181,10 +181,17 @@ export function claimAlice(installId, device, now = Date.now()) {
 }
 
 let page = null;
+let pageVersion = null;
 export function desktopPage() {
-  page ??= readFileSync(new URL('./desktop/page.html', import.meta.url), 'utf8');
+  if (!page) {
+    const raw = readFileSync(new URL('./desktop/page.html', import.meta.url), 'utf8');
+    pageVersion = createHash('sha256').update(raw).digest('hex').slice(0, 12);
+    page = raw.replace('__PAGE_VERSION__', pageVersion);
+  }
   return page;
 }
+/** Lets an open desktop page notice a newer version and reload itself while idle. */
+export function desktopPageVersion() { desktopPage(); return pageVersion; }
 
 /** Test hook. */
 export function resetDesktop() { where.clear(); phoneBoxes.clear(); pairs.clear(); codes.clear(); for (const b of boxes.values()) for (const w of [...b.waiters]) finish(b, w); boxes.clear(); }

@@ -99,6 +99,12 @@ Last updated: 2026-12-18 (Windows app 1.6.0: updates itself).
 
 - "Write/draft an email" now opens a filled-in Gmail draft in the default browser (compose link: to/subject/body; addresses only ones the user gave; body capped at 5,000 characters) instead of showing the text in chat. Nothing is sent; sending only after a spoken "send it", via do_task pressing Send. Untested on the real PC; needs Gmail signed in in the default browser.
 
+## 1.9: off means asleep; phone wakes her
+
+- Tray/orb menu: "Turn Alice off (your phone can wake her)" hides the orb and panel, pauses mic and wake word, and keeps only the phone connection; a swipe up from the iPhone turns her back on and she flies in. "Quit completely" really exits (then the phone can't wake her). She starts asleep after a reboot if she was off. Doesn't work while the PC itself is asleep or off.
+- The desktop page now carries a version and reloads itself when a newer one is live and she has been idle 10 min, so server-side changes arrive without restarts.
+- Untested on the real PC: the phone wake-up path.
+
 ## Next batch
 
 1. Measure wake word on the real PC; tune confidence.
