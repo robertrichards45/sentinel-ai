@@ -94,11 +94,12 @@
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   // Specks on four shells, each turning at its own speed; seeded so the cloud looks the same every time.
   let seed = 7919; const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return (seed % 100000) / 100000; };
-  const SHELLS = [[0.50,0.78,260,1.0,'light',0.10],[0.62,0.98,320,-2.0,'accent',0.16],[0.72,1.06,300,3.0,'light',0.18],[0.86,1.16,220,-1.0,'accent',0.22]];
+  const SHELLS = [[0.20,0.55,260,1.0,'light',0.08],[0.30,0.75,300,-2.0,'accent',0.12],[0.40,0.95,280,3.0,'light',0.16],[0.55,1.10,200,-1.0,'accent',0.20]];
+  const gauss = () => { const u = Math.max(1e-6, rnd()), v = rnd(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
   const specks = [];
   SHELLS.forEach(([lo, hi, n, k, tone, swell], li) => { for (let i = 0; i < n; i++) {
     const u = rnd() * 2 - 1, th = rnd() * Math.PI * 2;
-    specks.push({ li, k, tone, swell, u, th, rad: lo + (hi - lo) * Math.pow(rnd(), 0.7), tw: rnd() * Math.PI * 2 });
+    specks.push({ li, k, tone, swell, u, th, rad: lo + (hi - lo) * Math.min(1, Math.abs(gauss()) * 0.5), tw: rnd() * Math.PI * 2, streak: rnd() < 0.3 ? (3 + 5 * rnd()) * Math.PI / 180 : 0 });
   } });
   let col = { ...COLORS.idle }, ang = 0, lastT = performance.now(), level = 0, levelTarget = 0, tight = 1;
   // Arrival: 0 = not arrived, then 0..1 over the fly-in, then done (null).
@@ -161,18 +162,30 @@
     }
     const speck = ([x, y, z, s]) => {
       const near = (z + 1) / 2, tone = s.tone === 'light' ? col.light : col.accent;
-      const tw = 0.75 + 0.25 * Math.sin(now / 700 + s.tw);
-      ctx.fillStyle = rgba(tone, (0.18 + 0.75 * near) * tw * (0.75 + 0.25 * level) * (dim ? 0.55 : 1));
-      const size = Math.max(0.8, r * (0.008 + 0.014 * near));
-      ctx.fillRect(x - size / 2, y - size / 2, size, size);
+      const pr = Math.hypot(x - cx, y - cy) / r, inner = Math.max(0, 1 - pr);
+      const tw = 0.8 + 0.2 * Math.sin(now / 700 + s.tw);
+      const a = (0.07 + 0.32 * near) * (0.6 + 0.7 * inner) * tw * (0.8 + 0.4 * level) * (dim ? 0.55 : 1);
+      if (s.streak) {
+        // A short streak along its direction of spin.
+        const ang = Math.atan2(y - cy, x - cx), R = Math.hypot(x - cx, y - cy), d = s.streak * (0.7 + level) * Math.sign(s.k);
+        ctx.strokeStyle = rgba(tone, a); ctx.lineWidth = Math.max(0.8, r * (0.007 + 0.01 * near)); ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.arc(cx, cy, R, Math.min(ang, ang - d), Math.max(ang, ang - d)); ctx.stroke();
+      } else {
+        ctx.fillStyle = rgba(tone, a);
+        const size = Math.max(0.8, r * (0.008 + 0.012 * near));
+        ctx.beginPath(); ctx.arc(x, y, size / 2, 0, 7); ctx.fill();
+      }
     };
+    ctx.globalCompositeOperation = 'lighter';
     back.forEach(speck);
     // Lit core.
-    const core = r * 0.42 * (1 + 0.04 * breathe + 0.14 * level) * (arrival !== null && arrival < 0.5 ? 0.7 : 1);
-    g = ctx.createRadialGradient(cx - core * 0.3, cy - core * 0.4, 0, cx, cy, core * 1.1);
-    g.addColorStop(0, rgba(mix(col.light, [255, 255, 255], Math.min(1, (coreGlow - 1) * 0.5)), 1)); g.addColorStop(0.45, rgba(col.accent, 1)); g.addColorStop(1, rgba(col.body.map(v => v * 0.35), 1));
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, core, 0, 7); ctx.fill();
+    // The glowing heart: soft, no hard edge.
+    const core = r * 0.36 * (1 + 0.12 * breathe + 0.3 * level) * (arrival !== null && arrival < 0.5 ? 0.7 : 1);
+    g = ctx.createRadialGradient(cx, cy, 0, cx, cy, core * 1.6);
+    g.addColorStop(0, rgba(mix(col.light, [255, 255, 255], Math.min(1, (coreGlow - 1) * 0.5)), 0.8)); g.addColorStop(0.3, rgba(col.accent, 0.55)); g.addColorStop(0.6, rgba(col.body, 0.3)); g.addColorStop(1, rgba(col.accent, 0));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, core * 1.6, 0, 7); ctx.fill();
     front.forEach(speck);
+    ctx.globalCompositeOperation = 'source-over';
     requestAnimationFrame(draw);
   }
   requestAnimationFrame(draw);
