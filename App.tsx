@@ -51,6 +51,7 @@ import { live, LiveState } from './src/live';
 import './src/glassesVoice'; // glasses microphone -> Alice, app-wide
 import { Backdrop, Orb } from './src/Orb';
 import { C, F, Glass, Ionicons, tick } from './src/ui';
+import { askForNotificationsOnce } from './src/notifyPermission';
 import { useLayout, knownFoldable } from './src/layout';
 
 type IconName = keyof typeof Ionicons.glyphMap;
@@ -146,6 +147,7 @@ function Shell() {
   // Folding phones: remember this phone folds once it has been seen open, and go back to the cover
   // screen's own "glance" each time it's closed.
   const [coverFull, setCoverFull] = useState(false);
+  useEffect(()=>{if(!ready||needsSetup)return;const t=setTimeout(()=>{void askForNotificationsOnce();},2500);return()=>clearTimeout(t);},[ready,needsSetup]);
   useEffect(()=>{if(!ready)return;return startPageWatchScheduler();},[ready]);
   useEffect(() => {
     if (!ready) return;

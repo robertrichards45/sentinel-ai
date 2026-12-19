@@ -2,6 +2,7 @@
 import {diagnosticRequest} from './problemCore';
 import {isUpdateRequest} from './updateStatusCore';
 import type { Action } from './intents';
+import { clockTime, clockDateTime, clockParts } from './timeFormat';
 
 export type OfflineResult = { action: Action } | { say: string } | null;
 
@@ -66,7 +67,7 @@ export function parseOffline(raw: string, shortcuts: string[] = [], now = new Da
   if (/^(stop|end|cancel) (the )?(directions|navigation|navigating)/.test(low)) return { action: { type: 'stop_directions' } };
   if (/^(stop|end) (taking )?notes/.test(low)) return { action: { type: 'take_notes', action: 'stop' } };
   if (/^(take|start taking) notes/.test(low)) return { action: { type: 'take_notes', action: 'start' } };
-  if (/\bwhat('?s| is) the time\b|\bwhat time is it\b/.test(low)) return { say: `It's ${now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.` };
+  if (/\bwhat('?s| is) the time\b|\bwhat time is it\b/.test(low)) return { say: `It's ${clockTime(now)}.` };
   if (/\bwhat('?s| is) (the |today'?s )?date\b|\bwhat day is (it|today)\b/.test(low)) return { say: `It's ${now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}.` };
   let m = t.match(/^(?:please )?add (.+?) to (?:my |the )?(.+?) list$/i);
   if (m) return { action: { type: 'list_add', list: m[2], items: m[1].split(/,\s*|\s+and\s+/).map((x) => x.trim()).filter(Boolean) } };

@@ -13,6 +13,7 @@ import { activeGlasses } from '../glasses/connector';
 import { C, F, Glass, Ionicons, tick } from '../ui';
 import { ActivityBanner } from '../ActivityBanner';
 import { coverLayout } from '../layoutCore';
+import { clockTime, clockDateTime, clockParts } from '../timeFormat';
 
 function useClock() {
   const [now, setNow] = useState(new Date());
@@ -48,8 +49,7 @@ export function CoverGlance(props: Props) {
   const info = activeGlasses();
   const own = info.caps.dataLink;
   const { compact, orbSize, dockSize, padding } = coverLayout(width, height, inset, p.look);
-  const time = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/i, '');
-  const ampm = (now.toLocaleTimeString([], { hour: 'numeric' }).match(/[AP]M/i)?.[0] ?? '').toUpperCase();
+  const { time, ampm } = clockParts(now);
   const date = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
   const glassesOn = own ? g.link === 'connected' : info.id !== 'none';
 
@@ -60,7 +60,7 @@ export function CoverGlance(props: Props) {
       <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', paddingTop: 6, gap: 8 }}>
         <View style={{ flex: 1 }}>
           <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 6 }}>
-            <Text numberOfLines={1} adjustsFontSizeToFit style={{ flexShrink: 1, fontFamily: F.light, fontSize: compact ? 46 : 58, lineHeight: compact ? 52 : 62, color: C.ink, letterSpacing: -2.4 }} accessibilityLabel={now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}>{time}</Text>
+            <Text numberOfLines={1} adjustsFontSizeToFit style={{ flexShrink: 1, fontFamily: F.light, fontSize: compact ? 46 : 58, lineHeight: compact ? 52 : 62, color: C.ink, letterSpacing: -2.4 }} accessibilityLabel={clockTime(now)}>{time}</Text>
             {ampm ? <Text style={{ fontFamily: F.medium, fontSize: 15, color: C.sub, marginBottom: 10 }}>{ampm}</Text> : null}
           </View>
           <Text style={{ fontFamily: F.medium, fontSize: 15, color: C.sub, marginTop: 2 }}>{date}</Text>

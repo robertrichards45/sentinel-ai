@@ -10,6 +10,7 @@ import {getSettings,contextRevision} from './settings';
 import {quietNow,optionalReviewNotice} from './quietHoursCore';
 import {isolated} from './contextScopeCore';
 import {resolveContact,PhoneTarget,Selection,timerSeconds,futureAlarm,selectCancellation,sameCancellation,CancelKind} from './commsCore';
+import { clockTime, clockDateTime, clockParts } from './timeFormat';
 
 // ---------- Contacts ----------
 type Review=(title:string,body:string)=>Promise<(()=>boolean)|null>;
@@ -85,11 +86,11 @@ export async function setAlarm(atIso: string, label?: string,review:Review=direc
   const guard=await review('Set alarm?',when.toLocaleString()+(label?' · '+label:''));
   if(!guard||!guard()||!scope()||futureAlarm(atIso,Date.now())===null)return 'Alarm cancelled or time passed. Nothing scheduled.';
   await Notifications.scheduleNotificationAsync({
-    content: { title: label || 'Alarm', body: when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }), sound: 'default', interruptionLevel: 'timeSensitive', data: { alice: true, aliceKind:'alarm', say: label ? `It's time: ${label}.` : 'Good morning, this is your alarm.' } } as any,
+    content: { title: label || 'Alarm', body: clockTime(when), sound: 'default', interruptionLevel: 'timeSensitive', data: { alice: true, aliceKind:'alarm', say: label ? `It's time: ${label}.` : 'Good morning, this is your alarm.' } } as any,
     trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: when },
   });
   note('alarm', { at: when.toISOString() });
-  return `Alarm set for ${when.toLocaleString('en-US', { weekday: 'long', hour: 'numeric', minute: '2-digit' })}. Keep your ringer on so you hear it.`;
+  return `Alarm set for ${clockDateTime(when, { weekday: 'long' })}. Keep your ringer on so you hear it.`;
 }
 
 export async function cancelTimers(kind:CancelKind='all',all=false,review:Review=direct):Promise<string>{

@@ -1,4 +1,5 @@
 import { calendarDate } from './calendarRange';
+import { clockTime, clockDateTime, clockParts } from './timeFormat';
 
 export type CalendarTarget = { title: string; date: string; calendar?: string; time?: string };
 export type CalendarChange = { newTitle?: string; location?: string; start?: string; end?: string };
@@ -76,7 +77,7 @@ export function eventZoneNote(eventZone: string | null | undefined, phoneZone: s
   if (allDay || !eventZone || !phoneZone || eventZone === phoneZone || !Number.isFinite(start.getTime())) return '';
   const theirs = zoneName(eventZone, start), ours = zoneName(phoneZone, start);
   if (!theirs || !ours || theirs === ours) return '';
-  const local = new Intl.DateTimeFormat('en-US', { timeZone: eventZone, hour: 'numeric', minute: '2-digit' }).format(start);
+  const local = clockTime(start, eventZone);
   return ` (set for ${local} ${theirs})`;
 }
 

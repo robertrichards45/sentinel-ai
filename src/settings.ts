@@ -6,6 +6,7 @@ import type {QuietHours} from './quietHoursCore';
 import {defaultQuietHours} from './quietHoursCore';
 import type {DashboardFocus} from './commandCenterCore';
 import { readJsonRecovering, writeJson } from './storage';
+import { setClockFormat } from './timeFormat';
 
 export type Settings = {
   chatModel: string; // text + image model
@@ -57,6 +58,7 @@ export type Settings = {
   heyAlice: boolean; // listen for "Hey Alice" (on-device, phone mic, while Alice is open or in the background)
   glassesConversation: boolean; // hands-free back-and-forth through the glasses mic (official app's commands)
   glassesAudio: boolean; // headset mode: glasses connect as Bluetooth headphones so Alice is heard through them
+  clockFormat?: '' | '12' | '24'; // '' = 12-hour; '24' = military time
   liveConversation: boolean; // real-time, interruptible conversation (Gemini Live) instead of one question at a time
 };
 
@@ -89,6 +91,7 @@ export const DEFAULTS: Settings = {
   voicePitch: 0,
   modeVoices: {},
   liveConversation: true,
+  clockFormat: '',
   glassesModel: '',
   quietHours:defaultQuietHours,
   announcementSnoozeUntil:0,
@@ -126,6 +129,7 @@ export const settingsRecovery=()=>recovery;
 export async function loadSettings() {
   const read=await readJsonRecovering('settings.json', DEFAULTS);
   const was=isolated(cache);cache = { ...DEFAULTS, ...read.value };
+  setClockFormat(cache.clockFormat);
   recovery=read.quarantined?(read.source==='backup'?'backup':'default'):null;
   if(recovery)void import('./diary').then(d=>d.note('settings-recovered',{ok:recovery==='backup'})).catch(()=>{});
   if(!validStyle(cache.responseStyle))cache.responseStyle='balanced';
@@ -146,6 +150,7 @@ export async function loadSettings() {
 export const getSettings = () => cache;
 export async function updateSettings(patch: Partial<Settings>) {
   const was=isolated(cache);cache = { ...cache, ...patch };
+  setClockFormat(cache.clockFormat);
   if(was!==isolated(cache))scopeVersion++;
   const pending=persist(cache);
   publish(); // privacy and origin cancellation must not wait for disk IO

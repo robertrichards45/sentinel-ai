@@ -56,13 +56,15 @@ import { Action, validateAction } from './intents';
 import {ActionContext,approvalLifetime,memoryApproval,nativeApprovalCurrent} from './actionApprovalCore';
 import { actionReview } from './actionReview';
 import { memory } from './memory';
-import { getSettings, updateSettings, onSettings } from './settings';
+import { getSettings, updateSettings, onSettings, type Settings } from './settings';
 import { glassesStatusText } from './glassesState';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { Directory, File, Paths } from 'expo-file-system';
 import { documentHtml, fileNameFor } from './docCore';
 import { describeWeather } from './weatherCore';
+import { clockTime, clockDateTime, clockParts } from './timeFormat';
+import { voiceSettingChange } from './settingsVoiceCore';
 
 /** Alice's documents live in the app's Documents folder ("On My iPhone > Alice" in Files). */
 async function saveDocument(title: string, format: 'pdf' | 'text', content: string): Promise<File> {
@@ -159,6 +161,12 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'watch_draft': {const r=await watchtower.draft(a);return r.created?'Drafted '+r.rule.title+'. Review and enable it on the Home screen. It is not active.':'A rule with that name already exists; review it on Home.';}
     case 'watch_review': return watchtower.describe();
     case 'assignment_list': return assignments.describe();
+    case 'change_setting': {
+      const r = voiceSettingChange(a.setting, a.value);
+      if ('error' in r) return r.error;
+      await updateSettings(r.patch as Partial<Settings>);
+      return r.said;
+    }
     case 'roster_list': return roster.describe(a);
     case 'names_list':
       if (!a.label || rosterKey(a.label) === rosterKey(REGULAR_SHIFT)) {
@@ -278,8 +286,8 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
       const ev: any = await cal.createEvent({ title: a.title, startDate: start, endDate: end, alarms, ...(a.place ? { location: a.place } : {}) } as any);
       lastMade = { what: `${a.title} on your calendar`, remove: () => ev.delete() };
       note('event-added', { cal: String(cal.title ?? '').slice(0, 30) });
-      if (getSettings().memoryEnabled) memory.note(`Has "${a.title}" on ${start.toLocaleString('en-US', { weekday: 'long', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`).catch(() => {});
-      return `Added ${a.title} on ${start.toLocaleString('en-US', { weekday: 'long', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}. I'll remind you the day before, an hour before and 15 minutes before.${leaveNote}${UNDO}`;
+      if (getSettings().memoryEnabled) memory.note(`Has "${a.title}" on ${clockDateTime(start, { weekday: 'long', month: 'short', day: 'numeric' })}`).catch(() => {});
+      return `Added ${a.title} on ${clockDateTime(start, { weekday: 'long', month: 'short', day: 'numeric' })}. I'll remind you the day before, an hour before and 15 minutes before.${leaveNote}${UNDO}`;
     }
     case 'email': {
       if (!(await MailComposer.isAvailableAsync())) return 'Mail is not set up on this iPhone.';

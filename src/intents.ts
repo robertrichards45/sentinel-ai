@@ -10,6 +10,7 @@ import { calendarDate } from './calendarRange';
 import { checkedCalendarChange, checkedCalendarTarget, type CalendarChange, type CalendarTarget } from './calendarEventCore';
 
 import { WatchKind,watchKinds,validDays } from './watchCore';
+import { VOICE_SETTING_NAMES } from './settingsVoiceCore';
 
 export type Action =
   | {type:'watch_draft';title:string;kind:WatchKind;days?:number;expires?:string}
@@ -20,6 +21,7 @@ export type Action =
   | { type: 'roster_list'; query?: string; date?: string; kind?: RosterKind; offset?: number }
   | { type: 'names_save'; label?: string; names: string[]; date?: string; append?: boolean }
   | { type: 'names_list'; label?: string; date?: string }
+  | { type: 'change_setting'; setting: string; value: string }
   | { type: 'repwright_status' }
   | { type: 'assignment_update'; ref:string; status?:AssignmentStatus; due?:string|null; followUp?:string|null; nextStep?:string; priority?:AssignmentPriority; dependsOn?:string[] }
   | { type: 'remember'; fact: string }
@@ -116,6 +118,11 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
     case 'watch_review': return {type:'watch_review'};
     case 'watch_draft': {const title=str(a.title,120);if(!title||!watchKinds.includes(a.kind)||(a.days!==undefined&&!validDays(a.days))||(a.expires!==undefined&&!validDue(a.expires)))return null;return {type:'watch_draft',title,kind:a.kind,...(a.days!==undefined?{days:a.days}:{}),...(a.expires?{expires:a.expires}:{})};}
     case 'assignment_list': return {type:'assignment_list'};
+    case 'change_setting': {
+      if (typeof a.setting !== 'string' || !a.setting.trim() || a.setting.length > 40) return null;
+      if (a.value === undefined || a.value === null || String(a.value).length > 60) return null;
+      return { type: 'change_setting', setting: a.setting.trim(), value: String(a.value).trim() };
+    }
     case 'roster_add': {
       const entry = rosterInput(a);
       return entry ? { type: 'roster_add', ...entry } : null;
@@ -299,6 +306,7 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 "actions" may be empty. Allowed actions (use ISO 8601 with the user's UTC offset for times):
 {"type":"assignment_create","title":"Follow up on application","due":"2026-12-15","nextStep":"Check reply"} only when explicitly asked to track an ongoing assignment; due, followUp (separate local YYYY-MM-DD date), nextStep, priority (low/normal/high), and dependsOn (array of exact existing assignment titles) optional, due local YYYY-MM-DD. Tracking does not perform external actions.
 {"type":"assignment_list"} "show my assignments"
+{"type":"change_setting","setting":"clock","value":"24"}   when the user asks you to change one of your own settings. setting is one of: ${VOICE_SETTING_NAMES.join(", ")}. value is what they asked for (e.g. "24" or "military" for the clock, "off", "short", "faster"). For anything else, tell them where it is in Settings.
 {"type":"roster_list","query":"optional roster name, person or role","date":"YYYY-MM-DD","kind":"work","offset":0}   use for questions about Alice's internal crew or event roster. All filters optional, kind is work or event.
 {"type":"names_save","label":"optional list name, defaults to My shift","names":["Alex","Sam"],"date":"optional YYYY-MM-DD","append":false}   use to save names for a work crew, RSVPs, or any group. Names are the only required details for the shift. For other lists use the event or group name provided, or ask which list to use if unclear. Include a date only if the user gave one. Use append for explicit additions to an existing list. No roles are required.
 {"type":"names_list","label":"optional list name, defaults to My shift","date":"optional YYYY-MM-DD"}   use for who is working, who is on the shift, who RSVP’d, or who is in a named group. Date for the default shift is today when omitted. ALWAYS use it for who-is-working questions instead of answering from memory: for the default shift it returns the lineup, work roster, regular crew AND that day’s calendar together, and the answer must use all of them.

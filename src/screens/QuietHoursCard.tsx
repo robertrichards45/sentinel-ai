@@ -4,6 +4,7 @@ import {useSettings} from '../hooks';
 import {updateSettings} from '../settings';
 import {clockText,defaultQuietHours,parseQuietClock,quietNow,snoozed,validQuietHours} from '../quietHoursCore';
 import {Card,Btn,Field,S} from '../ui';
+import { clockTime, clockDateTime, clockParts } from '../timeFormat';
 export function QuietHoursCard(){
  const s=useSettings(),q=validQuietHours(s.quietHours)?s.quietHours:defaultQuietHours;
  const [start,setStart]=useState(clockText(q.startMinute)),[end,setEnd]=useState(clockText(q.endMinute)),[now,setNow]=useState(Date.now()),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
@@ -18,7 +19,7 @@ export function QuietHoursCard(){
  <Field label="Quiet starts (HH:MM)" value={start} onChange={setStart}/><Field label="Quiet ends (HH:MM)" value={end} onChange={setEnd}/>
  <Btn title={q.enabled?'Save quiet hours':'Enable quiet hours'} disabled={busy} onPress={save}/>
  {q.enabled?<Btn kind="ghost" title="Disable quiet hours" disabled={busy} onPress={()=>{void run(()=>updateSettings({quietHours:{...q,enabled:false}}));}}/>:null}
- <Text style={S.body}>{paused?'Automatic spoken announcements paused until '+new Date(s.announcementSnoozeUntil).toLocaleTimeString():'Automatic spoken announcements not snoozed'}</Text>
+ <Text style={S.body}>{paused?'Automatic spoken announcements paused until '+clockTime(new Date(s.announcementSnoozeUntil)):'Automatic spoken announcements not snoozed'}</Text>
  <View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>{[1,4,8].map(h=><Btn key={h} kind="ghost" title={'Pause '+h+'h'} disabled={busy} onPress={()=>{void run(()=>updateSettings({announcementSnoozeUntil:Date.now()+h*3600000}));}}/>)}</View>
  {paused?<Btn kind="ghost" title="Resume automatic announcements" disabled={busy} onPress={()=>{void run(()=>updateSettings({announcementSnoozeUntil:0}));}}/>:null}
  {message?<Text style={S.dim}>{message}</Text>:null}

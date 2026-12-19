@@ -2,6 +2,7 @@
 import * as Calendar from 'expo-calendar';
 import { calendarWindow } from './calendarRange';
 import { calendarSearchScore, eventZoneNote, phoneTimeZone, phoneZoneLine } from './calendarEventCore';
+import { clockTime, clockDateTime, clockParts } from './timeFormat';
 
 const day = (d: Date) => {
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -9,7 +10,7 @@ const day = (d: Date) => {
   const diff = Math.round((that.getTime() - today.getTime()) / 86400000);
   return diff === 0 ? 'today' : diff === 1 ? 'tomorrow' : d.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
 };
-const time = (d: Date) => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+const time = (d: Date) => clockTime(d);
 
 export type AgendaItem = { when: Date; text: string };
 

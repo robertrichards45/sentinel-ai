@@ -30,9 +30,11 @@ import {CompanionPortals} from './CompanionPortals';
 import {UsageCard} from './UsageCard';
 import {TransferCard} from './TransferCard';
 import {DesktopCard} from './DesktopCard';
+import {NotificationsCard} from './NotificationsCard';
 import {checkReleaseStatus,installedBuildText,whatsNewText} from '../whatsNew';
 import {checkCodeUpdate,codeUpdateReady,otaStatusText,restartIntoUpdate} from '../otaUpdates';
 import {isolated} from '../contextScopeCore';
+import { clockTime, clockDateTime, clockParts } from '../timeFormat';
 
 const STATUS_COLOR: Record<Status, string> = { tested: C.mint, built: C.violet, partial: C.amber, blocked: C.red, unsupported: C.sub, proposed: C.sub };
 
@@ -108,6 +110,7 @@ export default function Settings({openTraining=false,onTrainingOpened}:{openTrai
           <Ionicons name="chevron-forward" size={20} color={C.sub}/>
         </Glass>
       </Pressable>)}
+      <NotificationsCard/>
       <DesktopCard/>
       <TransferCard/>
       <Btn kind="ghost" icon="sparkles-outline" title="Explore what Alice can do" onPress={showTour}/>
@@ -182,7 +185,7 @@ export default function Settings({openTraining=false,onTrainingOpened}:{openTrai
         {gInfo.caps.dataLink ? <>
         <Toggle label="Conversation through the glasses" hint="Press the glasses button and just talk. Alice hears when you stop, answers, then listens for a follow-up, like the Wheat app." value={s.glassesConversation} onChange={(v) => updateSettings({ glassesConversation: v })} />
         <Toggle label="Hear Alice in the glasses" hint="Connects the glasses to your iPhone as Bluetooth headphones (the same way the Wheat app does), so Alice's voice, and music, play through them." value={s.glassesAudio} onChange={(v) => updateSettings({ glassesAudio: v })} />
-        {s.glassesAudio ? <View style={[S.row, { justifyContent: 'space-between' }]}><Text style={[S.dim, { flex: 1 }]}>{glasses.lastCommand ? (glasses.lastCommand.error ? `Couldn't reach the glasses: ${glasses.lastCommand.error}` : `Headphones request sent ${new Date(glasses.lastCommand.at).toLocaleTimeString()}`) : 'Waiting for the glasses to connect'}</Text><Btn kind="ghost" title="Send again" onPress={() => glasses.syncAudio(true)} /></View> : null}
+        {s.glassesAudio ? <View style={[S.row, { justifyContent: 'space-between' }]}><Text style={[S.dim, { flex: 1 }]}>{glasses.lastCommand ? (glasses.lastCommand.error ? `Couldn't reach the glasses: ${glasses.lastCommand.error}` : `Headphones request sent ${clockTime(new Date(glasses.lastCommand.at))}`) : 'Waiting for the glasses to connect'}</Text><Btn kind="ghost" title="Send again" onPress={() => glasses.syncAudio(true)} /></View> : null}
         </> : null}
         <Toggle label="Use glasses microphone" hint="When the glasses are connected as headphones" value={s.preferGlassesMic} onChange={(v) => updateSettings({ preferGlassesMic: v })} />
         <Field label="Translate into" value={s.translateTo} onChange={(v) => updateSettings({ translateTo: v })} />
