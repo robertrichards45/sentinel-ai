@@ -40,6 +40,7 @@ import {calendarWrite} from './calendarWriteQueue';
 import { strictCalendarConflicts } from './calendarConflictCore';
 import { assignments } from './assignments';
 import { roster } from './roster';
+import { whoIsWorkingBrief } from './whoIsWorkingCore';
 import { REGULAR_SHIFT, rosterEntryText, rosterKey, shiftNames } from './rosterCore';
 import { localDate } from './assignmentCore';
 import { watchtower } from './watchtower';
@@ -160,8 +161,18 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'assignment_list': return assignments.describe();
     case 'roster_list': return roster.describe(a);
     case 'names_list':
-      return !a.label || rosterKey(a.label) === rosterKey(REGULAR_SHIFT)
-        ? roster.describeShift(a.date ?? localDate(new Date())) : roster.describeNames(a.label, a.date);
+      if (!a.label || rosterKey(a.label) === rosterKey(REGULAR_SHIFT)) {
+        // Work questions: the lineup, roster, regular crew AND that day's calendar, all at once.
+        const date = a.date ?? localDate(new Date());
+        const sources = await roster.shiftSources(date);
+        let calendar: string | null = null, calendarProblem: string | undefined;
+        try {
+          calendar = await calendarAnswer(date, date, undefined, 0, true);
+          if (/^Calendar access is needed|^No calendars are visible/.test(calendar)) { calendarProblem = calendar; calendar = null; }
+        } catch (e) { calendarProblem = String((e as Error)?.message ?? e).slice(0, 120); }
+        return whoIsWorkingBrief({ date, ...sources, calendar, calendarProblem });
+      }
+      return roster.describeNames(a.label, a.date);
     case 'names_save': {
       const label = a.label ?? REGULAR_SHIFT;
       const existing = await roster.loadNames(label, a.date);

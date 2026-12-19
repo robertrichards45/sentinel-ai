@@ -103,6 +103,18 @@ export const roster = {
     return regular ? `Your regular shift crew is ${regular.names.join(', ')}. There’s no separate lineup saved for ${date}.`
       : 'No shift crew is saved yet. Give me the names on your shift and I’ll show them for approval.';
   },
+  /** Every roster-side source for one day, so "who's working" can be answered from all of them at once. */
+  async shiftSources(date: string) {
+    const dateKey = shiftKey(date);
+    const lineup = await loadNames(REGULAR_SHIFT, dateKey);
+    const scheduled = await list({ date: dateKey, kind:'work' }, 50);
+    const regular = await loadNames(REGULAR_SHIFT);
+    return {
+      lineup: lineup?.names ?? null,
+      scheduled: scheduled.rows.map(rosterEntryText), scheduledMore: scheduled.more,
+      regular: regular?.names ?? null,
+    };
+  },
   async describeNames(label: string, date?: string) {
     const db = await getDatabase();
     const term = key(label), dateKey = shiftKey(date);
