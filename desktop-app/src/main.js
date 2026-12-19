@@ -30,6 +30,19 @@ const DEFAULTS = {
 };
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 let settings = { ...DEFAULTS };
+
+// ---------- a small log (Alice folder\alice.log) so problems like "she keeps turning off" can be traced ----------
+// Only events and errors: never what's said, typed or on screen.
+const LOG = path.join(app.getPath('userData'), 'alice.log');
+function log(...parts) {
+  try {
+    const line = new Date().toISOString() + ' ' + parts.map((p) => typeof p === 'string' ? p : JSON.stringify(p)).join(' ').replace(/\s+/g, ' ').slice(0, 400) + '\n';
+    fs.appendFileSync(LOG, line);
+    if (fs.statSync(LOG).size > 1_000_000) { const t = fs.readFileSync(LOG, 'utf8'); fs.writeFileSync(LOG, t.slice(t.length / 2)); }
+  } catch {}
+}
+process.on('uncaughtException', (e) => log('main error', String(e?.stack || e).slice(0, 300)));
+process.on('unhandledRejection', (e) => log('main rejection', String(e?.stack || e).slice(0, 300)));
 try { settings = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) }; settings.shortcuts = { ...DEFAULTS.shortcuts, ...(settings.shortcuts || {}) }; } catch {}
 // v2: the orb stays visible unless you choose otherwise (1.3 hid it during full-screen apps by default).
 if (!(settings.settingsVersion >= 2)) settings = { ...settings, autoHideFullScreen: false, orbHidden: false, settingsVersion: 2 };
@@ -111,8 +124,12 @@ function createPanel() {
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); } });
   win.on('blur', () => { if (!settings.pinned && !approval && !driving) setTimeout(() => { if (win && !win.isFocused() && !settings.pinned && !approval) win.hide(); }, 150); });
-  win.webContents.on('did-fail-load', () => setTimeout(() => win && win.loadURL(SERVER + '/desktop?host=windows'), 5000));
-  win.webContents.on('render-process-gone', () => setTimeout(() => win && win.loadURL(SERVER + '/desktop?host=windows'), 1500));
+  win.webContents.on('did-fail-load', (e, code, desc) => { log('panel failed to load', code, desc); setTimeout(() => win && win.loadURL(SERVER + '/desktop?host=windows'), 5000); });
+  win.webContents.on('render-process-gone', (e, d) => { log('panel gone', d?.reason, d?.exitCode); setTimeout(() => win && win.loadURL(SERVER + '/desktop?host=windows'), 1500); });
+  win.webContents.on('unresponsive', () => log('panel unresponsive'));
+  win.webContents.on('did-finish-load', () => log('panel loaded'));
+  // The page writes its own events as "[alice] ..." console lines (state changes, live voice opening/closing, errors).
+  win.webContents.on('console-message', (e, level, message) => { const m = String(message ?? e?.message ?? ''); if (m.startsWith('[alice]') || level >= 2 || e?.level === 'error' || e?.level === 'warning') log('page', m.slice(0, 300)); });
 }
 function positionPanel() {
   if (!win || !orb) return;
@@ -133,12 +150,13 @@ function syncWake() {
   if (!wake) wake = startWake({
     phrase: settings.wakePhrase,
     onWake: (conf) => {
+      log('wake word heard', Math.round(conf * 100) / 100, wakeShouldListen() ? 'answering' : 'ignored');
       if (conf < settings.wakeConfidence || !wakeShouldListen()) return;
       wake.pause();
       tell('wake');
       orb?.webContents.send('orb:tip', 'Yes?');
     },
-    onStatus: (st) => { wakeStatus = st; buildTray(); },
+    onStatus: (st) => { if (st !== wakeStatus) log('wake word', st); wakeStatus = st; buildTray(); },
   });
   if (wakeShouldListen()) wake.resume(); else wake.pause();
 }
@@ -178,6 +196,7 @@ function orbMenu() {
       { label: 'Hide orb (Alice keeps working)', click: () => setOrbVisible(false) },
     ] },
     { type: 'separator' },
+    { label: 'Open Alice log', click: () => shell.openPath(LOG) },
     { label: 'Exit Alice', click: () => { quitting = true; app.quit(); } },
   ]);
 }
@@ -238,7 +257,7 @@ const fromAlice = (e) => { try { return new URL(e.senderFrame.url).origin === OR
 ipcMain.on('alice:arrived', (e) => { if (fromAlice(e)) { orb?.webContents.send('orb:transfer', 'in'); orb?.webContents.send('orb:tip', 'Alice is here'); if (settings.orbHidden || fullScreenHidden) notify('Alice is here', 'She came over from your iPhone.'); } });
 ipcMain.on('alice:sent-away', (e) => { if (fromAlice(e)) { orb?.webContents.send('orb:transfer', 'out'); orb?.webContents.send('orb:tip', 'Sent to phone'); } });
 ipcMain.on('alice:show', (e) => { if (fromAlice(e)) showPanel(); });
-ipcMain.on('alice:convo', (e, on) => { if (fromAlice(e)) { convoOn = !!on; syncWake(); } });
+ipcMain.on('alice:convo', (e, on) => { if (fromAlice(e)) { convoOn = !!on; lastTalk = Date.now(); log('conversation', convoOn ? 'on' : 'off'); syncWake(); } });
 ipcMain.on('alice:here', (e, on) => { if (fromAlice(e)) { aliceHere = !!on; syncWake(); pushOrbState(); buildTray(); } });
 ipcMain.on('alice:hide', (e) => { if (fromAlice(e)) win?.hide(); });
 ipcMain.on('alice:orb', (e, on) => { if (fromAlice(e)) setOrbVisible(!!on); });
@@ -283,7 +302,7 @@ ipcMain.handle('alice:act', async (e, action) => {
 // ---------- updates: Alice keeps herself up to date; no installers to run ----------
 // Checks GitHub at start and every 3 hours, downloads in the background, and restarts into the new version
 // when she's idle (never in the middle of a conversation or a task).
-let updateReady = false;
+let updateReady = false, lastTalk = 0;
 function setupUpdates() {
   if (!app.isPackaged) return;
   autoUpdater.autoDownload = true;
@@ -296,7 +315,10 @@ function setupUpdates() {
 }
 function installWhenIdle() {
   if (!updateReady) return;
-  if (convoOn || driving || approval || pageState !== 'standby') { setTimeout(installWhenIdle, 60000); return; }
+  const away = powerMonitor.getSystemIdleTime() >= 15 * 60 || powerMonitor.getSystemIdleState(60) === 'locked';
+  if (!away || convoOn || driving || approval || pageState !== 'standby' || Date.now() - lastTalk < 20 * 60 * 1000) { setTimeout(installWhenIdle, 60000); return; }
+  log('installing update while you were away');
+  save({ justUpdated: true });
   quitting = true;
   autoUpdater.quitAndInstall(true, true); // silent install, then start Alice again
 }
@@ -336,6 +358,10 @@ app.whenReady().then(() => {
   });
   session.defaultSession.setPermissionCheckHandler((wc, permission, origin) => origin === ORIGIN && (permission === 'media' || permission === 'notifications'));
   if (settings.startWithWindows === undefined) startWithWindows(true); else buildTray();
+  log('Alice started', app.getVersion());
+  if (settings.justUpdated) { save({ justUpdated: false }); setTimeout(() => orb?.webContents.send('orb:tip', `Updated to ${app.getVersion()}`), 4000); }
+  app.on('before-quit', () => log('Alice quitting', quitting ? '(on purpose)' : ''));
+  app.on('child-process-gone', (e, d) => log('helper gone', d?.type, d?.reason));
   createPanel();
   createOrb();
   registerShortcuts();

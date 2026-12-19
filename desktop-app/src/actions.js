@@ -29,6 +29,33 @@ const BUILT_IN = {
 };
 const BLOCKED_OPEN = /\.(exe|bat|cmd|com|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|msi|msp|scr|pif|reg|hta|cpl|jar|lnk|url|appref-ms)$/i;
 
+const BROWSERS = /^(chrome|msedge|firefox|brave|opera|vivaldi|arc)$/i;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** After opening something, bring it up in front of the user instead of leaving it flashing in the taskbar.
+ *  Looks for a window that wasn't there before; else (after ~1 s) the already-running app by name, or the browser. */
+async function bringForward(host, before, { match, browser } = {}) {
+  if (!host?.input?.windows || !host.input.front) return null;
+  const known = new Set((before || []).map((w) => w.hwnd));
+  const notAlice = (w) => !/^alice/i.test(w.process) && !/^alice/i.test(w.title);
+  for (let t = 0; t < 24; t++) {
+    await wait(250);
+    const wins = (await host.input.windows().catch(() => [])).filter(notAlice);
+    let w = wins.find((x) => !known.has(x.hwnd));
+    if (!w && t >= 4 && match) w = pickWindow(match, wins);
+    if (!w && t >= 4 && browser) w = wins.find((x) => BROWSERS.test(x.process));
+    if (w) { await wait(150); await host.input.front(w.hwnd).catch(() => null); return w; }
+  }
+  return null;
+}
+async function opening(host, open, hint) {
+  const before = host?.input?.windows ? await host.input.windows().catch(() => []) : [];
+  await host?.input?.allowForeground?.().catch?.(() => {});
+  const result = await open();
+  if (result?.ok) bringForward(host, before, hint).catch(() => {}); // don't hold up her reply
+  return result;
+}
+
 const norm = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
 /** Score how well a Start menu entry name matches what was asked (0 = no match). Exported for tests. */
@@ -115,54 +142,58 @@ function pasteKeys() {
   return new Promise((resolve) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '(New-Object -ComObject WScript.Shell).SendKeys("^v")'], { windowsHide: true, timeout: 8000 }, () => resolve()));
 }
 
+async function openApp(a, host) {
+  const name = String(a.name ?? '').slice(0, 80).trim();
+  if (!name) return { ok: false, text: 'Which program?' };
+  const builtIn = BUILT_IN[norm(name)];
+  const ranked = bestApp(name, startMenuEntries());
+  if (ranked.length && (ranked[0].score >= 60 || !builtIn)) {
+    const err = await host.shell.openPath(ranked[0].path);
+    return err ? { ok: false, text: `Couldn't open ${ranked[0].name}: ${err}` } : { ok: true, text: `Opened ${ranked[0].name}.` };
+  }
+  if (builtIn) {
+    if (builtIn.endsWith(':')) await host.shell.openExternal(builtIn);
+    else execFile(builtIn, [], { windowsHide: false, detached: true }).unref?.();
+    return { ok: true, text: `Opened ${name}.` };
+  }
+  return { ok: false, text: `I couldn't find a program called "${name}" in your Start menu.` };
+}
+async function openWeb(a, host) {
+  if (a.type === 'open_url') {
+    let u; try { u = new URL(String(a.url)); } catch { return { ok: false, text: 'That isn’t a web address.' }; }
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return { ok: false, text: 'I only open web pages.' };
+    await host.shell.openExternal(u.toString());
+    return { ok: true, text: `Opened ${u.hostname}.` };
+  }
+  const q = String(a.query ?? '').slice(0, 300).trim();
+  if (!q) return { ok: false, text: 'Search for what?' };
+  await host.shell.openExternal('https://www.google.com/search?q=' + encodeURIComponent(q));
+  return { ok: true, text: `Searched the web for ${q}.` };
+}
+async function openPlace(a, host) {
+  if (a.type === 'open_folder') {
+    const p = userFolder(String(a.folder ?? ''));
+    if (!p) return { ok: false, text: 'I can open Desktop, Documents, Downloads, Pictures, Music, Videos or a folder inside your user folder.' };
+    const err = await host.shell.openPath(p);
+    return err ? { ok: false, text: err } : { ok: true, text: `Opened ${path.basename(p)}.` };
+  }
+  const p = String(a.path ?? '');
+  if (!insideHome(p) || !fs.existsSync(p) || !fs.statSync(p).isFile()) return { ok: false, text: 'I can only open files in your user folder. Find it first.' };
+  if (BLOCKED_OPEN.test(p)) return { ok: false, text: 'I don’t open programs or scripts by file. Ask me to open the program by name instead.' };
+  const err = await host.shell.openPath(p);
+  return err ? { ok: false, text: err } : { ok: true, text: `Opened ${path.basename(p)}.` };
+}
+
 async function run(a, host) {
   try {
     const type = a?.type;
-    if (type === 'open_app') {
-      const name = String(a.name ?? '').slice(0, 80).trim();
-      if (!name) return { ok: false, text: 'Which program?' };
-      const builtIn = BUILT_IN[norm(name)];
-      const ranked = bestApp(name, startMenuEntries());
-      if (ranked.length && (ranked[0].score >= 60 || !builtIn)) {
-        const err = await host.shell.openPath(ranked[0].path);
-        return err ? { ok: false, text: `Couldn't open ${ranked[0].name}: ${err}` } : { ok: true, text: `Opened ${ranked[0].name}.` };
-      }
-      if (builtIn) {
-        if (builtIn.endsWith(':')) await host.shell.openExternal(builtIn);
-        else execFile(builtIn, [], { windowsHide: false, detached: true }).unref?.();
-        return { ok: true, text: `Opened ${name}.` };
-      }
-      return { ok: false, text: `I couldn't find a program called "${name}" in your Start menu.` };
-    }
-    if (type === 'open_url') {
-      let u; try { u = new URL(String(a.url)); } catch { return { ok: false, text: 'That isn’t a web address.' }; }
-      if (u.protocol !== 'https:' && u.protocol !== 'http:') return { ok: false, text: 'I only open web pages.' };
-      await host.shell.openExternal(u.toString());
-      return { ok: true, text: `Opened ${u.hostname}.` };
-    }
-    if (type === 'web_search') {
-      const q = String(a.query ?? '').slice(0, 300).trim();
-      if (!q) return { ok: false, text: 'Search for what?' };
-      await host.shell.openExternal('https://www.google.com/search?q=' + encodeURIComponent(q));
-      return { ok: true, text: `Searched the web for ${q}.` };
-    }
-    if (type === 'open_folder') {
-      const p = userFolder(String(a.folder ?? ''));
-      if (!p) return { ok: false, text: 'I can open Desktop, Documents, Downloads, Pictures, Music, Videos or a folder inside your user folder.' };
-      const err = await host.shell.openPath(p);
-      return err ? { ok: false, text: err } : { ok: true, text: `Opened ${path.basename(p)}.` };
-    }
+    if (type === 'open_app') return opening(host, () => openApp(a, host), { match: String(a.name ?? '') });
+    if (type === 'open_url' || type === 'web_search') return opening(host, () => openWeb(a, host), { browser: true });
+    if (type === 'open_folder' || type === 'open_file') return opening(host, () => openPlace(a, host), { match: type === 'open_folder' ? String(a.folder ?? '') : path.basename(String(a.path ?? '')) });
     if (type === 'find_files') {
       const hits = findFiles(a.query);
       return hits.length ? { ok: true, text: 'Found:\n' + hits.map((h) => h.path).join('\n'), files: hits.map((h) => h.path) }
         : { ok: true, text: `No files matching "${String(a.query ?? '').slice(0, 80)}" in Desktop, Documents, Downloads or Pictures.`, files: [] };
-    }
-    if (type === 'open_file') {
-      const p = String(a.path ?? '');
-      if (!insideHome(p) || !fs.existsSync(p) || !fs.statSync(p).isFile()) return { ok: false, text: 'I can only open files in your user folder. Find it first.' };
-      if (BLOCKED_OPEN.test(p)) return { ok: false, text: 'I don’t open programs or scripts by file. Ask me to open the program by name instead.' };
-      const err = await host.shell.openPath(p);
-      return err ? { ok: false, text: err } : { ok: true, text: `Opened ${path.basename(p)}.` };
     }
     if (type === 'media') {
       const code = MEDIA[a.key];
@@ -293,4 +324,4 @@ function targetRect(op, win, displays) {
   return { x: Math.round(wa.x + (wa.width - w) / 2), y: Math.round(wa.y + (wa.height - h) / 2), width: w, height: h, maximize: win.state === 'max' };
 }
 
-module.exports = { run, matchScore, insideHome, bestApp, BLOCKED_OPEN, pickWindow, targetRect };
+module.exports = { run, bringForward, matchScore, insideHome, bestApp, BLOCKED_OPEN, pickWindow, targetRect };

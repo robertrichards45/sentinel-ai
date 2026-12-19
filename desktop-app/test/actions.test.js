@@ -111,3 +111,18 @@ test('named controls parse, and pressing one only works during a task', async ()
   const c = await run({ type: 'controls' }, host);
   assert.match(c.text, /#0 button: OK/);
 });
+
+test('what Alice opens is brought to the front: a new window, else the app by name, else the browser', async () => {
+  const { bringForward } = require('../src/actions');
+  const W = (hwnd, process, title) => ({ hwnd, process, title });
+  const mk = (later) => { const fronted = []; return { fronted, host: { input: { windows: async () => later, front: async (h) => { fronted.push(h); } } } }; };
+  let t = mk([W('1', 'explorer', 'Desktop'), W('9', 'notepad', 'Untitled - Notepad'), W('5', 'Alice', 'Alice')]);
+  await bringForward(t.host, [W('1', 'explorer', 'Desktop'), W('5', 'Alice', 'Alice')]);
+  assert.deepEqual(t.fronted, ['9']);
+  t = mk([W('1', 'explorer', 'Desktop'), W('2', 'Spotify', 'Spotify Premium')]);
+  await bringForward(t.host, [W('1', 'explorer', 'Desktop'), W('2', 'Spotify', 'Spotify Premium')], { match: 'Spotify' });
+  assert.deepEqual(t.fronted, ['2']);
+  t = mk([W('1', 'explorer', 'Desktop'), W('3', 'chrome', 'YouTube - Google Chrome')]);
+  await bringForward(t.host, [W('1', 'explorer', 'Desktop'), W('3', 'chrome', 'YouTube - Google Chrome')], { browser: true });
+  assert.deepEqual(t.fronted, ['3']);
+});

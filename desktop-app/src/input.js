@@ -51,6 +51,10 @@ public static class AliceIn {
  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint f);
  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int s);
+ [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
+ [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
+ [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool attach);
+ [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
  delegate bool EnumProc(IntPtr h, IntPtr l);
  public struct RECT { public int L, T, R, B; }
  static string Proc(uint pid) { try { return Process.GetProcessById((int)pid).ProcessName; } catch { return ""; } }
@@ -72,7 +76,19 @@ public static class AliceIn {
   }, IntPtr.Zero);
   return string.Join("\\n", list);
  }
- public static void Focus(long hw) { var h = new IntPtr(hw); if (IsIconic(h)) ShowWindow(h, 9); keybd_event(0x12,0,0,UIntPtr.Zero); keybd_event(0x12,0,2,UIntPtr.Zero); SetForegroundWindow(h); }
+ // Windows stops background apps from stealing focus (the new window just flashes in the taskbar). Joining the input
+ // of the window in front, plus a tap of Alt, is what lets Alice bring the window she opened up in front of the user.
+ public static string Front(long hw) {
+  var h = new IntPtr(hw); if (IsIconic(h)) ShowWindow(h, 9);
+  IntPtr fg = GetForegroundWindow(); uint pid; uint fgT = fg == IntPtr.Zero ? 0 : GetWindowThreadProcessId(fg, out pid); uint me = GetCurrentThreadId();
+  bool att = fgT != 0 && fgT != me && AttachThreadInput(me, fgT, true);
+  keybd_event(0x12,0,0,UIntPtr.Zero); keybd_event(0x12,0,2,UIntPtr.Zero);
+  BringWindowToTop(h); SetForegroundWindow(h);
+  if (att) AttachThreadInput(me, fgT, false);
+  return Line("FG", GetForegroundWindow());
+ }
+ public static void Focus(long hw) { Front(hw); }
+ public static void AllowAny() { AllowSetForegroundWindow(-1); }
  public static void Show(long hw, int cmd) { ShowWindow(new IntPtr(hw), cmd); }
  public static void Place(long hw, int x, int y, int w, int hh) { var h = new IntPtr(hw); ShowWindow(h, 9); SetWindowPos(h, IntPtr.Zero, x, y, w, hh, 0x0004 | 0x0040); }
  public static void Close(long hw) { PostMessage(new IntPtr(hw), 0x0010, IntPtr.Zero, IntPtr.Zero); }
@@ -144,6 +160,8 @@ while(($l=[Console]::In.ReadLine()) -ne $null){
   'fg'    { [Console]::Out.WriteLine([AliceIn]::Foreground()) }
   'wins'  { [Console]::Out.WriteLine([AliceIn]::Windows()) }
   'focus' { [AliceIn]::Focus([long]$p[1]) }
+  'front' { [Console]::Out.WriteLine([AliceIn]::Front([long]$p[1])) }
+  'allowfg' { [AliceIn]::AllowAny() }
   'show'  { [AliceIn]::Show([long]$p[1],[int]$p[2]) }
   'place' { [AliceIn]::Place([long]$p[1],[int]$p[2],[int]$p[3],[int]$p[4],[int]$p[5]) }
   'close' { [AliceIn]::Close([long]$p[1]) }
@@ -160,7 +178,7 @@ while(($l=[Console]::In.ReadLine()) -ne $null){
 let proc = null, queue = Promise.resolve();
 function helper() {
   if (proc && proc.exitCode === null) return proc;
-  const file = path.join(os.tmpdir(), 'alice-input-v3.ps1');
+  const file = path.join(os.tmpdir(), 'alice-input-v4.ps1');
   fs.writeFileSync(file, SCRIPT);
   proc = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
   proc.on('error', () => { proc = null; });
@@ -211,6 +229,8 @@ module.exports = {
   foreground: async () => parseWindow(await send('fg')),
   windows: async () => { const d = await send('wins'); return (Array.isArray(d) ? d : []).map(parseWindow).filter(Boolean); },
   focusWindow: (hwnd) => send(`focus ${hwndArg(hwnd)}`),
+  front: async (hwnd) => parseWindow(await send(`front ${hwndArg(hwnd)}`)),
+  allowForeground: () => send('allowfg'),
   showWindow: (hwnd, cmd) => send(`show ${hwndArg(hwnd)} ${int(cmd)}`),
   placeWindow: (hwnd, x, y, w, h) => send(`place ${hwndArg(hwnd)} ${int(x)} ${int(y)} ${int(w)} ${int(h)}`),
   closeWindow: (hwnd) => send(`close ${hwndArg(hwnd)}`),
