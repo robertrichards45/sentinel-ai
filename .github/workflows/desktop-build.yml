@@ -34,14 +34,16 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Alice-Setup
-          path: desktop-app/dist/Alice-Setup-*.exe
-          retention-days: 30
+          path: |
+            desktop-app/dist/Alice-Setup.exe
+            desktop-app/dist/latest.yml
+          retention-days: 7
+      # The app updates itself from this release (electron-updater reads latest.yml here).
       - name: Publish as the latest Windows release
         if: github.ref == 'refs/heads/main'
         shell: bash
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          EXE=$(ls dist/Alice-Setup-*.exe | head -n1)
-          cp "$EXE" dist/Alice-Setup.exe
+          ls dist
           gh release delete alice-desktop-latest --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
-          gh release create alice-desktop-latest --repo "$GITHUB_REPOSITORY" --title "Alice for Windows" --notes "Installer for Alice for Windows (built from ${GITHUB_SHA::7})." --prerelease --latest=false "$EXE" dist/Alice-Setup.exe
+          gh release create alice-desktop-latest --repo "$GITHUB_REPOSITORY" --title "Alice for Windows" --notes "Alice for Windows $(node -p "require('./package.json').version") (built from ${GITHUB_SHA::7}). The app updates itself from here." --prerelease --latest=false dist/Alice-Setup.exe dist/Alice-Setup.exe.blockmap dist/latest.yml

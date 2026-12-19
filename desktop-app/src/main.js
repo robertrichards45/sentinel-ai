@@ -10,6 +10,7 @@ const actions = require('./actions');
 const input = require('./input');
 const place = require('./placement');
 const { startWake } = require('./wake');
+const { autoUpdater } = require('electron-updater');
 
 const SERVER = process.env.ALICE_SERVER || 'https://alice-server-production-4be3ccd5.up.railway.app';
 const ORIGIN = new URL(SERVER).origin;
@@ -279,6 +280,27 @@ ipcMain.handle('alice:act', async (e, action) => {
   });
 });
 
+// ---------- updates: Alice keeps herself up to date; no installers to run ----------
+// Checks GitHub at start and every 3 hours, downloads in the background, and restarts into the new version
+// when she's idle (never in the middle of a conversation or a task).
+let updateReady = false;
+function setupUpdates() {
+  if (!app.isPackaged) return;
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.on('update-downloaded', (info) => { updateReady = true; orb?.webContents.send('orb:tip', `Update ${info?.version ?? ''} ready`); installWhenIdle(); });
+  autoUpdater.on('error', () => {});
+  const check = () => autoUpdater.checkForUpdates().catch(() => {});
+  setTimeout(check, 30000);
+  setInterval(check, 3 * 60 * 60 * 1000);
+}
+function installWhenIdle() {
+  if (!updateReady) return;
+  if (convoOn || driving || approval || pageState !== 'standby') { setTimeout(installWhenIdle, 60000); return; }
+  quitting = true;
+  autoUpdater.quitAndInstall(true, true); // silent install, then start Alice again
+}
+
 function notify(title, body) { try { if (Notification.isSupported()) new Notification({ title, body, icon: icon(), silent: true }).show(); } catch {} }
 
 // ---------- what's in front: active app for context, and full-screen apps hide the orb ----------
@@ -319,6 +341,7 @@ app.whenReady().then(() => {
   registerShortcuts();
   input.warm();
   syncWake();
+  setupUpdates();
   setTimeout(watchForeground, 3000);
   screen.on('display-removed', placeOrb);
   screen.on('display-added', placeOrb);

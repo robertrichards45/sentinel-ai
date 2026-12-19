@@ -5,13 +5,13 @@ requirement in it. Statuses: **Not started · In development · Implemented · A
 Real-device verification passed · Blocked · Complete**. Nothing is marked complete because code exists.
 "Real-device" means checked on Robert's Windows PC or iPhone, and nothing has been yet unless stated.
 
-Last updated: 2026-12-18 (batch "one Alice, one device", Windows app 1.5.0).
+Last updated: 2026-12-18 (Windows app 1.6.0: updates itself).
 
 ## Where things live
 
 | Part | Path | Ships by |
 | --- | --- | --- |
-| Windows app (orb, tray, panel host, PC actions, input, overlay) | `desktop-app/` | GitHub "Alice for Windows" workflow → installer in `App Builds\Installers` |
+| Windows app (orb, tray, panel host, PC actions, input, overlay) | `desktop-app/` | GitHub "Alice for Windows" workflow → release `alice-desktop-latest`; from 1.6 the app updates itself (electron-updater, checks every 3 h, installs silently when idle). One installer only: `Desktop\Alice Setup.exe`, replaced in place. |
 | Desktop brain (conversation, voice, tools, task loop) | `server/src/desktop/page.html` | Railway deploy of `server/` (reaches the app without reinstalling) |
 | Pairing, throw/return relay, AI gateway | `server/src/desktop.mjs`, `server/src/index.mjs` | Railway |
 | iPhone throw/return, pairing card | `src/desktop.ts`, `src/screens/DesktopCard.tsx`, `src/screens/Assist.tsx` | Over-the-air update (runtime 3) |
@@ -84,6 +84,8 @@ Last updated: 2026-12-18 (batch "one Alice, one device", Windows app 1.5.0).
 - Chosen for 1.4: Windows' own System.Speech recognizer (free, offline, no account). If accuracy on Robert's PC is poor, next step is openWakeWord.
 
 ## Owner rules added Dec 18 evening
+
+- Don't pile up files on the PC: one installer, same name, on the Desktop; the app updates itself.
 
 - The orb must always be visible while Alice is running (it's how Robert knows she's available).
 - Only the device Alice is on answers "Hey Alice": throw → computer; flick down / send back / talk on the phone → phone.
