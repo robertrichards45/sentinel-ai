@@ -170,3 +170,21 @@ test('setup link routes: phone asks for a link, the page shows, the installed ap
   assert.equal((await req('POST', '/v1/desktop/setup', {})).status, 401, 'needs the phone');
   assert.equal((await req('POST', '/v1/desktop/setup', {}, token)).status, 403, 'a computer cannot make setup links');
 });
+
+test('the phone can share a short summary with its paired computer, and only then', async () => {
+  const d = await import('../src/desktop.mjs');
+  d.resetDesktop();
+  assert.equal(d.setPhoneContext('never-paired-install', 'Dentist 3pm'), false, 'no paired computer: nothing kept');
+  assert.equal(d.phoneContext('never-paired-install'), null);
+  const token = d.issueDesktopToken('desktop-test-install');
+  await req('GET', '/desktop/events', undefined, token); // the computer connects (creates its box)
+  const r = await req('POST', '/v1/desktop/context', { text: 'Calendar: Dentist 3pm' }, phone);
+  assert.deepEqual(await r.json(), { stored: true });
+  const c = await (await req('GET', '/desktop/context', undefined, token)).json();
+  assert.equal(c.text, 'Calendar: Dentist 3pm');
+  assert.equal((await req('GET', '/desktop/context')).status, 401);
+  assert.equal((await req('POST', '/v1/desktop/context', { text: 'x' }, token)).status, 403, 'a computer cannot write it');
+  const late = d.setPhoneContext('desktop-test-install', 'old', Date.now() - 13 * 60 * 60 * 1000);
+  assert.equal(late, true);
+  assert.equal(d.phoneContext('desktop-test-install'), null, 'expires after 12 hours');
+});

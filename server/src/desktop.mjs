@@ -11,6 +11,8 @@
 //   POST /desktop/back       {history}    (desktop token) send Alice back to the phone with what was said here
 //   POST /v1/desktop/inbox   {after}      (install token) -> {events:[{id, kind:'back', history}], cursor}
 //   POST /desktop/active     {device}     (desktop token) "Alice is here now" from the computer (flick up)
+//   POST /v1/desktop/context {text}      (install token) the phone's fresh summary (calendar, who's working) for the PC
+//   GET  /desktop/context                 (desktop token) -> {text, at}   memory only, 12 hours, only once a PC has paired
 //   POST /v1/desktop/setup                (install token) -> {path:'/pc/<code>', expiresAt}  two-click computer setup
 //   GET  /pc/<code>                       the download page the phone's link opens on the computer
 //   GET  /pc/<code>/download              the Windows installer, named Alice-Setup-<code>.exe
@@ -45,6 +47,8 @@ export function verifyDesktopToken(header) {
 }
 
 const pairs = new Map();   // pairId -> {code, expiresAt, token?}
+const contexts = new Map(); // installId -> {text, at}  phone summary for the computer (memory only)
+const CONTEXT_TTL_MS = 12 * 60 * 60 * 1000;
 const setups = new Map();  // setup code -> {installId, expiresAt, claimed}
 const SETUP_TTL_MS = 60 * 60 * 1000;
 const SETUP_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I/L
@@ -57,6 +61,7 @@ function setWhere(installId, device, now = Date.now()) { where.set(installId, { 
 function sweep(now = Date.now()) {
   for (const [id, p] of pairs) if (p.expiresAt < now) { pairs.delete(id); codes.delete(p.code); }
   for (const [c, s] of setups) if (s.expiresAt < now) setups.delete(c);
+  for (const [id, c] of contexts) if (c.at + CONTEXT_TTL_MS < now) contexts.delete(id);
   for (const box of boxes.values()) box.events = box.events.filter((e) => e.at + EVENT_TTL_MS > now);
 }
 
@@ -117,6 +122,17 @@ const box = (installId) => {
   if (!b) { b = { events: [], waiters: new Set(), lastSeen: 0, nextId: 1 }; boxes.set(installId, b); }
   return b;
 };
+
+/** Kept only for phones that have a paired computer that has connected; text only, capped, replaced each time. */
+export function setPhoneContext(installId, text, now = Date.now()) {
+  sweep(now);
+  if (!boxes.has(installId)) return false;
+  const t = cleanText(text, 8000).trim();
+  if (!t) { contexts.delete(installId); return true; }
+  contexts.set(installId, { text: t, at: now });
+  return true;
+}
+export function phoneContext(installId, now = Date.now()) { sweep(now); return contexts.get(installId) ?? null; }
 
 export const desktopStatus = (installId, now = Date.now()) => {
   const b = boxes.get(installId);
@@ -224,4 +240,4 @@ export function desktopPage() {
 export function desktopPageVersion() { desktopPage(); return pageVersion; }
 
 /** Test hook. */
-export function resetDesktop() { setups.clear(); where.clear(); phoneBoxes.clear(); pairs.clear(); codes.clear(); for (const b of boxes.values()) for (const w of [...b.waiters]) finish(b, w); boxes.clear(); }
+export function resetDesktop() { contexts.clear(); setups.clear(); where.clear(); phoneBoxes.clear(); pairs.clear(); codes.clear(); for (const b of boxes.values()) for (const w of [...b.waiters]) finish(b, w); boxes.clear(); }
