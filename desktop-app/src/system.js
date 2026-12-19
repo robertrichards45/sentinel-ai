@@ -104,4 +104,87 @@ async function pcCleanup(what, confirmed) {
   return r.out.includes('done') ? { ok: true, text: 'The Recycle Bin is empty.' } : { ok: false, text: 'I couldn’t empty the Recycle Bin.' };
 }
 
-module.exports = { findProgram, installProgram, pcHealth, pcCleanup, parseWingetTable, validId, cleanQuery };
+// ---------- deeper PC checks (read only) ----------
+const DETAILS = {
+  startup: `Get-CimInstance Win32_StartupCommand | Select-Object -First 40 Name,Command,Location | ForEach-Object { '{0} | {1}' -f $_.Name, $_.Location }`,
+  large_files: `$sw=[Diagnostics.Stopwatch]::StartNew(); $top=New-Object System.Collections.Generic.List[object]; $stack=New-Object System.Collections.Stack; $stack.Push([IO.DirectoryInfo]$env:USERPROFILE); $n=0; while($stack.Count -gt 0 -and $sw.Elapsed.TotalSeconds -lt 30){ $d=$stack.Pop(); try { foreach($f in $d.GetFiles()){ $n++; if($f.Length -gt 200MB){ $top.Add($f) } }; foreach($s in $d.GetDirectories()){ if($s.Name -notmatch '^(node_modules|\\.git|AppData|\\.venv|\\$Recycle\\.Bin)$' -and -not ($s.Attributes -band [IO.FileAttributes]::ReparsePoint)){ $stack.Push($s) } } } catch {} }; $top | Sort-Object Length -Descending | Select-Object -First 20 | ForEach-Object { '{0:N0} MB | {1} | last changed {2:yyyy-MM-dd}' -f ($_.Length/1MB), $_.FullName, $_.LastWriteTime }; "(scanned $n files in $([int]$sw.Elapsed.TotalSeconds) s$(if($stack.Count){'; stopped at the 30 s limit'}))"`,
+  gpu: `try { $c=(Get-Counter '\\GPU Engine(*)\\Utilization Percentage' -ErrorAction Stop).CounterSamples | Where-Object { $_.InstanceName -match 'engtype_3d' } | Group-Object { ($_.InstanceName -split '_')[1] } | ForEach-Object { [pscustomobject]@{pid=$_.Name; pct=[math]::Round(($_.Group|Measure-Object CookedValue -Sum).Sum,1)} } | Sort-Object pct -Descending | Select-Object -First 5; $c | ForEach-Object { $n=(Get-Process -Id $_.pid -ErrorAction SilentlyContinue).ProcessName; '{0}% GPU | {1}' -f $_.pct, $n } } catch { 'GPU counters unavailable' }; Get-CimInstance Win32_VideoController | ForEach-Object { 'GPU: {0}, driver {1} ({2:yyyy-MM-dd})' -f $_.Name, $_.DriverVersion, $_.DriverDate }`,
+  crashes: `Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='Application Error','Application Hang'; StartTime=(Get-Date).AddDays(-7)} -ErrorAction SilentlyContinue | Select-Object -First 15 | ForEach-Object { '{0:MM-dd HH:mm} | {1}' -f $_.TimeCreated, (($_.Message -split [Environment]::NewLine)[0]).Substring(0, [Math]::Min(140, (($_.Message -split [Environment]::NewLine)[0]).Length)) }`,
+  updates: `try { $s=New-Object -ComObject Microsoft.Update.Session; $r=$s.CreateUpdateSearcher().Search('IsInstalled=0 and IsHidden=0'); 'Pending Windows updates: ' + $r.Updates.Count; foreach($u in $r.Updates){ '- ' + $u.Title } } catch { 'Could not check Windows Update: ' + $_.Exception.Message }; 'Restart pending: ' + (Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\Auto Update\\RebootRequired')`,
+  drives: `Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | ForEach-Object { '{0} {1:N0} GB free of {2:N0} GB ({3:N0}% free)' -f $_.DeviceID, ($_.FreeSpace/1GB), ($_.Size/1GB), (100*$_.FreeSpace/$_.Size) }; $f=@{}; foreach($d in 'Downloads','Documents','Desktop','Videos','Pictures','OneDrive'){ $p=Join-Path $env:USERPROFILE $d; if(Test-Path $p){ $f[$d]=(Get-ChildItem $p -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum } }; $f.GetEnumerator() | Sort-Object Value -Descending | ForEach-Object { '{0}: {1:N1} GB' -f $_.Key, ($_.Value/1GB) }`,
+  battery: `$b=Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue; if($b){ $b | ForEach-Object { 'Battery {0}%: status {1}' -f $_.EstimatedChargeRemaining, $_.BatteryStatus } } else { 'No battery (desktop PC).' }`,
+  network: `Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object Status -eq 'Up' | ForEach-Object { '{0}: {1}' -f $_.Name, $_.LinkSpeed }; $t=Test-Connection 1.1.1.1 -Count 4 -ErrorAction SilentlyContinue; if($t){ 'Ping to internet: avg {0:N0} ms, {1} of 4 replies' -f ($t | Measure-Object ResponseTime -Average).Average, @($t).Count } else { 'Internet did not answer a ping.' }`,
+  apps: `Get-ItemProperty HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*,HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*,HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\* -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -and -not $_.SystemComponent } | Sort-Object { [int]($_.EstimatedSize) } -Descending | Select-Object -First 40 | ForEach-Object { '{0} | {1:N0} MB | installed {2}' -f $_.DisplayName, ($_.EstimatedSize/1024), $_.InstallDate }`,
+};
+async function pcDetails(topic) {
+  const t = String(topic || '').toLowerCase().replace(/[\s-]+/g, '_');
+  if (!DETAILS[t]) return { ok: false, text: 'Topics: ' + Object.keys(DETAILS).join(', ') };
+  const r = await ps(DETAILS[t], 120000);
+  const out = (r.out || '').trim().slice(0, 6000);
+  return { ok: true, text: `${t.replace('_', ' ')} (read only, nothing changed):\n${out || '(nothing found)'}` };
+}
+
+// ---------- changes that need a spoken yes ----------
+async function uninstallProgram(id, confirmed) {
+  if (!validId(id) && !/^[\w .+()-]{2,80}$/.test(String(id || ''))) return { ok: false, text: 'Use the program’s exact name or winget id.' };
+  if (confirmed !== true) return { ok: false, text: `Not removed. Ask the user out loud first ("Uninstall ${id}?"), then call again with confirmed true.` };
+  const r = await run('winget', ['uninstall', validId(id) ? '--id' : '--name', String(id), '--exact', '--silent', '--accept-source-agreements', '--disable-interactivity'], 10 * 60 * 1000);
+  if (r.code === 0 || /Successfully uninstalled/i.test(r.out)) return { ok: true, text: `${id} was uninstalled.` };
+  return { ok: false, text: `Couldn’t uninstall ${id}: ${(r.out + r.err).replace(/\r/g, '').split('\n').filter((l) => l.trim() && !/█|▒/.test(l)).slice(-2).join(' ').slice(0, 300) || 'no details'} (Windows may have shown an admin prompt, or the program needs its own uninstaller.)` };
+}
+// Move files or folders from your user folder to another drive (e.g. D:), keeping the same folder names. Copies, checks, then removes the original.
+async function moveToDrive(paths, drive, confirmed) {
+  const home = os.homedir();
+  const list = (Array.isArray(paths) ? paths : [paths]).map(String).filter(Boolean).slice(0, 20);
+  const d = String(drive || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 1);
+  if (!d || d === 'C') return { ok: false, text: 'Move to which drive (for example D)?' };
+  if (!fs.existsSync(d + ':\\')) return { ok: false, text: `Drive ${d}: isn’t connected.` };
+  for (const p of list) { const r = path.resolve(p); if (!r.toLowerCase().startsWith(home.toLowerCase() + path.sep) || /\\AppData\\/i.test(r)) return { ok: false, text: `I only move things from your own folders (not AppData): ${p}` }; if (!fs.existsSync(r)) return { ok: false, text: `Not found: ${p}` }; }
+  if (confirmed !== true) return { ok: false, text: `Not moved. Ask the user out loud first (list what moves to ${d}:), then call again with confirmed true.` };
+  const done = [];
+  for (const p of list) {
+    const src = path.resolve(p), rel = path.relative(home, src), dest = path.join(d + ':\\', 'Moved from C', rel);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.cpSync(src, dest, { recursive: true, errorOnExist: false, force: false, preserveTimestamps: true });
+    const size = (q) => { const st = fs.statSync(q); if (!st.isDirectory()) return st.size; return fs.readdirSync(q).reduce((n, x) => n + size(path.join(q, x)), 0); };
+    if (size(dest) < size(src)) return { ok: false, text: `Copy of ${rel} looks incomplete, so I left the original in place. Moved so far: ${done.join(', ') || 'nothing'}` };
+    fs.rmSync(src, { recursive: true, force: true });
+    done.push(`${rel} → ${dest}`);
+  }
+  return { ok: true, text: 'Moved:\n' + done.join('\n') };
+}
+
+// ---------- commands (developer work) ----------
+// Read-only commands run straight away; anything else needs the user's spoken yes (confirmed true).
+const SAFE = [/^git (status|log|diff|branch|remote -v|show)( |$)/i, /^gh (run list|run view|pr list|pr view|pr diff|pr checks|issue list|repo view|workflow list)( |$)/i,
+  /^(dir|ls|get-childitem|gci)( |$)/i, /^(get-process|get-service|get-date|systeminfo|ipconfig|where(\.exe)?|node -v|npm -v|python --version|winget list)( |$)/i, /^(type|cat|get-content) /i];
+const DANGER = /\b(format|diskpart|bcdedit|reg (add|delete)|set-mppreference|netsh advfirewall|vssadmin delete|cipher \/w|takeown|icacls .*\/grant|shutdown|remove-item .*-recurse.*(c:\\\\?$|c:\\\\windows)|rm -rf \/)/i;
+async function runCommand(command, cwd, confirmed) {
+  const c = String(command || '').trim().slice(0, 1000);
+  if (!c) return { ok: false, text: 'Run what?' };
+  if (DANGER.test(c)) return { ok: false, text: 'That command could damage Windows or turn off protection, so I won’t run it.' };
+  const safe = SAFE.some((r) => r.test(c)) && !/[;&|>`]|\$\(/.test(c);
+  if (!safe && confirmed !== true) return { ok: false, text: `Not run. Read the command to the user and ask out loud first: ${c}. Then call again with confirmed true.` };
+  const dir = cwd && fs.existsSync(String(cwd)) && path.resolve(String(cwd)).toLowerCase().startsWith(os.homedir().toLowerCase()) ? path.resolve(String(cwd)) : os.homedir();
+  const r = await new Promise((resolve) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', c], { cwd: dir, windowsHide: true, timeout: 10 * 60 * 1000, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8' }, (err, out, er) => resolve({ code: err ? (err.code ?? 1) : 0, out: String(out || ''), err: String(er || ''), timedOut: !!err?.killed })));
+  const text = (r.out + (r.err ? '\n' + r.err : '')).trim();
+  return { ok: r.code === 0, text: `${r.timedOut ? '(stopped after 10 minutes) ' : ''}exit ${r.code} in ${dir}\n${text.length > 6000 ? '…' + text.slice(-6000) : text || '(no output)'}` };
+}
+// Read and search files in your user folder (code review). Read only.
+function readFileSafe(p, start = 1, lines = 200) {
+  const r = path.resolve(String(p || ''));
+  if (!r.toLowerCase().startsWith(os.homedir().toLowerCase() + path.sep) || /\\AppData\\|\.ssh|\.aws|\.env$|credentials|\.pem$|\.key$/i.test(r)) return { ok: false, text: 'I only read files in your own folders, and never keys, passwords or .env files.' };
+  if (!fs.existsSync(r) || fs.statSync(r).isDirectory()) return { ok: false, text: 'No such file.' };
+  if (fs.statSync(r).size > 5 * 1024 * 1024) return { ok: false, text: 'That file is too big to read here.' };
+  const all = fs.readFileSync(r, 'utf8').split(/\r?\n/), s = Math.max(1, Number(start) || 1), n = Math.min(400, Math.max(1, Number(lines) || 200));
+  return { ok: true, text: `${r} (lines ${s}-${Math.min(all.length, s + n - 1)} of ${all.length}):\n` + all.slice(s - 1, s - 1 + n).map((l, i) => `${s + i}: ${l}`).join('\n') };
+}
+async function searchText(query, folder) {
+  const q = String(query || '').slice(0, 100); if (!q) return { ok: false, text: 'Search for what?' };
+  const dir = path.resolve(String(folder || os.homedir()));
+  if (!dir.toLowerCase().startsWith(os.homedir().toLowerCase())) return { ok: false, text: 'Only inside your own folders.' };
+  const r = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Get-ChildItem -LiteralPath $args[0] -Recurse -File -Include *.js,*.ts,*.tsx,*.mjs,*.py,*.cs,*.json,*.md,*.html,*.css,*.yml,*.ps1,*.txt -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '\\\\(node_modules|\\.git|dist|build|\\.venv)\\\\' -and $_.Length -lt 2MB } | Select-String -SimpleMatch -Pattern $args[1] -List | Select-Object -First 40 | ForEach-Object { '{0}:{1}: {2}' -f $_.Path, $_.LineNumber, $_.Line.Trim().Substring(0, [Math]::Min(160, $_.Line.Trim().Length)) }`, dir, q], 120000);
+  return { ok: true, text: (r.out || '').trim().slice(0, 6000) || `No matches for "${q}" in ${dir}.` };
+}
+
+module.exports = { findProgram, installProgram, pcHealth, pcCleanup, parseWingetTable, validId, cleanQuery, pcDetails, uninstallProgram, moveToDrive, runCommand, readFileSafe, searchText, SAFE, DANGER };
