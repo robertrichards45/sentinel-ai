@@ -144,11 +144,12 @@ function pasteKeys() {
   return new Promise((resolve) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '(New-Object -ComObject WScript.Shell).SendKeys("^v")'], { windowsHide: true, timeout: 8000 }, () => resolve()));
 }
 
+let prepared = null;
 async function openApp(a, host) {
   const name = String(a.name ?? '').slice(0, 80).trim();
   if (!name) return { ok: false, text: 'Which program?' };
   const builtIn = BUILT_IN[norm(name)];
-  const ranked = bestApp(name, startMenuEntries());
+  const ranked = prepared && norm(prepared.name) === norm(name) && Date.now() - prepared.at < 60000 ? prepared.ranked : bestApp(name, startMenuEntries());
   if (ranked.length && (ranked[0].score >= 60 || !builtIn)) {
     const err = await host.shell.openPath(ranked[0].path);
     return err ? { ok: false, text: `Couldn't open ${ranked[0].name}: ${err}` } : { ok: true, text: `Opened ${ranked[0].name}.` };
@@ -214,16 +215,25 @@ async function run(a, host) {
     }
     // Alice's own invisible browser: never uses the real mouse or keyboard, so the user keeps working.
     if (typeof type === 'string' && type.startsWith('bg_')) return host.bg ? host.bg(a) : { ok: false, text: 'Background browsing needs Alice for Windows 1.16 or later.' };
+    if (type === 'alice_setting') return host.setting ? host.setting(a.name, a.value) : { ok: false, text: 'Needs Alice for Windows 1.17 or later.' };
     if (type === 'cursor_speed') {
       const sp = String(a.speed ?? '').toLowerCase();
       if (!host.input.setCursorSpeed?.(sp)) return { ok: false, text: 'Speeds: instant, fast, normal or slow.' };
       host.saveCursorSpeed?.(sp);
       return { ok: true, text: `Mouse speed set to ${sp}.` };
     }
+    // Head start while the user is still talking: look the program up (nothing opens; opening still waits for the full request).
+    if (type === 'prepare_app') { const name = String(a.name ?? '').slice(0, 60).trim(); if (name) { prepared = { name, ranked: bestApp(name, startMenuEntries()), at: Date.now() }; } return { ok: true, text: 'Ready.' }; }
     if (type === 'find_program') return require('./system').findProgram(a.query);
     if (type === 'install_program') return require('./system').installProgram(a.id, a.confirmed);
     if (type === 'pc_health') return require('./system').pcHealth();
     if (type === 'pc_cleanup') return require('./system').pcCleanup(a.what, a.confirmed);
+    if (type === 'pc_details') return require('./system').pcDetails(a.topic);
+    if (type === 'uninstall_program') return require('./system').uninstallProgram(a.id ?? a.name, a.confirmed);
+    if (type === 'move_to_drive') return require('./system').moveToDrive(a.paths ?? a.path, a.drive, a.confirmed);
+    if (type === 'run_command') return require('./system').runCommand(a.command, a.cwd, a.confirmed);
+    if (type === 'read_file') return require('./system').readFileSafe(a.path, a.start, a.lines);
+    if (type === 'search_text') return require('./system').searchText(a.query, a.folder);
     if (type === 'media') {
       const code = MEDIA[a.key];
       if (!code) return { ok: false, text: 'Unknown media key.' };
@@ -265,8 +275,11 @@ async function run(a, host) {
         const still = (await host.input.windows()).some((x) => x.hwnd === w.hwnd);
         return still ? { ok: false, text: `${name} is still open; it may be asking to save. Nothing else was closed; let the user handle it.` } : { ok: true, text: `Closed ${name}.` };
       }
-      const w = pickWindow(a.match, wins, host.currentWindow?.());
-      if (!w) return { ok: false, text: a.match ? `I couldn't find a window matching "${String(a.match).slice(0, 60)}".` : 'Which window? I couldn’t tell which one you were using.' };
+      // Same strict targeting as closing: a clear match, ask if two match, and nothing done if it's gone.
+      const cur = host.currentWindow?.();
+      const pick = closeTarget(a.match, wins, cur, cur);
+      if (pick.error) return { ok: false, text: pick.error + ' Nothing was changed.' };
+      const w = pick.window;
       const name = `${w.process} — ${w.title.slice(0, 60)}`;
       if (op === 'close') {
         if (a.approved !== true) return { ok: false, text: 'Closing a window needs your OK first.' };

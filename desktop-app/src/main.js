@@ -3,7 +3,8 @@
 // page from her server, running in a hidden panel window that keeps listening for throws and talking. Clicking
 // the orb opens that panel as a compact floating window; it tucks away again when you click elsewhere.
 // The page can ask this app for a fixed set of PC actions (src/actions.js), nothing else.
-const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, shell, session, desktopCapturer, screen, clipboard, globalShortcut, Notification, powerMonitor } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, shell, session, desktopCapturer, screen, clipboard, globalShortcut, Notification, powerMonitor, crashReporter } = require('electron');
+try { crashReporter.start({ uploadToServer: false }); } catch {} // crash dumps stay on this PC (Alice folder\\Crashpad)
 const path = require('node:path');
 const fs = require('node:fs');
 const actions = require('./actions');
@@ -88,6 +89,30 @@ function placeOrb() {
   const b = box();
   orb.setBounds({ ...place.restore(settings.orbSpot, screen.getAllDisplays(), screen.getPrimaryDisplay(), b), width: b, height: b });
 }
+// Settings Alice can change when you ask out loud; each returns what it is now, so she can confirm it.
+function applySetting(name, value) {
+  const v = String(value ?? '').toLowerCase();
+  const on = /^(on|yes|true|enable|show|start)$/.test(v), off = /^(off|no|false|disable|hide|stop)$/.test(v);
+  switch (String(name)) {
+    case 'orb_size': { const n = /small|tiny|smaller/.test(v) ? 32 : /large|big|bigger/.test(v) ? 64 : /medium|normal/.test(v) ? 44 : null; if (!n) return { ok: false, text: 'Sizes: small, medium, large.' }; save({ orbSize: n }); placeOrb(); return { ok: true, text: `Orb size is now ${n === 32 ? 'small' : n === 44 ? 'medium' : 'large'}.` }; }
+    case 'orb_monitor': {
+      const ds = screen.getAllDisplays(); if (ds.length < 2) return { ok: false, text: 'Only one monitor is connected.' };
+      const b = orb.getBounds(), cur = place.displayFor({ x: b.x + b.width / 2, y: b.y + b.height / 2 }, ds);
+      const idx = /^\d$/.test(v) ? Number(v) - 1 : (ds.findIndex((d) => d.id === cur.id) + 1) % ds.length;
+      const d = ds[idx]; if (!d) return { ok: false, text: 'That monitor isn’t connected.' };
+      const wa = d.workArea, p = place.settle({ x: wa.x + wa.width - b.width - 24, y: wa.y + wa.height - b.height - 24, width: b.width, height: b.height }, wa, b.width);
+      orb.setBounds({ ...p, width: b.width, height: b.height }); save({ orbSpot: place.remember(p, ds, b.width) });
+      return { ok: true, text: `Moved to monitor ${idx + 1}.` };
+    }
+    case 'screen_awareness': if (!on && !off) break; save({ screenAware: on }); tell('screen', on); return { ok: true, text: on ? 'I can look at your screen again when you ask.' : 'I won’t look at your screen until you turn it back on.' };
+    case 'gaming_mode': if (!on && !off) break; save({ autoHideFullScreen: on }); return { ok: true, text: on ? 'While a game or full-screen app is open, I’ll hide and stay quiet unless you call me.' : 'I’ll stay visible during full-screen apps.' };
+    case 'wake_word': if (!on && !off) break; save({ wakeWord: on }); syncWake(); buildTray(); return { ok: true, text: on ? '“Hey Alice” is on.' : '“Hey Alice” is off; use the shortcut or click the orb.' };
+    case 'notifications': if (!on && !off) break; save({ notifications: on }); return { ok: true, text: on ? 'Notifications are on.' : 'I won’t pop up notifications; I’ll just tell you.' };
+    case 'orb_visible': if (!on && !off) break; setOrbVisible(on); return { ok: true, text: on ? 'Orb shown.' : 'Orb hidden; I’m still here.' };
+    default: return { ok: false, text: 'I can change: orb_size, orb_monitor, screen_awareness, gaming_mode, wake_word, notifications, orb_visible.' };
+  }
+  return { ok: false, text: 'Say on or off.' };
+}
 function setOrbVisible(on) { save({ orbHidden: !on }); if (on && !fullScreenHidden) orb?.showInactive(); else orb?.hide(); buildTray(); }
 
 let dragFrom = null;
@@ -114,10 +139,12 @@ ipcMain.on('orb:menu', () => orbMenu().popup({ window: orb }));
 // ---------- the panel (Alice's engine page) ----------
 // Installed from a phone setup link? The installer saves its own file name (Alice-Setup-<code>.exe) next to the app;
 // the code in it lets the page pair itself once. Read it once and delete it.
+let startedFromInstaller = null;
 function setupCodeFromInstaller() {
   try {
     const f = path.join(path.dirname(process.execPath), 'setup-from.txt');
     const text = fs.readFileSync(f, 'utf8'); fs.unlinkSync(f);
+    startedFromInstaller = String(text).trim().slice(0, 80) || 'installer';
     const m = /Alice-Setup-([A-HJ-NP-Z2-9]{8})/i.exec(text);
     return m ? m[1].toUpperCase() : null;
   } catch { return null; }
@@ -194,6 +221,7 @@ function orbMenu() {
   const opa = (v) => ({ label: `${Math.round(v * 100)}%`, type: 'radio', checked: settings.orbOpacity === v, click: () => { save({ orbOpacity: v }); orb.setOpacity(v); } });
   return Menu.buildFromTemplate([
     { label: 'Show conversation', click: () => showPanel() },
+    { label: 'Show tasks', click: () => { showPanel(); tell('tasks'); } },
     { label: settings.paused ? 'Resume Alice' : 'Pause Alice', click: () => setPaused(!settings.paused) },
     { label: 'Mute microphone', type: 'checkbox', checked: settings.micMuted, click: (m) => setMic(m.checked) },
     { label: wakeStatus === 'unavailable' ? 'Listen for “Hey Alice” (Windows speech recognition unavailable)' : 'Listen for “Hey Alice”', type: 'checkbox', checked: settings.wakeWord, enabled: wakeStatus !== 'unavailable' || !settings.wakeWord, click: (m) => { save({ wakeWord: m.checked }); syncWake(); } },
@@ -213,6 +241,7 @@ function orbMenu() {
       { label: 'Hide orb (Alice keeps working)', click: () => setOrbVisible(false) },
     ] },
     { type: 'separator' },
+    { label: 'Show tasks', click: () => { showPanel(); tell('tasks'); } },
     { label: 'Open Alice log', click: () => shell.openPath(LOG) },
     settings.sleeping ? { label: 'Turn Alice on', click: () => turnOn('tray') } : { label: 'Turn Alice off (your phone can wake her)', click: turnOff },
     { label: 'Quit completely', click: () => { quitting = true; app.quit(); } },
@@ -342,6 +371,7 @@ ipcMain.handle('alice:act', async (e, action) => {
     shell, clipboard, input, toScreen, driving: () => driving,
     displays: () => screen.getAllDisplays().map((d) => ({ id: d.id, bounds: d.bounds, workArea: d.workArea })),
     pointer: (p) => showPointer(p),
+    setting: (n, v) => applySetting(n, v),
     bg: (a) => require('./bgbrowser').run(a),
     saveCursorSpeed: (sp) => save({ cursorSpeed: sp }),
     toLocal: (nx, ny) => { const b = screen.getPrimaryDisplay().bounds; return [(Math.max(0, Math.min(1000, Number(nx))) / 1000) * b.width, (Math.max(0, Math.min(1000, Number(ny))) / 1000) * b.height]; },
@@ -385,7 +415,7 @@ function installWhenIdle() {
   autoUpdater.quitAndInstall(true, true); // silent install, then start Alice again
 }
 
-function notify(title, body) { try { if (Notification.isSupported()) new Notification({ title, body, icon: icon(), silent: true }).show(); } catch {} }
+function notify(title, body) { if (settings.notifications === false) return; try { if (Notification.isSupported()) new Notification({ title, body, icon: icon(), silent: true }).show(); } catch {} }
 
 // ---------- what's in front: active app for context, and full-screen apps hide the orb ----------
 async function watchForeground() {
@@ -422,6 +452,21 @@ app.whenReady().then(() => {
   if (settings.startWithWindows === undefined) startWithWindows(true); else buildTray();
   log('Alice started', app.getVersion());
   firstLoadSetup = setupCodeFromInstaller();
+  // Why did Alice start? A run file says whether the last run ended normally; the installer leaves its name behind.
+  const RUN = path.join(app.getPath('userData'), 'run.json');
+  let prev = null; try { prev = JSON.parse(fs.readFileSync(RUN, 'utf8')); } catch {}
+  const dumps = (() => { try { const d = path.join(app.getPath('crashDumps')); return fs.readdirSync(d, { recursive: true }).filter((n) => /\.dmp$/i.test(n) && fs.statSync(path.join(d, n)).mtimeMs > (prev?.startedAt ?? 0)).length; } catch { return 0; } })();
+  const why = startedFromInstaller ? `after an install or update (${/installer\.exe/i.test(startedFromInstaller) ? 'self-update' : startedFromInstaller})`
+    : !prev ? 'first start' : prev.cleanExit ? `normal start (last run ended normally${prev.exitReason ? ': ' + prev.exitReason : ''})`
+    : dumps ? `after a crash (${dumps} crash dump${dumps > 1 ? 's' : ''} saved)` : 'after the last run ended without a normal exit (closed by another program, Task Manager, an installer, sign-out or power loss)';
+  log('start reason:', why, process.argv.includes('--hidden') ? '(started with Windows)' : '');
+  const runInfo = { pid: process.pid, version: app.getVersion(), startedAt: Date.now(), cleanExit: false };
+  try { fs.writeFileSync(RUN, JSON.stringify(runInfo)); } catch {}
+  const markExit = (reason) => { try { fs.writeFileSync(RUN, JSON.stringify({ ...runInfo, cleanExit: true, exitReason: reason, endedAt: Date.now() })); } catch {} };
+  app.on('will-quit', () => markExit(quitting ? 'quit or update' : 'app closed'));
+  powerMonitor.on('shutdown', () => { log('Windows is shutting down'); markExit('Windows shut down'); });
+  powerMonitor.on('suspend', () => log('PC going to sleep'));
+  powerMonitor.on('lock-screen', () => log('screen locked'));
   if (settings.justUpdated) { save({ justUpdated: false }); setTimeout(() => orb?.webContents.send('orb:tip', `Updated to ${app.getVersion()}`), 4000); }
   app.on('before-quit', () => log('Alice quitting', quitting ? '(on purpose)' : ''));
   app.on('child-process-gone', (e, d) => log('helper gone', d?.type, d?.reason));
@@ -436,7 +481,7 @@ app.whenReady().then(() => {
   screen.on('display-removed', placeOrb);
   screen.on('display-added', placeOrb);
   screen.on('display-metrics-changed', placeOrb);
-  powerMonitor.on('resume', () => { fullScreenHidden = false; placeOrb(); keepOrbUp(); tell('resume-from-sleep'); });
+  powerMonitor.on('resume', () => { log('PC woke up'); fullScreenHidden = false; placeOrb(); keepOrbUp(); tell('resume-from-sleep'); });
   powerMonitor.on('unlock-screen', () => { fullScreenHidden = false; keepOrbUp(); });
   setInterval(keepOrbUp, 20000);
   // First run (not started by Windows): show the panel so pairing is easy to find.
