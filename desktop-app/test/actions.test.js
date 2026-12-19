@@ -126,3 +126,16 @@ test('what Alice opens is brought to the front: a new window, else the app by na
   await bringForward(t.host, [W('1', 'explorer', 'Desktop'), W('3', 'chrome', 'YouTube - Google Chrome')], { browser: true });
   assert.deepEqual(t.fronted, ['3']);
 });
+
+test('program search output is read safely, and installs and cleanup need a spoken yes', async () => {
+  const { parseWingetTable, validId, cleanQuery, installProgram, pcCleanup } = require('../src/system');
+  const table = 'Name                Id                    Version  Source\n-------------------------------------------------------\nGoogle Chrome       Google.Chrome         131.0    winget\nVLC media player    VideoLAN.VLC          3.0.21   winget\n';
+  assert.deepEqual(parseWingetTable(table).map((r) => r.id), ['Google.Chrome', 'VideoLAN.VLC']);
+  assert.equal(validId('Google.Chrome'), true);
+  assert.equal(validId('x & calc.exe'), false);
+  assert.equal(cleanQuery('vlc"; rm -rf'), 'vlc rm -rf');
+  assert.equal((await installProgram('Google.Chrome', false)).ok, false);
+  assert.equal((await installProgram('bad id;', true)).ok, false);
+  assert.equal((await pcCleanup('recycle_bin', false)).ok, false);
+  assert.equal((await pcCleanup('system32', true)).ok, false);
+});

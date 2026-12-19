@@ -105,6 +105,12 @@ Last updated: 2026-12-18 (Windows app 1.6.0: updates itself).
 - The desktop page now carries a version and reloads itself when a newer one is live and she has been idle 10 min, so server-side changes arrive without restarts.
 - Untested on the real PC: the phone wake-up path.
 
+## 1.10: install programs, health check, cleanup
+
+- find_program / install_program: Microsoft's winget catalog (search verified on the real PC); install only with confirmed:true after a spoken yes; silent, accepts the package's license as part of that yes; Windows' admin (UAC) prompt still needs the user's click and is never bypassed.
+- pc_health (verified on the real PC, ~5 s, read only): uptime, memory, drives, heaviest apps, startup apps, temp size, recycle bin, pending restart.
+- pc_cleanup: temp files older than a day (in-use files skipped) or empty Recycle Bin, only after a spoken yes. Not yet run on the real PC.
+
 ## Next batch
 
 1. Measure wake word on the real PC; tune confidence.
