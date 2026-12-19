@@ -16,8 +16,8 @@ real PC, **Built** = built, not yet watched working on the real PC, **Partial**,
 | 8 | You take over by moving the mouse | **Built** (1.13: any mouse move she didn't make stops the task) | Start a task, move the mouse → task pauses immediately, says so. |
 | 9 | Stop: on-screen button, Esc twice, start shortcut | **Has** (orb stop/X, Esc Esc during tasks, "stop everything") | Each of the three stops a running task within 1 s. |
 | 10 | Pauses for review before sending messages or permanent deletes | **Has** (spoken yes required; never sends email without "send it") | "Email Dana that I'm late" → Gmail draft opens, nothing sent until "send it". |
-| 11 | On-screen overlay: circle where to click, drawings, annotations (teaching mode) | **Missing** — next | "Show me where the crop tool is in Photos" → a circle appears on it. |
-| 12 | Reply with on-screen text instead of voice; custom overlay colors | **Partial** (panel text; no floating caption overlay or colors) | "Answer in text" → text appears, no voice. |
+| 11 | On-screen overlay: circle where to click, drawings, annotations (teaching mode) | **Built** (1.14: she looks at the screen and circles it with a label; click-through overlay) | "Show me where the crop tool is in Photos" → a circle appears on it. |
+| 12 | Reply with on-screen text instead of voice; custom overlay colors | **Built** (1.14: on-screen captions, custom text/background colors) | "Answer in text" → text appears, no voice. |
 | 13 | Adjustable mouse speed, visible movement | **Missing** (cursor jumps) | "Move slower so I can follow" → visible glide. |
 | 14 | Real-time safeguards block risky actions | **Partial** (rules + spoken yes for buy/send/delete/install; strict window closing since 1.12) | Ask to delete a file → asks out loud first; ask to close "chrome" with 2 Chrome windows → asks which. |
 | 15 | Screen/audio not stored | **Has** (Alice keeps no screenshots or audio; they go to the AI provider per request; log keeps events only) | Check %APPDATA%\Alice\alice.log has no speech or screen text. |
@@ -31,7 +31,7 @@ real PC, **Built** = built, not yet watched working on the real PC, **Partial**,
 
 ## Next batch (in this order)
 1. ~~Mouse takeover pauses tasks (#8)~~ — built in 1.13.
-2. Overlay that points/circles and shows captions (#11, #12).
+2. ~~Overlay that points/circles and shows captions (#11, #12)~~ — built in 1.14.
 3. Faster seeing: low-res capture every ~0.7 s during tasks, act while you're still talking (#4, #6).
 4. ~~Phone data on the PC (#21)~~ — built.
 5. Visible, adjustable cursor movement (#13).
