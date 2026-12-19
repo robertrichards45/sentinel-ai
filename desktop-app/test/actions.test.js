@@ -64,3 +64,34 @@ test('key names parse to virtual keys', () => {
   assert.equal(parseKeys('rm -rf /'), null);
   assert.equal(parseKeys('a+b+c+d+e'), null);
 });
+
+test('windows are picked by app or title, and "that" means the window you were using', () => {
+  const { pickWindow } = require('../src/actions');
+  const wins = [{ hwnd: '1', process: 'chrome', title: 'GitHub - Google Chrome' }, { hwnd: '2', process: 'Code', title: 'BeyondRep - Visual Studio Code' }, { hwnd: '3', process: 'Spotify', title: 'Spotify Premium' }];
+  assert.equal(pickWindow('beyondrep', wins).hwnd, '2');
+  assert.equal(pickWindow('spotify', wins).hwnd, '3');
+  assert.equal(pickWindow('that', wins, { hwnd: '1' }).hwnd, '1');
+  assert.equal(pickWindow('', wins, null), null);
+  assert.equal(pickWindow('excel', wins), null);
+});
+
+test('moving to the other monitor keeps the size and centres it; snapping uses half the screen', () => {
+  const { targetRect } = require('../src/actions');
+  const displays = [
+    { bounds: { x: 0, y: 0, width: 1920, height: 1080 }, workArea: { x: 0, y: 0, width: 1920, height: 1040 } },
+    { bounds: { x: 1920, y: 0, width: 2560, height: 1440 }, workArea: { x: 1920, y: 0, width: 2560, height: 1400 } },
+  ];
+  const w = { x: 100, y: 100, width: 1000, height: 700, state: 'normal' };
+  assert.deepEqual(targetRect('other_monitor', w, displays), { x: 1920 + 780, y: 350, width: 1000, height: 700, maximize: false });
+  assert.deepEqual(targetRect('left', w, displays), { x: 0, y: 0, width: 960, height: 1040 });
+  assert.equal(targetRect('other_monitor', w, [displays[0]]), false);
+  assert.equal(targetRect('monitor_3', w, displays), false);
+  assert.equal(targetRect('focus', w, displays), null);
+});
+
+test('closing a window always needs an explicit yes', async () => {
+  const host = { input: { windows: async () => [{ hwnd: '9', process: 'notepad', title: 'notes.txt - Notepad', state: 'normal' }], closeWindow: async () => { throw new Error('must not close'); } }, currentWindow: () => null, displays: () => [] };
+  const r = await run({ type: 'window', op: 'close', match: 'notepad' }, host);
+  assert.equal(r.ok, false);
+  assert.match(r.text, /needs your OK/);
+});
