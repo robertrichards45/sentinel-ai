@@ -139,6 +139,11 @@ export async function reviewPhotos(system: string, text: string, photos: string[
 }
 
 export async function fetchInstallUsage(){return parseInstallUsage(await call('/v1/usage',{},10000));}
+/** Desktop Alice (server/src/desktop.mjs): pair a computer, throw the conversation to it, see if it's open. */
+export async function desktopClaim(code:string):Promise<void>{await call('/v1/desktop/claim',{code},15000);}
+export async function desktopThrow(payload:{system:string;history:ChatMsg[];voice:string;mode:string}):Promise<{delivered:boolean;online:boolean}>{const j=await call('/v1/desktop/throw',payload,15000);return {delivered:!!j.delivered,online:!!j.online};}
+export async function desktopOnline():Promise<boolean>{const j=await call('/v1/desktop/status',{},10000);return !!j.online;}
+export const desktopPageUrl=()=>{const base=server();return base?base+'/desktop':'';};
 
 /** Settings screen: is the server reachable, which AI is active? */
 export async function serverStatus(): Promise<{ ok: boolean; providers: string[]; detail: string }> {

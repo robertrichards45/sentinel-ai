@@ -400,7 +400,8 @@ class LiveSession {
       inputAudioTranscription: {}, outputAudioTranscription: {},
       sessionResumption: this.handle ? { handle: this.handle } : {},
       contextWindowCompression: { slidingWindow: {} },
-      realtimeInputConfig: { automaticActivityDetection: { startOfSpeechSensitivity: 'START_SENSITIVITY_LOW', endOfSpeechSensitivity: 'END_SENSITIVITY_LOW', prefixPaddingMs: 300, silenceDurationMs: 900 } },
+      // Wait for a real end of turn: people pause mid-thought, and 0.9 s of silence made Alice talk over them.
+      realtimeInputConfig: { automaticActivityDetection: { startOfSpeechSensitivity: 'START_SENSITIVITY_LOW', endOfSpeechSensitivity: 'END_SENSITIVITY_LOW', prefixPaddingMs: 300, silenceDurationMs: 1500 } },
       // Lets the AI ignore talk that isn't meant for it (TV, other people). Verified accepted on v1alpha (PC test).
       ...(/v1alpha/.test(url) && mode.id !== 'translator' && s.noiseFilter !== false ? { proactivity: { proactiveAudio: true } } : {}),
     } };
@@ -578,7 +579,8 @@ class LiveSession {
       audio: {
         input: {
           format: { type: 'audio/pcm', rate: 24000 },
-          turn_detection: chat && this.useMic ? { type: 'semantic_vad', eagerness: 'medium', create_response: false, interrupt_response: false } : null,
+          // 'low' lets the speaker take their time: the model waits for a finished thought, not just a pause.
+          turn_detection: chat && this.useMic ? { type: 'semantic_vad', eagerness: 'low', create_response: false, interrupt_response: false } : null,
           ...(chat ? { transcription: { model: this.transcribeModel || 'gpt-4o-mini-transcribe', language: mode.id === 'translator' ? undefined : 'en' } } : {}),
           noise_reduction: s.noiseFilter === false ? null : { type: 'near_field' },
         },

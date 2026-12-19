@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Linking, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Animated, Easing, Linking, PanResponder, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import * as Haptics from 'expo-haptics';
+import { throwToDesktop } from '../desktop';
 import { useAudioRecorder } from 'expo-audio';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
@@ -230,6 +232,38 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
   const routeLabel=restricted?'Isolated session':s.privacyMode||offlineNow()||localOn?'Local voice':useLive?'Live voice':'Voice & text';
   const submitText=()=>{const text=typed.trim();if(!text||busy||listening||localOn||offlineListening())return; if(liveOn){if(liveState==='connecting'||!live.sendText(text,true))return;}else void run({text});setTyped('');};
   const canSend=!!typed.trim()&&!busy&&!listening&&!localOn&&(!liveOn||liveState!=='connecting');
+  // Swipe up on the orb to throw Alice onto the paired computer (src/desktop.ts).
+  const [throwNote,setThrowNote]=useState<string|null>(null);
+  const throwY=useRef(new Animated.Value(0)).current, throwFade=useRef(new Animated.Value(1)).current;
+  const throwing=useRef(false);
+  const liveOnRef=useRef(liveOn);liveOnRef.current=liveOn;
+  const toggleLiveRef=useRef(toggleLive);toggleLiveRef.current=toggleLive;
+  const throwPan=useRef(PanResponder.create({
+    onMoveShouldSetPanResponder:(_,g)=>!throwing.current&&g.dy<-24&&Math.abs(g.dy)>Math.abs(g.dx)*1.5,
+    onMoveShouldSetPanResponderCapture:(_,g)=>!throwing.current&&g.dy<-24&&Math.abs(g.dy)>Math.abs(g.dx)*1.5,
+    onPanResponderMove:(_,g)=>{throwY.setValue(Math.min(0,g.dy));throwFade.setValue(Math.max(0.35,1+g.dy/600));},
+    onPanResponderRelease:(_,g)=>{
+      const back=()=>Animated.parallel([Animated.spring(throwY,{toValue:0,useNativeDriver:true,friction:6}),Animated.timing(throwFade,{toValue:1,duration:250,useNativeDriver:true})]).start();
+      if(!(g.dy<-110||(g.dy<-50&&g.vy<-0.8))){back();return;}
+      throwing.current=true;
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(()=>{});
+      Animated.parallel([
+        Animated.timing(throwY,{toValue:-Math.max(600,height),duration:380,easing:Easing.in(Easing.cubic),useNativeDriver:true}),
+        Animated.timing(throwFade,{toValue:0,duration:380,useNativeDriver:true}),
+      ]).start();
+      void throwToDesktop().then(async r=>{
+        setThrowNote(r.message);
+        if(r.result==='sent'){
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(()=>{});
+          stopSpeaking();
+          if(liveOnRef.current)await toggleLiveRef.current().catch(()=>{});
+        }else void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(()=>{});
+        setTimeout(()=>{throwY.setValue(Math.max(600,height));Animated.parallel([Animated.spring(throwY,{toValue:0,useNativeDriver:true,friction:7}),Animated.timing(throwFade,{toValue:1,duration:400,useNativeDriver:true})]).start(()=>{throwing.current=false;});},r.result==='sent'?1600:500);
+        setTimeout(()=>setThrowNote(null),8000);
+      });
+    },
+    onPanResponderTerminate:()=>{Animated.spring(throwY,{toValue:0,useNativeDriver:true}).start();throwFade.setValue(1);},
+  })).current;
   const hint = restricted?'Isolated · one question at a time, no saved personal context or assistant actions.':mode.id === 'translator' ? `Speak, and Alice says it in ${s.translateTo}.` : HINT[mode.id] ?? mode.prompt.slice(0, 90);
   const standbyHint = !localOn && !listening && !busy && !liveOn && !speaking
     ? idleMode === 'sleeping' ? 'Tap Start talking to wake Alice.' : idleMode === 'standby' && s.heyAlice ? 'Say “Hey Alice” or tap Start talking.' : undefined
@@ -276,14 +310,17 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
         <Pressable onPressIn={useLive||localRoute ? undefined : () => (listeningRef.current && handsFreeRef.current ? finish() : start())}
           onPressOut={useLive||localRoute ? undefined : () => stop()}
           onPress={useLive||localRoute ? () => { tick(); toggleLive(); } : () => speaking && stopSpeaking()}
+          accessibilityActions={[{name:'throw',label:'Throw Alice to your computer'}]} onAccessibilityAction={e=>{if(e.nativeEvent.actionName==='throw')void throwToDesktop().then(r=>{setThrowNote(r.message);if(r.result==='sent'&&liveOnRef.current)void toggleLiveRef.current();});}}
           accessibilityRole="button" accessibilityLabel={useLive||localRoute ? (liveOn||localOn ? 'End conversation with Alice' : 'Start conversation with Alice') : listening ? 'Listening. Release to send.' : 'Hold to talk to Alice'}>
-          <Orb size={displayOrb} state={state} />
+          <Animated.View {...throwPan.panHandlers} style={{transform:[{translateY:throwY}],opacity:throwFade}}>
+            <Orb size={displayOrb} state={state} />
+          </Animated.View>
         </Pressable>
         <View style={{minHeight:32,justifyContent:'center',alignItems:'center',gap:6}}>
           {state==='listening'?<VoiceBars active/>:null}
           <Text accessibilityLiveRegion="polite" style={{fontFamily:F.display,fontSize:fontScale>1.3?19:22,color:C.ink,textAlign:'center'}}>{status}</Text>
         </View>
-        <Text style={[S.dim, { textAlign: 'center' }]}>{standbyHint || glassesNote || (useLive && liveState === 'listening' && liveNote ? liveNote : listening ? `Microphone: ${mic}` : hint)}</Text>
+        <Text style={[S.dim, { textAlign: 'center' }]}>{throwNote || standbyHint || glassesNote || (useLive && liveState === 'listening' && liveNote ? liveNote : listening ? `Microphone: ${mic}` : hint)}</Text>
       </View>
 
       <Btn kind={localOn || liveOn ? 'ghost' : 'accent'} title={localOn||liveOn?'End conversation':listening?'Send recording':speaking?'Stop speaking':'Start talking'} icon={localOn||liveOn||listening||speaking?'stop-circle-outline':'mic'} disabled={busy&&!liveOn&&!listening&&!localOn} onPress={()=>{if(localOn||liveOn)void toggleLive();else if(listening)finish();else if(speaking)stopSpeaking();else if(useLive||localRoute)void toggleLive();else{wakeUp();void listenHandsFree();}}}/>
