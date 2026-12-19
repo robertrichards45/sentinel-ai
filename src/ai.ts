@@ -141,6 +141,8 @@ export async function reviewPhotos(system: string, text: string, photos: string[
 export async function fetchInstallUsage(){return parseInstallUsage(await call('/v1/usage',{},10000));}
 /** Desktop Alice (server/src/desktop.mjs): pair a computer, throw the conversation to it, see if it's open. */
 export async function desktopClaim(code:string):Promise<void>{await call('/v1/desktop/claim',{code},15000);}
+/** One-time link (1 hour) that installs Alice on a computer and pairs her with this phone automatically. */
+export async function desktopSetupLink():Promise<string>{const r:any=await call('/v1/desktop/setup',{},15000);const base=server();if(!base||typeof r?.path!=='string')throw Error('Could not make a setup link.');return base+r.path;}
 export async function desktopThrow(payload:{system:string;history:ChatMsg[];voice:string;mode:string}):Promise<{delivered:boolean;online:boolean}>{const j=await call('/v1/desktop/throw',payload,15000);return {delivered:!!j.delivered,online:!!j.online};}
 export async function desktopInbox(after:number|null):Promise<{events:{id:number;kind:string;history:ChatMsg[]}[];cursor:number}>{const j=await call('/v1/desktop/inbox',{after},10000);return {events:Array.isArray(j.events)?j.events:[],cursor:Number(j.cursor)||0};}
 export async function desktopWhere(timeoutMs=1500):Promise<'phone'|'desktop'>{const j=await call('/v1/desktop/status',{},timeoutMs);return j.active==='desktop'?'desktop':'phone';}

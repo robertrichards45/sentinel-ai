@@ -132,3 +132,41 @@ test('the desktop page carries its version so open pages can refresh themselves'
   assert.ok(desktopPage().includes(`PAGE_VERSION = '${v}'`));
   assert.ok(!desktopPage().includes('__PAGE_VERSION__'));
 });
+
+test('two-click setup: a phone link becomes a one-time self-pairing for the installed computer', async () => {
+  const d = await import('../src/desktop.mjs');
+  d.resetDesktop();
+  const s = d.startSetup('install-abc12345');
+  assert.match(s.code, /^[A-HJ-NP-Z2-9]{8}$/);
+  assert.equal(s.path, '/pc/' + s.code);
+  assert.equal(d.setupLive(s.code), true);
+  const token = d.claimSetup(s.code);
+  assert.equal(d.verifyDesktopToken(token), 'install-abc12345');
+  assert.equal(d.claimSetup(s.code), null, 'single use');
+  assert.equal(d.setupLive(s.code), false);
+  const late = d.startSetup('install-abc12345', Date.now() - 2 * 60 * 60 * 1000);
+  assert.equal(d.claimSetup(late.code), null, 'expires');
+  assert.equal(d.claimSetup('IIIIIIII'), null);
+  const a = d.startSetup('install-abc12345'), b = d.startSetup('install-abc12345');
+  assert.equal(d.setupLive(a.code), false, 'a new link replaces the old one');
+  assert.equal(d.setupLive(b.code), true);
+});
+
+test('setup link routes: phone asks for a link, the page shows, the installed app claims it once', async () => {
+  const r = await req('POST', '/v1/desktop/setup', {}, phone);
+  assert.equal(r.status, 200);
+  const { path } = await r.json();
+  assert.match(path, /^\/pc\/[A-Z2-9]{8}$/);
+  const page = await fetch(base + path);
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /Download Alice for Windows/);
+  const code = path.slice(4);
+  const c1 = await req('POST', '/desktop/setup/claim', { code });
+  assert.equal(c1.status, 200);
+  const { token } = await c1.json();
+  assert.match(token, /^dsk\.desktop-test-install\./);
+  assert.equal((await req('POST', '/desktop/setup/claim', { code })).status, 404);
+  assert.equal((await fetch(base + path)).status, 410);
+  assert.equal((await req('POST', '/v1/desktop/setup', {})).status, 401, 'needs the phone');
+  assert.equal((await req('POST', '/v1/desktop/setup', {}, token)).status, 403, 'a computer cannot make setup links');
+});

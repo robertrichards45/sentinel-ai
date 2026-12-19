@@ -292,6 +292,14 @@
 
   // ---------- pairing ----------
   async function pair() {
+    // Installed from a phone setup link: the app passes the link's code, and Alice pairs herself (no 6-digit code).
+    const setupCode = (new URLSearchParams(location.search).get('setup') || '').toUpperCase();
+    if (/^[A-HJ-NP-Z2-9]{8}$/.test(setupCode)) {
+      try {
+        const r = await api('/desktop/setup/claim', { method: 'POST', body: JSON.stringify({ code: setupCode }) });
+        if (r.token) { token = r.token; store.set(token); trace('paired automatically from the phone setup link'); status('Paired with your iPhone. Say “Hey Alice”, or swipe her up from your phone.'); return; }
+      } catch (e) { trace('setup link pairing failed: ' + (e?.message || e)); }
+    }
     show('pairing', true); show('chat', false); show('ask', false); show('tools', false);
     $('stage').className = 'away';
     status('Pair this computer with Alice on your iPhone');

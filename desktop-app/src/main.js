@@ -112,6 +112,17 @@ ipcMain.on('orb:flick', (_e, dir) => {
 ipcMain.on('orb:menu', () => orbMenu().popup({ window: orb }));
 
 // ---------- the panel (Alice's engine page) ----------
+// Installed from a phone setup link? The installer saves its own file name (Alice-Setup-<code>.exe) next to the app;
+// the code in it lets the page pair itself once. Read it once and delete it.
+function setupCodeFromInstaller() {
+  try {
+    const f = path.join(path.dirname(process.execPath), 'setup-from.txt');
+    const text = fs.readFileSync(f, 'utf8'); fs.unlinkSync(f);
+    const m = /Alice-Setup-([A-HJ-NP-Z2-9]{8})/i.exec(text);
+    return m ? m[1].toUpperCase() : null;
+  } catch { return null; }
+}
+let firstLoadSetup = null;
 function createPanel() {
   win = new BrowserWindow({
     width: 400, height: 620, show: false, frame: false, title: 'Alice', icon: icon(), backgroundColor: '#05060F',
@@ -119,7 +130,9 @@ function createPanel() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false },
   });
   win.removeMenu();
-  win.loadURL(SERVER + '/desktop?host=windows');
+  win.loadURL(SERVER + '/desktop?host=windows' + (firstLoadSetup ? '&setup=' + firstLoadSetup : ''));
+  if (firstLoadSetup) log('pairing from the phone setup link');
+  firstLoadSetup = null;
   win.webContents.on('will-navigate', (e, url) => { if (new URL(url).origin !== ORIGIN) { e.preventDefault(); if (/^https:\/\//.test(url)) shell.openExternal(url); } });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); } });
@@ -365,6 +378,7 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionCheckHandler((wc, permission, origin) => origin === ORIGIN && (permission === 'media' || permission === 'notifications'));
   if (settings.startWithWindows === undefined) startWithWindows(true); else buildTray();
   log('Alice started', app.getVersion());
+  firstLoadSetup = setupCodeFromInstaller();
   if (settings.justUpdated) { save({ justUpdated: false }); setTimeout(() => orb?.webContents.send('orb:tip', `Updated to ${app.getVersion()}`), 4000); }
   app.on('before-quit', () => log('Alice quitting', quitting ? '(on purpose)' : ''));
   app.on('child-process-gone', (e, d) => log('helper gone', d?.type, d?.reason));
