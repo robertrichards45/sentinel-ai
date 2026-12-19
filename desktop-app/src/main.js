@@ -283,7 +283,7 @@ function showOverlay() {
   overlay.showInactive();
 }
 // You take over by moving the mouse: during a task, any cursor movement Alice didn't make stops the task at once.
-let takeoverTimer = null, aliceMovedAt = 0;
+let takeoverTimer = null, aliceMovedAt = 0, aliceActing = 0;
 const markAliceInput = () => { aliceMovedAt = Date.now(); };
 function watchForTakeover() {
   clearInterval(takeoverTimer);
@@ -293,7 +293,7 @@ function watchForTakeover() {
     const p = screen.getCursorScreenPoint();
     const moved = Math.hypot(p.x - last.x, p.y - last.y);
     last = p;
-    if (moved < 8 || Date.now() - aliceMovedAt < 900) return; // small jitter, or Alice's own click
+    if (moved < 8 || aliceActing > 0 || Date.now() - aliceMovedAt < 900) return; // jitter, or Alice moving it herself
     log('you moved the mouse: task stopped');
     emergencyStop();
     orb?.webContents.send('orb:tip', 'You took over. Task stopped.');
@@ -337,26 +337,27 @@ ipcMain.handle('alice:act', async (e, action) => {
   if (settings.paused) return { ok: false, text: 'Alice is paused.' };
   if (action?.type === 'screenshot' && (settings.privacy || !settings.screenAware)) return { ok: false, text: 'Screen awareness is off (privacy mode or turned off in the orb menu).' };
   const moves = driving && ['click', 'double_click', 'right_click', 'scroll', 'press', 'type_into', 'key'].includes(action?.type);
-  if (moves) markAliceInput();
+  if (moves) { markAliceInput(); aliceActing++; }
   try { return await actions.run(action, {
     shell, clipboard, input, toScreen, driving: () => driving,
     displays: () => screen.getAllDisplays().map((d) => ({ id: d.id, bounds: d.bounds, workArea: d.workArea })),
     pointer: (p) => showPointer(p),
+    saveCursorSpeed: (sp) => save({ cursorSpeed: sp }),
     toLocal: (nx, ny) => { const b = screen.getPrimaryDisplay().bounds; return [(Math.max(0, Math.min(1000, Number(nx))) / 1000) * b.width, (Math.max(0, Math.min(1000, Number(ny))) / 1000) * b.height]; },
     currentWindow: () => lastForeground,
     screenshot: async () => {
       const wasVisible = win?.isVisible();
-      if (wasVisible) { win.setOpacity(0); await new Promise((r) => setTimeout(r, 180)); }
+      if (wasVisible) { win.setOpacity(0); await new Promise((r) => setTimeout(r, 120)); }
       try {
         const d = screen.getPrimaryDisplay();
-        const scale = Math.min(1, 1600 / d.size.width);
+        const scale = Math.min(1, 1366 / d.size.width); // smaller picture: faster to send and to read, still sharp enough to click
         const [src] = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: Math.round(d.size.width * scale), height: Math.round(d.size.height * scale) } });
-        return src ? src.thumbnail.toJPEG(72).toString('base64') : null;
+        return src ? src.thumbnail.toJPEG(66).toString('base64') : null;
       } finally { if (wasVisible) win.setOpacity(1); }
     },
     stepAside: async () => { if (win?.isVisible()) { win.hide(); await new Promise((r) => setTimeout(r, 400)); } },
     comeBack: () => {},
-  }); } finally { if (moves) markAliceInput(); }
+  }); } finally { if (moves) { aliceActing--; markAliceInput(); } }
 });
 
 // ---------- updates: Alice keeps herself up to date; no installers to run ----------
@@ -427,6 +428,7 @@ app.whenReady().then(() => {
   createOrb();
   registerShortcuts();
   input.warm();
+  if (settings.cursorSpeed) input.setCursorSpeed(settings.cursorSpeed);
   syncWake();
   setupUpdates();
   setTimeout(watchForeground, 3000);

@@ -11,14 +11,14 @@ real PC, **Built** = built, not yet watched working on the real PC, **Partial**,
 | 3 | Streaming voice, interrupt any time | **Built** (OpenAI realtime, barge-in) | Ask a long question, talk over her answer; she stops within ~0.5 s and listens. |
 | 4 | Starts working while you're still describing the job | **Missing** | Say "open Chrome and…" (pause); Chrome should already be opening. |
 | 5 | Sees the screen, clicks, types, navigates any desktop app | **Partial** (screenshot per step + named controls via UI Automation; ~1–3 s per step) | "Open Notepad and type hello world" → done without help. |
-| 6 | Continuous live video of the desktop instead of screenshots | **Missing** (Alice takes a screenshot per step) | Measure seconds per step on a 5-step task; target < 1 s. |
+| 6 | Continuous live video of the desktop instead of screenshots | **Partial** (1.15: faster loop — screen and controls read at the same time, smaller screenshot, up to 3 steps per look, shorter waits; still screenshots, not live video) | Measure seconds per step on a 5-step task; target < 1 s. |
 | 7 | Watch, give feedback, change direction mid-task | **Partial** (bar shows what she's doing; you can talk; new instructions only between steps) | Mid-task say "actually use Edge" → she switches. |
 | 8 | You take over by moving the mouse | **Built** (1.13: any mouse move she didn't make stops the task) | Start a task, move the mouse → task pauses immediately, says so. |
 | 9 | Stop: on-screen button, Esc twice, start shortcut | **Has** (orb stop/X, Esc Esc during tasks, "stop everything") | Each of the three stops a running task within 1 s. |
 | 10 | Pauses for review before sending messages or permanent deletes | **Has** (spoken yes required; never sends email without "send it") | "Email Dana that I'm late" → Gmail draft opens, nothing sent until "send it". |
 | 11 | On-screen overlay: circle where to click, drawings, annotations (teaching mode) | **Built** (1.14: she looks at the screen and circles it with a label; click-through overlay) | "Show me where the crop tool is in Photos" → a circle appears on it. |
 | 12 | Reply with on-screen text instead of voice; custom overlay colors | **Built** (1.14: on-screen captions, custom text/background colors) | "Answer in text" → text appears, no voice. |
-| 13 | Adjustable mouse speed, visible movement | **Missing** (cursor jumps) | "Move slower so I can follow" → visible glide. |
+| 13 | Adjustable mouse speed, visible movement | **Built** (1.15: smooth glide; "move slower" / "as fast as you can" sets instant, fast, normal or slow; remembered) | "Move slower so I can follow" → visible glide. |
 | 14 | Real-time safeguards block risky actions | **Partial** (rules + spoken yes for buy/send/delete/install; strict window closing since 1.12) | Ask to delete a file → asks out loud first; ask to close "chrome" with 2 Chrome windows → asks which. |
 | 15 | Screen/audio not stored | **Has** (Alice keeps no screenshots or audio; they go to the AI provider per request; log keeps events only) | Check %APPDATA%\Alice\alice.log has no speech or screen text. |
 | 16 | Open apps / sites / files / folders | **Has** (brings them to the front since 1.8) | "Open Spotify", "open youtube.com", "open my Downloads" → each comes to the front. |
@@ -32,6 +32,6 @@ real PC, **Built** = built, not yet watched working on the real PC, **Partial**,
 ## Next batch (in this order)
 1. ~~Mouse takeover pauses tasks (#8)~~ — built in 1.13.
 2. ~~Overlay that points/circles and shows captions (#11, #12)~~ — built in 1.14.
-3. Faster seeing: low-res capture every ~0.7 s during tasks, act while you're still talking (#4, #6).
+3. Faster seeing — partly done in 1.15 (batched steps, overlapped looking). Still to do: act while you're still talking (#4); true live video needs an AI model that accepts a video stream (#6).
 4. ~~Phone data on the PC (#21)~~ — built.
-5. Visible, adjustable cursor movement (#13).
+5. ~~Visible, adjustable cursor movement (#13)~~ — built in 1.15.

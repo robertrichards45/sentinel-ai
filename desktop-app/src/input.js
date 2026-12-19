@@ -92,6 +92,15 @@ public static class AliceIn {
  public static void Show(long hw, int cmd) { ShowWindow(new IntPtr(hw), cmd); }
  public static void Place(long hw, int x, int y, int w, int hh) { var h = new IntPtr(hw); ShowWindow(h, 9); SetWindowPos(h, IntPtr.Zero, x, y, w, hh, 0x0004 | 0x0040); }
  public static void Close(long hw) { PostMessage(new IntPtr(hw), 0x0010, IntPtr.Zero, IntPtr.Zero); }
+ [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
+ public struct POINT { public int X, Y; }
+ // Move the cursor smoothly so the user can follow it (eased, about 60 steps a second).
+ public static void Glide(int x, int y, int ms) {
+  POINT a; GetCursorPos(out a);
+  int n = Math.Max(1, ms / 16);
+  for (int i = 1; i <= n; i++) { double t = (double)i / n; t = t < 0.5 ? 2*t*t : 1 - Math.Pow(-2*t + 2, 2) / 2;
+   SetCursorPos(a.X + (int)Math.Round((x - a.X) * t), a.Y + (int)Math.Round((y - a.Y) * t)); System.Threading.Thread.Sleep(16); }
+ }
 }
 "@
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,WindowsBase
@@ -107,7 +116,7 @@ public static class AliceUia {
   {ControlType.TabItem,"tab"},{ControlType.ListItem,"list item"},{ControlType.TreeItem,"tree item"},{ControlType.CheckBox,"checkbox"},
   {ControlType.RadioButton,"option"},{ControlType.Edit,"text box"},{ControlType.ComboBox,"dropdown"},{ControlType.DataItem,"row"}};
  static string Clean(string t) { if (t == null) return ""; t = t.Replace("|"," ").Replace("\\r"," ").Replace("\\n"," ").Trim(); return t.Length > 70 ? t.Substring(0,70) : t; }
- // Named, visible, enabled controls in the window the user is looking at (2.5 s budget, so big web pages stay quick).
+ // Named, visible, enabled controls in the window the user is looking at (1.4 s budget, so big web pages stay quick).
  public static string List() {
   last.Clear();
   var outp = new List<string>();
@@ -115,7 +124,7 @@ public static class AliceUia {
   AutomationElement root; try { root = AutomationElement.FromHandle(h); } catch { return ""; }
   var walker = TreeWalker.ControlViewWalker; var sw = Stopwatch.StartNew();
   var queue = new Queue<AutomationElement>(); queue.Enqueue(root); int seen = 0;
-  while (queue.Count > 0 && sw.ElapsedMilliseconds < 2500 && seen < 4000 && last.Count < 150) {
+  while (queue.Count > 0 && sw.ElapsedMilliseconds < 1400 && seen < 4000 && last.Count < 150) {
    var e = queue.Dequeue(); seen++;
    try {
     var c = e.Current; string kind;
@@ -156,6 +165,7 @@ while(($l=[Console]::In.ReadLine()) -ne $null){
   'dbl'   { [AliceIn]::SetCursorPos([int]$p[1],[int]$p[2]) | Out-Null; Start-Sleep -Milliseconds 60; Down 2; Down 4; Start-Sleep -Milliseconds 70; Down 2; Down 4 }
   'right' { [AliceIn]::SetCursorPos([int]$p[1],[int]$p[2]) | Out-Null; Start-Sleep -Milliseconds 60; Down 8; Down 16 }
   'move'  { [AliceIn]::SetCursorPos([int]$p[1],[int]$p[2]) | Out-Null }
+  'glide' { [AliceIn]::Glide([int]$p[1],[int]$p[2],[int]$p[3]) }
   'wheel' { [AliceIn]::mouse_event(0x800,0,0,[int]$p[1],[UIntPtr]::Zero) }
   'fg'    { [Console]::Out.WriteLine([AliceIn]::Foreground()) }
   'wins'  { [Console]::Out.WriteLine([AliceIn]::Windows()) }
@@ -176,9 +186,11 @@ while(($l=[Console]::In.ReadLine()) -ne $null){
 }`;
 
 let proc = null, queue = Promise.resolve();
+let glideMs = 150; // cursor speed: 0 = jump, 150 fast, 350 normal, 800 slow
+const glideTo = (x, y) => (glideMs > 0 ? send(`glide ${Math.round(x)} ${Math.round(y)} ${glideMs}`) : Promise.resolve());
 function helper() {
   if (proc && proc.exitCode === null) return proc;
-  const file = path.join(os.tmpdir(), 'alice-input-v4.ps1');
+  const file = path.join(os.tmpdir(), 'alice-input-v5.ps1');
   fs.writeFileSync(file, SCRIPT);
   proc = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
   proc.on('error', () => { proc = null; });
@@ -234,10 +246,12 @@ module.exports = {
   showWindow: (hwnd, cmd) => send(`show ${hwndArg(hwnd)} ${int(cmd)}`),
   placeWindow: (hwnd, x, y, w, h) => send(`place ${hwndArg(hwnd)} ${int(x)} ${int(y)} ${int(w)} ${int(h)}`),
   closeWindow: (hwnd) => send(`close ${hwndArg(hwnd)}`),
-  click: (x, y) => send(`click ${int(x)} ${int(y)}`),
-  doubleClick: (x, y) => send(`dbl ${int(x)} ${int(y)}`),
-  rightClick: (x, y) => send(`right ${int(x)} ${int(y)}`),
-  move: (x, y) => send(`move ${int(x)} ${int(y)}`),
+  click: async (x, y) => { await glideTo(x, y); return send(`click ${int(x)} ${int(y)}`); },
+  doubleClick: async (x, y) => { await glideTo(x, y); return send(`dbl ${int(x)} ${int(y)}`); },
+  rightClick: async (x, y) => { await glideTo(x, y); return send(`right ${int(x)} ${int(y)}`); },
+  move: async (x, y) => { await glideTo(x, y); return send(`move ${int(x)} ${int(y)}`); },
+  setCursorSpeed: (speed) => { const ms = { instant: 0, fastest: 0, fast: 150, normal: 350, slow: 800 }[speed]; if (ms === undefined) return false; glideMs = ms; return true; },
+  cursorSpeed: () => glideMs,
   wheel: (notches) => send(`wheel ${int(Math.max(-15, Math.min(15, notches)) * 120)}`),
   keys: (vks) => send(`keys ${vks.map(int).join(',')}`),
   warm: () => { try { helper(); } catch {} },
