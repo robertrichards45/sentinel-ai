@@ -252,6 +252,7 @@
     show('pairing', true); show('chat', false); show('ask', false); show('tools', false);
     $('stage').className = 'away';
     status('Pair this computer with Alice on your iPhone');
+    host?.show();
     for (;;) {
       let p;
       try { p = await api('/desktop/pair', { method: 'POST', body: '{}' }); }
@@ -269,8 +270,8 @@
   // ---------- waiting for a throw ----------
   function waiting() {
     show('pairing', false); show('tools', true);
-    if (!session) { show('chat', false); show('ask', false); $('stage').className = 'away';
-      status('Ready. Swipe up on Alice’s orb on your iPhone to throw her here.'); }
+    if (!session) { show('chat', true); show('ask', true); $('stage').className = 'away';
+      status(host ? 'Ready. Throw Alice here from your iPhone, or just talk to her.' : 'Ready. Swipe up on Alice’s orb on your iPhone to throw her here.'); }
   }
   async function poll() {
     if (polling) return; polling = true;
@@ -297,6 +298,7 @@
     if (recent.length) { add('note', 'Picked up from your iPhone'); for (const h of recent) add(h.role === 'assistant' ? 'alice' : 'you', h.text); }
     show('chat', true); show('ask', true);
     $('stage').className = ''; flyIn();
+    host?.arrived();
     setTimeout(() => { const f = $('flash'); f.className = 'flash'; void f.offsetWidth; f.className = 'flash on'; chime(); }, 700);
     whoosh();
     status('Alice is here');
@@ -309,55 +311,132 @@
   }
 
   // ---------- conversation ----------
-  async function ask(text) {
-    text = text.trim();
-    if (!text || busy || !session) return;
+  const host = window.aliceHost || null;   // present inside Alice for Windows
+  const BASE_SYSTEM = 'You are Alice, a warm, capable personal assistant, now on the user’s computer. Keep spoken answers natural and concise.';
+  // On Alice for Windows she can act on the PC. The model answers with one JSON object; the app runs the actions.
+  const PC_TOOLS = `REPLY FORMAT ON THIS COMPUTER (this overrides any earlier instruction about plain text): reply with ONE JSON object and nothing else:
+{"reply":"what you say to the user","actions":[...]}
+"actions" may be empty. Available actions on this Windows PC:
+{"type":"open_app","name":"program name as the user says it, e.g. Chrome, Spotify, Word, Excel, Calculator, File Explorer, Settings"}
+{"type":"open_url","url":"https://..."}
+{"type":"web_search","query":"..."}
+{"type":"open_folder","folder":"desktop|documents|downloads|pictures|music|videos"}
+{"type":"find_files","query":"words in the file name"}  (results come back to you; then open one with open_file using its exact path)
+{"type":"open_file","path":"exact path from find_files"}
+{"type":"media","key":"play_pause|next|previous|volume_up|volume_down|mute"}
+{"type":"type_text","text":"..."}  (types into the window the user was using; the user approves it first)
+{"type":"screenshot"}  (to see the screen when the user asks what's on it or needs help with something on screen; you get the picture next)
+Only take actions the user asked for. Say briefly what you're doing in "reply". Never claim an action worked before you get its result.`;
+  const ensureSession = () => { session ??= { system: BASE_SYSTEM, history: [], voice: '' }; return session; };
+  const sysPrompt = () => ensureSession().system + (host ? '\n\n' + PC_TOOLS : '');
+  async function respond(text, extra = {}) {
+    const j = await api('/v1/respond', { method: 'POST', body: JSON.stringify({
+      mode: 'general', system: sysPrompt(), history: session.history.slice(-20), text,
+      tz: Intl.DateTimeFormat().resolvedOptions().timeZone, ...extra,
+    }) });
+    return j;
+  }
+  function parseTurn(t) {
+    const s = typeof t === 'string' ? t.trim().replace(/^```(?:json)?\s*|\s*```$/g, '') : '';
+    if (s.startsWith('{')) { try { const j = JSON.parse(s); return { reply: String(j.reply ?? j.text ?? ''), actions: Array.isArray(j.actions) ? j.actions.slice(0, 5) : [] }; } catch {} }
+    return { reply: s, actions: [] };
+  }
+  async function runActions(list) {
+    const results = []; let image = null;
+    for (const a of list) {
+      if (!a || typeof a.type !== 'string') continue;
+      if (a.type === 'type_text' && !confirm('Let Alice type this into the window you were using?\n\n' + String(a.text ?? '').slice(0, 600))) { results.push('type_text: you said no, nothing was typed'); continue; }
+      const r = await host.act(a);
+      results.push(a.type + ': ' + (r?.text ?? 'no result'));
+      if (r?.imageBase64) image = r.imageBase64;
+    }
+    return { results, image };
+  }
+  async function ask(text, audio) {
+    text = (text || '').trim();
+    if ((!text && !audio) || busy) return;
+    ensureSession();
     busy = true; $('send').disabled = true;
-    add('you', text);
+    const mine = add('you', text || '🎙 …');
     const pending = add('alice', '…');
     setState('thinking'); status('Thinking…');
     try {
-      const j = await api('/v1/respond', { method: 'POST', body: JSON.stringify({
-        mode: 'general', system: session.system, history: session.history.slice(-20), text,
-        tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      }) });
-      const reply = plain(j.text);
+      let j = await respond(text, audio ? { audio } : {});
+      if (audio) { text = (j.heard || '').trim() || '(spoken)'; mine.textContent = text; }
+      let turn = parseTurn(j.text);
+      session.history.push({ role: 'user', text });
+      // Up to three rounds of actions and follow-ups (e.g. find a file, then open it; or look at the screen, then answer).
+      for (let round = 0; host && turn.actions.length && round < 3; round++) {
+        if (turn.reply) { pending.textContent = turn.reply; }
+        const { results, image } = await runActions(turn.actions);
+        session.history.push({ role: 'assistant', text: turn.reply || '(working on it)' });
+        const follow = 'Results of your actions:\n' + results.join('\n') + (image ? '\nThe screenshot of the screen is attached. Answer the user using it.' : '') + '\nNow give your final reply (JSON as before; more actions only if still needed).';
+        j = await respond(follow, image ? { imageBase64: image } : {});
+        session.history.push({ role: 'user', text: '(action results)' });
+        turn = parseTurn(j.text);
+      }
+      const reply = turn.reply || 'Done.';
       pending.textContent = reply;
-      session.history.push({ role: 'user', text }, { role: 'assistant', text: reply });
-      status('Alice is here');
-      setState('idle');
+      session.history.push({ role: 'assistant', text: reply });
+      status('Alice is here'); setState('idle');
       await say(reply);
     } catch (e) {
       if (e.unpaired) { pending.textContent = 'This computer is no longer paired.'; token = null; store.del(); location.reload(); return; }
-      pending.textContent = 'Sorry, I couldn’t answer that: ' + e.message;
+      pending.textContent = 'Sorry, I couldn’t do that: ' + e.message;
       setState('idle'); status('Alice is here');
     } finally { busy = false; $('send').disabled = false; }
-  }
-  // Answers are plain text here, but tolerate a JSON {reply} if a prompt slips through.
-  function plain(t) {
-    if (typeof t !== 'string') return '';
-    const s = t.trim();
-    if (s.startsWith('{')) { try { const j = JSON.parse(s); if (typeof j.reply === 'string') return j.reply; if (typeof j.text === 'string') return j.text; } catch {} }
-    return s;
   }
   $('ask').addEventListener('submit', (ev) => { ev.preventDefault(); const v = $('text').value; $('text').value = ''; ask(v); });
   $('mute').addEventListener('click', () => { voiceOn = !voiceOn; $('mute').textContent = voiceOn ? '🔊' : '🔇'; if (!voiceOn) speaking?.pause(); });
 
-  // Speech to text with the browser's own recogniser (Edge and Chrome).
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) $('mic').classList.add('hidden');
-  let rec = null;
-  $('mic').addEventListener('click', () => {
-    if (rec) { rec.stop(); return; }
-    rec = new SR(); rec.lang = navigator.language || 'en-US'; rec.interimResults = true; rec.continuous = false;
+  // Talk: record the microphone as WAV and send it with the question (works in the Windows app and any browser).
+  // Stops by itself after you finish talking, or when you click the mic again.
+  let recording = null;
+  async function startTalk() {
     speaking?.pause();
-    $('mic').classList.add('live'); setState('listening'); status('Listening…');
-    let finalText = '';
-    rec.onresult = (e) => { let interim = ''; for (const r of e.results) { if (r.isFinal) finalText = r[0].transcript; else interim += r[0].transcript; } $('text').value = finalText || interim; };
-    rec.onend = () => { $('mic').classList.remove('live'); rec = null; if (state === 'listening') setState('idle'); status('Alice is here'); const v = $('text').value; $('text').value = ''; if (v.trim()) ask(v); };
-    rec.onerror = () => {};
-    rec.start();
-  });
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+    catch { status('Allow the microphone to talk to Alice.'); return; }
+    audioCtx ??= new AudioContext(); await audioCtx.resume().catch(() => {});
+    const src = audioCtx.createMediaStreamSource(stream), proc = audioCtx.createScriptProcessor(4096, 1, 1), sink = audioCtx.createGain();
+    sink.gain.value = 0; src.connect(proc); proc.connect(sink); sink.connect(audioCtx.destination);
+    const chunks = []; let heardVoice = false, quietSince = performance.now(); const started = performance.now();
+    recording = { stop: () => finish() };
+    $('mic').classList.add('live'); setState('listening'); status('Listening… click 🎙 when you’re done');
+    proc.onaudioprocess = (e) => {
+      const d = e.inputBuffer.getChannelData(0); chunks.push(new Float32Array(d));
+      let sum = 0; for (let i = 0; i < d.length; i += 4) sum += d[i] * d[i];
+      const rms = Math.sqrt(sum / (d.length / 4)); levelTarget = Math.min(1, Math.sqrt(rms * 9));
+      const now = performance.now();
+      if (rms > 0.02) { heardVoice = true; quietSince = now; }
+      if ((heardVoice && now - quietSince > 1600) || now - started > 60000) finish();
+    };
+    let done = false;
+    function finish() {
+      if (done) return; done = true; recording = null;
+      proc.disconnect(); src.disconnect(); stream.getTracks().forEach((t) => t.stop());
+      $('mic').classList.remove('live'); levelTarget = 0; if (state === 'listening') setState('idle');
+      if (!heardVoice) { status('I didn’t hear anything.'); return; }
+      const b64 = wavBase64(chunks, audioCtx.sampleRate);
+      status('Got it…'); setState('thinking');
+      api('/v1/transcribe', { method: 'POST', body: JSON.stringify({ audioBase64: b64, mime: 'audio/wav' }) })
+        .then((r) => { const t = (r.text || '').trim(); setState('idle'); if (t) ask(t); else status('I didn’t catch that. Try again.'); })
+        .catch((e) => { setState('idle'); status('Couldn’t hear that: ' + e.message); });
+    }
+  }
+  function wavBase64(chunks, rate) {
+    const target = 16000, ratio = rate / target;
+    const total = chunks.reduce((n, c) => n + c.length, 0), n = Math.floor(total / ratio);
+    const flat = new Float32Array(total); let o = 0; for (const c of chunks) { flat.set(c, o); o += c.length; }
+    const buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+    const w = (off, str) => { for (let i = 0; i < str.length; i++) v.setUint8(off + i, str.charCodeAt(i)); };
+    w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, target, true); v.setUint32(28, target * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+    for (let i = 0; i < n; i++) { const x = Math.max(-1, Math.min(1, flat[Math.floor(i * ratio)])); v.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7fff, true); }
+    let bin = ''; const bytes = new Uint8Array(buf); for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(bin);
+  }
+  $('mic').addEventListener('click', () => { if (recording) recording.stop(); else if (!busy) startTalk(); });
 
   $('unpair').addEventListener('click', () => { if (!confirm('Unpair this computer? You can pair it again with a new code.')) return; token = null; store.del(); location.reload(); });
 
