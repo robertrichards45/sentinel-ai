@@ -13,6 +13,8 @@ const ORIGIN = new URL(SERVER).origin;
 const hidden = process.argv.includes('--hidden');
 
 if (!app.requestSingleInstanceLock()) { app.quit(); return; }
+// Alice talks and listens on her own when thrown over, without a click first.
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.setAppUserModelId('com.robert.alice.desktop');
 
 let win = null, tray = null, quitting = false, overlay = null, driving = false, lastEsc = 0;
