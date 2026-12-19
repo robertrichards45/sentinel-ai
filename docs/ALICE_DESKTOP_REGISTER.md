@@ -5,7 +5,7 @@ requirement in it. Statuses: **Not started · In development · Implemented · A
 Real-device verification passed · Blocked · Complete**. Nothing is marked complete because code exists.
 "Real-device" means checked on Robert's Windows PC or iPhone, and nothing has been yet unless stated.
 
-Last updated: 2026-12-18 (batch "windows and wake word", Windows app 1.4.0).
+Last updated: 2026-12-18 (batch "one Alice, one device", Windows app 1.5.0).
 
 ## Where things live
 
@@ -23,7 +23,7 @@ Last updated: 2026-12-18 (batch "windows and wake word", Windows app 1.4.0).
 | 2 | Inspect repo, preserve working features, keep a register | Implemented | This file. Phone app, server, OTA, TestFlight pipeline untouched except where listed. |
 | 3 | Big chat window no longer the default | Implemented | App 1.3: the page runs in a hidden frameless panel; only the orb shows. |
 | 4 | Floating orb ~44 px, bottom-right above taskbar, transparent, purple, particle style | Implemented | `orb.html`, `placement.js` (tests: corner above taskbar). Window is 2× the orb for glow/ring. |
-| 5 | Always on top, drag, saved position, size, transparency, multi-monitor, snapping, taskbar/DPI aware, monitor unplug, auto-hide, full-screen aware, gaming/presentation, click-through, no taskbar entry, no focus stealing | Implemented (most) | Drag + snap + per-monitor saved spot + unplug fallback + full-screen hide (tests in `placement.test.js`). Size 32/44/64, opacity 100/75/50, click-through, hide orb in orb menu. `focusable:false`, `skipTaskbar`. Separate "presentation mode" toggle not added (full-screen hide covers slideshows). |
+| 5 | (1.5: orb never hides on its own; full-screen hiding is opt-in; re-asserts on-top every 20 s and after unlock/resume; fails visible if the window check stops) Always on top, drag, saved position, size, transparency, multi-monitor, snapping, taskbar/DPI aware, monitor unplug, auto-hide, full-screen aware, gaming/presentation, click-through, no taskbar entry, no focus stealing | Implemented (most) | Drag + snap + per-monitor saved spot + unplug fallback + full-screen hide (tests in `placement.test.js`). Size 32/44/64, opacity 100/75/50, click-through, hide orb in orb menu. `focusable:false`, `skipTaskbar`. Separate "presentation mode" toggle not added (full-screen hide covers slideshows). |
 | 6 | Status visuals tied to real state | Implemented | standby, listening, thinking, speaking (voice-level driven), executing (ring during tasks), monitoring (drawn, not yet triggered by a feature), approval (amber, on every confirm), error (drawn; not yet raised by failures), privacy (gray), paused, transfer burst (on real throw arrival / send-back). |
 | 7 | Click orb → compact panel; collapses on outside click unless pinned; voice: minimize / show conversation / hide / come back | Implemented | Panel beside the orb, hides on blur, pin in orb menu. `ui` tool for show/hide panel, hide/show orb, send to phone. Panel lists conversation + text box; tasks list, usage, memory management not in the panel yet. |
 | 8 | Start with Windows, tray, background, recovery (crash, sleep/wake, network), shortcuts, hide/pause/stop/exit | Implemented (partly) | Login item, tray menu, page reload on crash/fail, re-place orb on resume, page reconnect loop. Shortcuts Ctrl+Alt+A panel, Ctrl+Alt+Space talk, Ctrl+Alt+X stop (stored in settings; no settings UI yet). Microphone/audio-device change recovery not implemented. |
@@ -42,7 +42,7 @@ Last updated: 2026-12-18 (batch "windows and wake word", Windows app 1.4.0).
 | 21 | Task notifications | Implemented (partly) | Orb tip + Windows notification when the panel is hidden; spoken result. iPhone notification needs push (not set up). |
 | 22–23 | Proactive assistance and levels | Not started | |
 | 24 | Cross-device: pairing, shared context, availability | Implemented (partly) | Pairing, throw with memory/context, return with the new turns written into phone memory. Shared task state and preferences: not yet. |
-| 25 | Tony Stark handoff both ways, no big window, real transfer animation | Implemented | Phone flick → orb burst on PC (no window) → hands-free conversation. PC → phone: 📱 button, orb menu, or "go back to my phone"; phone flies the orb in from the top and resumes live conversation. Phone checks only while open, for 3 h after a throw. |
+| 25 | Tony Stark handoff both ways, no big window, real transfer animation | Implemented (1.5: flick the orb down = to phone, up = to computer; only the device Alice is on answers "Hey Alice"; the PC orb stays visible, dimmed with a phone mark, while she's on the phone) | Phone flick → orb burst on PC (no window) → hands-free conversation. PC → phone: 📱 button, orb menu, or "go back to my phone"; phone flies the orb in from the top and resumes live conversation. Phone checks only while open, for 3 h after a throw. |
 | 26 | Remote desktop tasks from the phone | Not started | |
 | 27 | Premium visual identity (Alice's own, not a copy of JARVIS) | Implemented | Energy orb on phone, PC page and floating orb share one look and palette. |
 | 28 | Visual performance | Implemented (partly) | Orb ~20 fps at rest, full speed only when active; hidden panel stops drawing; orb hidden in full-screen apps. Not measured on the PC yet. |
@@ -82,6 +82,11 @@ Last updated: 2026-12-18 (batch "windows and wake word", Windows app 1.4.0).
 - Picovoice Porcupine: best quality, custom phrase, but needs a Picovoice account/key (free tier limits; commercial use is paid). Needs Robert's OK.
 - openWakeWord / Vosk (open source): free, runs locally, needs a bundled model (~20–50 MB) and a small native/wasm runtime; accuracy lower.
 - Chosen for 1.4: Windows' own System.Speech recognizer (free, offline, no account). If accuracy on Robert's PC is poor, next step is openWakeWord.
+
+## Owner rules added Dec 18 evening
+
+- The orb must always be visible while Alice is running (it's how Robert knows she's available).
+- Only the device Alice is on answers "Hey Alice": throw → computer; flick down / send back / talk on the phone → phone.
 
 ## Next batch
 

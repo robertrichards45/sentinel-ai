@@ -97,3 +97,29 @@ test('the computer can send Alice back; only that install’s phone gets the con
   assert.deepEqual(other.events, []);
   assert.equal((await req('POST', '/v1/desktop/inbox', {}, desk)).status, 403, 'a computer cannot read the phone inbox');
 });
+
+test('only the device Alice is on answers: throw → computer, back → phone, and either can take her', async () => {
+  const p = issueToken('which-device-install').token;
+  const desk = await pairDesktop(p);
+  const st = async () => (await (await req('POST', '/v1/desktop/status', {}, p)).json()).active;
+  assert.equal(await st(), 'phone', 'phone by default');
+  const first = await (await req('GET', '/desktop/events', undefined, desk)).json();
+  assert.equal(first.active, 'phone');
+  const waiting = req('GET', '/desktop/events?after=' + first.cursor, undefined, desk).then((r) => r.json());
+  await new Promise((r) => setTimeout(r, 50));
+  await req('POST', '/v1/desktop/throw', { history: [] }, p);
+  await waiting;
+  assert.equal(await st(), 'desktop', 'a delivered throw puts her on the computer');
+  const w2 = req('GET', '/desktop/events?after=' + (first.cursor + 1), undefined, desk).then((r) => r.json());
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal((await req('POST', '/v1/desktop/active', { device: 'phone' }, p)).status, 200);
+  const got = await w2;
+  assert.equal(got.events.at(-1).kind, 'active');
+  assert.equal(got.events.at(-1).device, 'phone', 'the computer hears that the phone took her');
+  assert.equal(await st(), 'phone');
+  assert.equal((await req('POST', '/desktop/active', { device: 'desktop' }, desk)).status, 200);
+  assert.equal(await st(), 'desktop', 'flicking up on the computer brings her back');
+  await req('POST', '/desktop/back', { history: [] }, desk);
+  assert.equal(await st(), 'phone', 'sending her back puts her on the phone');
+  assert.equal((await req('POST', '/desktop/active', { device: 'desktop' }, p)).status, 401);
+});

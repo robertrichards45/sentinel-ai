@@ -3,7 +3,7 @@
  * go to Desktop Alice (open at <server>/desktop on the computer), which picks up where the phone left off.
  * The desktop can talk and answer but can't change things on the phone (calendar, reminders, messages).
  */
-import { desktopThrow, desktopClaim, desktopOnline, desktopPageUrl, desktopInbox, type ChatMsg } from './ai';
+import { desktopThrow, desktopClaim, desktopOnline, desktopPageUrl, desktopInbox, desktopWhere, desktopClaimPhone, type ChatMsg } from './ai';
 import { AppState } from 'react-native';
 import { getSettings } from './settings';
 import { isolated } from './contextScopeCore';
@@ -40,7 +40,7 @@ export async function throwToDesktop(): Promise<{ result: ThrowResult; message: 
   if (isolated(s)) return { result: 'blocked', message: 'Isolated conversation is on, so Alice stays on this iPhone.' };
   try {
     const r = await desktopThrow(desktopHandoff());
-    if (r.delivered) { lastThrowAt = Date.now(); void primeInbox(); return { result: 'sent', message: 'Alice is on your computer now.' }; }
+    if (r.delivered) { lastThrowAt = Date.now(); onComputer = true; void primeInbox(); return { result: 'sent', message: 'Alice is on your computer now.' }; }
     return { result: 'not-open', message: `Desktop Alice isn’t open on your computer. Open ${desktopPageUrl() || 'Desktop Alice'} there, or pair it in Settings → Desktop Alice.` };
   } catch (e) {
     return { result: 'error', message: String((e as Error)?.message ?? e).slice(0, 200) };
@@ -65,7 +65,7 @@ async function check() {
       else {
         const r = await desktopInbox(cursor);
         cursor = r.cursor;
-        for (const e of r.events) if (e.kind === 'back') listeners.forEach((l) => l({ history: e.history ?? [] }));
+        for (const e of r.events) if (e.kind === 'back') { onComputer = false; listeners.forEach((l) => l({ history: e.history ?? [] })); }
       }
     } catch { /* offline: try again next time */ }
   }
@@ -78,6 +78,25 @@ export function onBackFromComputer(fn: (b: Back) => void) { listeners.add(fn); s
 /** Keep what was said on the computer in Alice's memory, so she knows what happened there. */
 export async function rememberComputerTurns(history: ChatMsg[]) {
   for (const h of history.slice(-16)) if (h.text?.trim()) await memory.turn(h.role, h.text, 'typed');
+}
+
+// ---------- which device answers "Hey Alice" ----------
+// After a throw Alice lives on the computer: the phone ignores "Hey Alice" until she's sent back, or until you
+// talk to her on the phone yourself (that takes her back). Before ignoring a wake word the phone asks the
+// server, so a send-back that happened while the phone was in the background still counts.
+let onComputer = false;
+export const aliceOnComputer = () => onComputer;
+/** True when the phone should stay quiet for "Hey Alice". Offline or unsure: the phone answers. */
+export async function computerHasAlice(): Promise<boolean> {
+  if (!onComputer) return false;
+  try { onComputer = (await desktopWhere(1500)) === 'desktop'; } catch { onComputer = false; }
+  return onComputer;
+}
+/** You talked to Alice on the phone: she's here now, and the computer stops answering. */
+export async function takeAliceBack() {
+  if (!onComputer) return;
+  onComputer = false;
+  try { await desktopClaimPhone(); } catch { /* the computer finds out on its next check */ }
 }
 
 export { desktopClaim, desktopOnline, desktopPageUrl };

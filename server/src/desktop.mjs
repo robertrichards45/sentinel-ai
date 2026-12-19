@@ -10,6 +10,9 @@
 //   GET  /v1/desktop/status               (install token) -> {online, lastSeen}
 //   POST /desktop/back       {history}    (desktop token) send Alice back to the phone with what was said here
 //   POST /v1/desktop/inbox   {after}      (install token) -> {events:[{id, kind:'back', history}], cursor}
+//   POST /desktop/active     {device}     (desktop token) "Alice is here now" from the computer (flick up)
+//   POST /v1/desktop/active  {device}     (install token) the phone took Alice back (you talked to her there)
+// Which device has Alice decides which one answers "Hey Alice": throw → computer, send back → phone.
 //
 // Desktop tokens are "dsk.<installId>.<hmac>": unforgeable without the server secret, tied to one install,
 // and accepted for that install's AI calls (respond, speak, transcribe), never for pairing or throwing.
@@ -40,6 +43,9 @@ export function verifyDesktopToken(header) {
 const pairs = new Map();   // pairId -> {code, expiresAt, token?}
 const codes = new Map();   // code -> pairId
 const boxes = new Map();   // installId -> {events: [], waiters: Set<{res, after, timer}>, lastSeen, nextId}
+const where = new Map();   // installId -> {device: 'phone'|'desktop', at}
+export const aliceIsOn = (installId) => where.get(installId)?.device ?? 'phone';
+function setWhere(installId, device, now = Date.now()) { where.set(installId, { device, at: now }); }
 
 function sweep(now = Date.now()) {
   for (const [id, p] of pairs) if (p.expiresAt < now) { pairs.delete(id); codes.delete(p.code); }
@@ -85,7 +91,7 @@ const box = (installId) => {
 export const desktopStatus = (installId, now = Date.now()) => {
   const b = boxes.get(installId);
   const lastSeen = b?.lastSeen ?? 0;
-  return { online: !!b && (b.waiters.size > 0 || now - lastSeen < ONLINE_MS), lastSeen: lastSeen || null };
+  return { online: !!b && (b.waiters.size > 0 || now - lastSeen < ONLINE_MS), lastSeen: lastSeen || null, active: aliceIsOn(installId) };
 };
 
 const cleanText = (s, max) => (typeof s === 'string' ? s.slice(0, max) : '');
@@ -105,6 +111,7 @@ export function throwToDesktop(installId, body, now = Date.now()) {
   b.events.push(event);
   b.events = b.events.slice(-5);
   const delivered = b.waiters.size;
+  if (delivered) setWhere(installId, 'desktop', now);
   for (const w of [...b.waiters]) finish(b, w);
   return { delivered: delivered > 0, online: desktopStatus(installId, now).online };
 }
@@ -127,7 +134,7 @@ export function waitForEvents(installId, after, res) {
   const since = Number.isSafeInteger(after) && after >= 0 ? after : null;
   if (since === null) {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    res.end(JSON.stringify({ events: [], cursor: b.nextId - 1 }));
+    res.end(JSON.stringify({ events: [], cursor: b.nextId - 1, active: aliceIsOn(installId), known: where.has(installId) }));
     return;
   }
   if (b.events.some((e) => e.id > since)) return finish(b, { res, after: since, timer: null });
@@ -147,6 +154,7 @@ export function backToPhone(installId, body, now = Date.now()) {
     role: h?.role === 'assistant' ? 'assistant' : 'user', text: cleanText(h?.text, 4000),
   })).filter((h) => h.text) : [];
   b.events = [...b.events.filter((e) => e.at + EVENT_TTL_MS > now), { id: b.nextId++, kind: 'back', at: now, history }].slice(-5);
+  setWhere(installId, 'phone', now);
   return { ok: true };
 }
 export function phoneInbox(installId, after, now = Date.now()) {
@@ -158,6 +166,20 @@ export function phoneInbox(installId, after, now = Date.now()) {
   return { events: b.events.filter((e) => e.id > since).map(({ id, kind, history }) => ({ id, kind, history })), cursor: b.nextId - 1 };
 }
 
+/** The computer says Alice is there now (flick up), or the phone took her back. */
+export function claimAlice(installId, device, now = Date.now()) {
+  if (device !== 'phone' && device !== 'desktop') return { ok: false };
+  setWhere(installId, device, now);
+  if (device === 'phone') {
+    // Tell a waiting computer right away, so it stops answering "Hey Alice".
+    const b = box(installId);
+    b.events.push({ id: b.nextId++, kind: 'active', device: 'phone', at: now });
+    b.events = b.events.slice(-5);
+    for (const w of [...b.waiters]) finish(b, w);
+  }
+  return { ok: true, active: device };
+}
+
 let page = null;
 export function desktopPage() {
   page ??= readFileSync(new URL('./desktop/page.html', import.meta.url), 'utf8');
@@ -165,4 +187,4 @@ export function desktopPage() {
 }
 
 /** Test hook. */
-export function resetDesktop() { phoneBoxes.clear(); pairs.clear(); codes.clear(); for (const b of boxes.values()) for (const w of [...b.waiters]) finish(b, w); boxes.clear(); }
+export function resetDesktop() { where.clear(); phoneBoxes.clear(); pairs.clear(); codes.clear(); for (const b of boxes.values()) for (const w of [...b.waiters]) finish(b, w); boxes.clear(); }
