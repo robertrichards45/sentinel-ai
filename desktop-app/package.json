@@ -1,7 +1,7 @@
 {
   "name": "alice-desktop",
   "productName": "Alice",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "description": "Alice for Windows: catches Alice when you throw her from your iPhone, and can work your PC.",
   "main": "src/main.js",
   "private": true,
