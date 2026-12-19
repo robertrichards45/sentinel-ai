@@ -8,6 +8,7 @@ import { Btn, C, F, Glass, Ionicons, S, tick } from '../ui';
 import { requestAsk, requestListen, setLook } from '../triggers';
 import { CalendarManager } from './CalendarManager';
 import type { Tab } from '../../App';
+import { clockTime, clockDateTime, clockParts } from '../timeFormat';
 
 type Ev = { id: string; title: string; start: Date; allDay: boolean; place?: string };
 type Agenda = Ev[] | 'permission' | 'settings' | 'unavailable';
@@ -30,7 +31,7 @@ async function upcoming(): Promise<Agenda> {
 }
 
 const isToday = (d: Date) => d.toDateString() === new Date().toDateString();
-const timeOf = (e: Ev) => (e.allDay ? 'All day' : e.start.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+const timeOf = (e: Ev) => (e.allDay ? 'All day' : clockTime(e.start));
 
 function Shortcut({ icon, label, onPress }: { icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void }) {
   return (

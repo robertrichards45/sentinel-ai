@@ -12,7 +12,8 @@ import {getSettings,onSettings,updateSettings,contextRevision} from './settings'
 import {note} from './diary';
 import {quietAtMinute} from './quietHoursCore';
 import {localRecap,recapPlan,RecapData} from './recapCore';
-const time=(d:Date)=>d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
+import { clockTime, clockDateTime, clockParts } from './timeFormat';
+const time=(d:Date)=>clockTime(d);
 export async function dayReview():Promise<RecapData>{
  const from=new Date();from.setHours(0,0,0,0);const now=new Date(),lines:string[]=[],unavailable:string[]=[];
  try{

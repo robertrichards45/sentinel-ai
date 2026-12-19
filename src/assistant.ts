@@ -19,6 +19,7 @@ import { goToSleep } from './quiet';
 import { voiceStopMode } from './voiceLifecycleCore';
 import { explicitMemoryFact } from './actionApprovalCore';
 import { explicitNamesList } from './rosterCore';
+import { clockTime, clockDateTime, clockParts } from './timeFormat';
 
 export type Exchange = { you: string; alice: string; outcomes: string[]; mode: string; t: number; via?: string; ms?: number; sources?: Source[] };
 
@@ -35,7 +36,7 @@ function stopExchange(text: string, mode: string): Exchange | null {
 /** Offline commands: answered on the phone with no network and no AI. */
 export function offlineAnswer(text: string): string | null {
   const t = text.toLowerCase();
-  if (/\b(what time|the time)\b/.test(t)) return `It's ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`;
+  if (/\b(what time|the time)\b/.test(t)) return `It's ${clockTime(new Date())}.`;
   if (/\b(what('s| is) the date|today'?s date|what day)\b/.test(t)) return `Today is ${new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}.`;
   if (/\b(glasses|battery|status)\b/.test(t) && t.split(' ').length < 8) return glassesStatusText();
   if (/\bwhat do you (know|remember) about me\b/.test(t)) {

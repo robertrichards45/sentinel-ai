@@ -4,9 +4,10 @@ import {useSettings} from '../hooks';
 import {fetchInstallUsage} from '../ai';
 import {InstallUsage} from '../usageCore';
 import {Card,Btn,S} from '../ui';
+import { clockTime, clockDateTime, clockParts } from '../timeFormat';
 export function UsageCard(){
  const s=useSettings(),[data,setData]=useState<InstallUsage|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[checked,setChecked]=useState('');
- const refresh=async()=>{if(busy)return;setBusy(true);setError('');try{setData(await fetchInstallUsage());setChecked(new Date().toLocaleTimeString());}catch(e:any){setError(String(e?.message??e));}finally{setBusy(false);}};
+ const refresh=async()=>{if(busy)return;setBusy(true);setError('');try{setData(await fetchInstallUsage());setChecked(clockTime(new Date()));}catch(e:any){setError(String(e?.message??e));}finally{setBusy(false);}};
  return <Card title="AI usage · this installation">
  <Text style={S.dim}>Counters reset at midnight UTC. Persistence across restarts requires a configured server volume. These are not provider invoices or dollar spending limits.</Text>
  {data?<View style={{gap:4}}>

@@ -1,5 +1,6 @@
 /** Searching everything you've said to Alice (pure, unit-tested on the PC). */
 import { calendarDate } from './calendarRange';
+import { clockTime, clockDateTime, clockParts } from './timeFormat';
 export type ConversationSource = 'typed' | 'voice';
 export type LogTurn = { t: number; role: 'user' | 'assistant'; text: string; source?: ConversationSource };
 
@@ -48,7 +49,7 @@ export function describeTurns(turns: LogTurn[], now = new Date()): string {
     const date = d.toDateString();
     const label = date === now.toDateString() ? 'today' : date === yesterday.toDateString() ? 'yesterday' :
       d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) });
-    return `${label} ${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
+    return `${label} ${clockTime(d)}`;
   };
   return turns.map((x) => `[${when(x.t)}] ${x.role === 'user' ? 'User' : 'Alice'}: ${x.text.slice(0, 400)}`).join('\n');
 }
