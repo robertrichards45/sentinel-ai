@@ -95,6 +95,10 @@ Last updated: 2026-12-18 (Windows app 1.6.0: updates itself).
 - Opened apps/sites/folders/files flashed in the taskbar instead of coming forward: Alice now allows the launch to take focus, finds the new window (or the running app / browser) and brings it to the front by joining the foreground input. Compiled on the real PC; not yet watched on a real open.
 - "She keeps turning off": no log existed, so the cause is unconfirmed. Likely contributors: self-update restarts (several releases in one evening; one confirmed at 10:24 PM) and conversations dropping to the wake word after 45 s. Updates now install only after 15 min away (or locked) and 20 min since the last conversation, with an "Updated to x" tip after; real-time conversations wait 2 min (3 min without wake word). New log at %APPDATA%\\Alice\\alice.log (events only, never speech or screen text), tray → Open Alice log.
 
+## Email drafts (server side, no reinstall)
+
+- "Write/draft an email" now opens a filled-in Gmail draft in the default browser (compose link: to/subject/body; addresses only ones the user gave; body capped at 5,000 characters) instead of showing the text in chat. Nothing is sent; sending only after a spoken "send it", via do_task pressing Send. Untested on the real PC; needs Gmail signed in in the default browser.
+
 ## Next batch
 
 1. Measure wake word on the real PC; tune confidence.
