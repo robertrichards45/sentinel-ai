@@ -3,5 +3,12 @@
   "compilerOptions": {
     "strict": true
   },
-  "exclude": ["node_modules", "test", "scripts", "dist-check"]
+  "exclude": [
+    "node_modules",
+    "test",
+    "scripts",
+    "dist-check",
+    "desktop-app",
+    "server"
+  ]
 }
