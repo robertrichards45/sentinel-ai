@@ -95,3 +95,19 @@ test('closing a window always needs an explicit yes', async () => {
   assert.equal(r.ok, false);
   assert.match(r.text, /needs your OK/);
 });
+
+test('named controls parse, and pressing one only works during a task', async () => {
+  const { parseControl } = require('../src/input');
+  assert.deepEqual(parseControl('E|3|button|Save | as'), { id: 3, kind: 'button', name: 'Save | as' });
+  assert.equal(parseControl('E|x|button|Save'), null);
+  assert.equal(parseControl('W|1|2'), null);
+  const pressed = [];
+  const host = { driving: () => false, input: { press: async (id) => { pressed.push(id); return { ok: true, how: 'pressed' }; }, controls: async () => [{ id: 0, kind: 'button', name: 'OK' }] } };
+  assert.equal((await run({ type: 'press', id: 0 }, host)).ok, false);
+  host.driving = () => true;
+  assert.equal((await run({ type: 'press', id: -1 }, host)).ok, false);
+  const r = await run({ type: 'press', id: 0 }, host);
+  assert.equal(r.ok, true); assert.deepEqual(pressed, [0]);
+  const c = await run({ type: 'controls' }, host);
+  assert.match(c.text, /#0 button: OK/);
+});

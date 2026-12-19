@@ -78,6 +78,59 @@ public static class AliceIn {
  public static void Close(long hw) { PostMessage(new IntPtr(hw), 0x0010, IntPtr.Zero, IntPtr.Zero); }
 }
 "@
+Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,WindowsBase
+Add-Type -ReferencedAssemblies ([System.Windows.Automation.AutomationElement].Assembly.Location),([System.Windows.Automation.ControlType].Assembly.Location),([System.Windows.Point].Assembly.Location) @"
+using System; using System.Collections.Generic; using System.Diagnostics; using System.Runtime.InteropServices; using System.Windows.Automation;
+public static class AliceUia {
+ [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+ [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
+ [DllImport("user32.dll")] static extern void mouse_event(uint f,uint dx,uint dy,int d,UIntPtr e);
+ static List<AutomationElement> last = new List<AutomationElement>();
+ static readonly Dictionary<ControlType,string> Kinds = new Dictionary<ControlType,string> {
+  {ControlType.Button,"button"},{ControlType.SplitButton,"button"},{ControlType.MenuItem,"menu item"},{ControlType.Hyperlink,"link"},
+  {ControlType.TabItem,"tab"},{ControlType.ListItem,"list item"},{ControlType.TreeItem,"tree item"},{ControlType.CheckBox,"checkbox"},
+  {ControlType.RadioButton,"option"},{ControlType.Edit,"text box"},{ControlType.ComboBox,"dropdown"},{ControlType.DataItem,"row"}};
+ static string Clean(string t) { if (t == null) return ""; t = t.Replace("|"," ").Replace("\\r"," ").Replace("\\n"," ").Trim(); return t.Length > 70 ? t.Substring(0,70) : t; }
+ // Named, visible, enabled controls in the window the user is looking at (2.5 s budget, so big web pages stay quick).
+ public static string List() {
+  last.Clear();
+  var outp = new List<string>();
+  IntPtr h = GetForegroundWindow(); if (h == IntPtr.Zero) return "";
+  AutomationElement root; try { root = AutomationElement.FromHandle(h); } catch { return ""; }
+  var walker = TreeWalker.ControlViewWalker; var sw = Stopwatch.StartNew();
+  var queue = new Queue<AutomationElement>(); queue.Enqueue(root); int seen = 0;
+  while (queue.Count > 0 && sw.ElapsedMilliseconds < 2500 && seen < 4000 && last.Count < 150) {
+   var e = queue.Dequeue(); seen++;
+   try {
+    var c = e.Current; string kind;
+    if (e != root && Kinds.TryGetValue(c.ControlType, out kind) && !c.IsOffscreen && c.IsEnabled && !c.IsPassword) {
+     string name = Clean(c.Name);
+     if (name.Length > 0 || c.ControlType == ControlType.Edit) { last.Add(e); outp.Add("E|" + (last.Count - 1) + "|" + kind + "|" + (name.Length > 0 ? name : "(unnamed)")); }
+    }
+    if (c.IsOffscreen && e != root) continue;
+    var ch = walker.GetFirstChild(e); while (ch != null) { queue.Enqueue(ch); ch = walker.GetNextSibling(ch); }
+   } catch { }
+  }
+  return string.Join("\\n", outp);
+ }
+ // Use a control from the last list the way a person would: press it, tick it, pick it, open it or put the cursor in it.
+ public static string Press(int i) {
+  if (i < 0 || i >= last.Count) return "P|no|That control isn't on the list any more; look again.";
+  var e = last[i];
+  try {
+   object pat;
+   if (e.Current.ControlType == ControlType.Edit) { e.SetFocus(); return "P|ok|focused"; }
+   if (e.TryGetCurrentPattern(InvokePattern.Pattern, out pat)) { ((InvokePattern)pat).Invoke(); return "P|ok|pressed"; }
+   if (e.TryGetCurrentPattern(TogglePattern.Pattern, out pat)) { ((TogglePattern)pat).Toggle(); return "P|ok|toggled"; }
+   if (e.TryGetCurrentPattern(SelectionItemPattern.Pattern, out pat)) { ((SelectionItemPattern)pat).Select(); return "P|ok|selected"; }
+   if (e.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out pat)) { ((ExpandCollapsePattern)pat).Expand(); return "P|ok|opened"; }
+   System.Windows.Point pt;
+   if (e.TryGetClickablePoint(out pt)) { SetCursorPos((int)pt.X,(int)pt.Y); System.Threading.Thread.Sleep(60); mouse_event(2,0,0,0,UIntPtr.Zero); mouse_event(4,0,0,0,UIntPtr.Zero); return "P|ok|clicked"; }
+   return "P|no|It can't be pressed.";
+  } catch (Exception x) { return "P|no|" + Clean(x.Message); }
+ }
+}
+"@
 $ext=@(${[...EXTENDED].join(',')})
 function Down($b){ [AliceIn]::mouse_event($b,0,0,0,[UIntPtr]::Zero) }
 while(($l=[Console]::In.ReadLine()) -ne $null){
@@ -94,6 +147,8 @@ while(($l=[Console]::In.ReadLine()) -ne $null){
   'show'  { [AliceIn]::Show([long]$p[1],[int]$p[2]) }
   'place' { [AliceIn]::Place([long]$p[1],[int]$p[2],[int]$p[3],[int]$p[4],[int]$p[5]) }
   'close' { [AliceIn]::Close([long]$p[1]) }
+  'uia'   { [Console]::Out.WriteLine([AliceUia]::List()) }
+  'press' { [Console]::Out.WriteLine([AliceUia]::Press([int]$p[1])) }
   'keys'  { $v=@($p[1].Split(',') | ForEach-Object { [byte][int]$_ })
             foreach($k in $v){ $f=0; if($ext -contains $k){$f=1}; [AliceIn]::keybd_event($k,0,$f,[UIntPtr]::Zero) }
             [array]::Reverse($v)
@@ -105,7 +160,7 @@ while(($l=[Console]::In.ReadLine()) -ne $null){
 let proc = null, queue = Promise.resolve();
 function helper() {
   if (proc && proc.exitCode === null) return proc;
-  const file = path.join(os.tmpdir(), 'alice-input-v2.ps1');
+  const file = path.join(os.tmpdir(), 'alice-input-v3.ps1');
   fs.writeFileSync(file, SCRIPT);
   proc = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
   proc.on('error', () => { proc = null; });
@@ -120,7 +175,7 @@ function send(line) {
     const done = () => { clearTimeout(t); p.stdout.off('data', onData); resolve(data); };
     const onData = (d) => {
       buf += String(d);
-      for (const l of buf.split(/\r?\n/).slice(0, -1)) { if (l.startsWith('FG|')) data = l; else if (l.startsWith('W|')) (data = Array.isArray(data) ? data : []).push(l); if (l.trim() === 'ok') { done(); return; } }
+      for (const l of buf.split(/\r?\n/).slice(0, -1)) { if (l.startsWith('FG|') || l.startsWith('P|')) data = l; else if (l.startsWith('W|') || l.startsWith('E|')) (data = Array.isArray(data) ? data : []).push(l); if (l.trim() === 'ok') { done(); return; } }
       buf = buf.slice(buf.lastIndexOf('\n') + 1);
     };
     const t = setTimeout(done, 8000);
@@ -129,6 +184,14 @@ function send(line) {
   }));
   queue = job.catch(() => {});
   return job;
+}
+
+/** "E|id|kind|name" -> { id, kind, name }. Exported for tests. */
+function parseControl(line) {
+  if (typeof line !== 'string' || !line.startsWith('E|')) return null;
+  const [, id, kind, ...name] = line.split('|');
+  if (!/^\d+$/.test(id)) return null;
+  return { id: +id, kind: kind || '', name: name.join('|').trim() };
 }
 
 /** "FG|hwnd|x|y|w|h|pid|process|state|title" (or "W|...") -> object. Exported for tests. */
@@ -142,7 +205,9 @@ const parseForeground = parseWindow;
 const int = (n) => Math.round(Number(n));
 const hwndArg = (h) => { const s = String(h); if (!/^\d{1,20}$/.test(s)) throw Error('bad window'); return s; };
 module.exports = {
-  parseKeys, parseForeground, parseWindow,
+  parseKeys, parseForeground, parseWindow, parseControl,
+  controls: async () => { const d = await send('uia'); return (Array.isArray(d) ? d : []).filter((l) => l.startsWith('E|')).map(parseControl).filter(Boolean); },
+  press: async (id) => { const d = await send(`press ${Math.max(0, Math.min(999, int(id)))}`); const [, ok, ...msg] = String(d || 'P|no|No answer from the PC.').split('|'); return { ok: ok === 'ok', how: msg.join('|') }; },
   foreground: async () => parseWindow(await send('fg')),
   windows: async () => { const d = await send('wins'); return (Array.isArray(d) ? d : []).map(parseWindow).filter(Boolean); },
   focusWindow: (hwnd) => send(`focus ${hwndArg(hwnd)}`),

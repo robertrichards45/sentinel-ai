@@ -220,6 +220,19 @@ async function run(a, host) {
       if (op === 'close' && after) return { ok: false, text: `${name} is still open. It may be asking to save; check it.` };
       return ok ? { ok: true, text: `${verb} ${name}.` } : { ok: false, text: `I tried (${op}) on ${name}, but it didn’t change as expected.` };
     }
+    // Named controls in the window the user is looking at (UI Automation): steadier than clicking by position.
+    if (type === 'controls') {
+      if (!host.input.controls) return { ok: false, text: 'Not available.' };
+      const list = await host.input.controls();
+      return { ok: true, controls: list, text: list.length ? list.map((c) => `#${c.id} ${c.kind}: ${c.name}`).join('\n') : '(no named controls found in this window)' };
+    }
+    if (type === 'press') {
+      if (!host.driving?.()) return { ok: false, text: 'That only works during a task.' };
+      const id = Number(a.id);
+      if (!Number.isInteger(id) || id < 0) return { ok: false, text: 'Which control? Give its # number.' };
+      const r = await host.input.press(id);
+      return { ok: r.ok, text: r.ok ? `#${id} ${r.how}.` : `Couldn't use #${id}: ${r.how}` };
+    }
     // Driving actions: only while a "do it for me" task is running (the bar is showing and Esc Esc stops it).
     if (['click', 'double_click', 'right_click', 'scroll', 'key', 'type_into'].includes(type)) {
       if (!host.driving?.()) return { ok: false, text: 'That only works during a task.' };
