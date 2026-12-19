@@ -139,3 +139,17 @@ test('program search output is read safely, and installs and cleanup need a spok
   assert.equal((await pcCleanup('recycle_bin', false)).ok, false);
   assert.equal((await pcCleanup('system32', true)).ok, false);
 });
+
+test('closing is strict: no near misses, no guessing after the user closed it, ask when two match', () => {
+  const { closeTarget } = require('../src/actions');
+  const W = (hwnd, process, title) => ({ hwnd, process, title });
+  const wins = [W('1', 'chrome', 'WWE Raw - Google Chrome'), W('2', 'explorer', 'Downloads'), W('3', 'chrome', 'Gmail - Google Chrome')];
+  assert.equal(closeTarget('wwe', wins).window.hwnd, '1');
+  assert.ok(closeTarget('spotify', wins).error, 'not open: close nothing');
+  assert.ok(closeTarget('chrome', wins).error, 'two Chrome windows: ask which');
+  assert.ok(closeTarget('w', wins).error, 'no weak partial matches');
+  // "close that": only when what's in front is still the window the user was using
+  assert.equal(closeTarget('that', wins, wins[1], wins[1]).window.hwnd, '2');
+  assert.ok(closeTarget('that', wins, wins[1], wins[2]).error);
+  assert.ok(closeTarget('that', [wins[0]], W('9', 'notepad', 'x'), W('9', 'notepad', 'x')).error, 'already closed');
+});

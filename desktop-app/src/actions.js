@@ -229,6 +229,19 @@ async function run(a, host) {
       const op = String(a.op ?? '');
       if (!/^(focus|minimize|maximize|restore|left|right|other_monitor|monitor_\d|close)$/.test(op)) return { ok: false, text: `Unknown window action "${op}".` };
       const wins = (await host.input.windows()).filter((w) => !/^(alice|electron)$/i.test(w.process));
+      if (op === 'close') {
+        // Closing is strict: one clearly matching window per request, never a near miss or "whatever is in front now".
+        if (Date.now() - lastCloseAt < 8000) return { ok: false, text: 'I just closed a window. I won’t close another unless you ask again.' };
+        const pick = closeTarget(a.match, wins, host.currentWindow?.(), host.input.foreground ? await host.input.foreground() : null);
+        if (pick.error) return { ok: false, text: pick.error + ' Nothing was closed. Do not close any other window; tell the user.' };
+        if (a.approved !== true) return { ok: false, text: 'Closing a window needs your OK first.' };
+        const w = pick.window, name = `${w.process} — ${w.title.slice(0, 60)}`;
+        lastCloseAt = Date.now();
+        await host.input.closeWindow(w.hwnd);
+        await new Promise((r) => setTimeout(r, 600));
+        const still = (await host.input.windows()).some((x) => x.hwnd === w.hwnd);
+        return still ? { ok: false, text: `${name} is still open; it may be asking to save. Nothing else was closed; let the user handle it.` } : { ok: true, text: `Closed ${name}.` };
+      }
       const w = pickWindow(a.match, wins, host.currentWindow?.());
       if (!w) return { ok: false, text: a.match ? `I couldn't find a window matching "${String(a.match).slice(0, 60)}".` : 'Which window? I couldn’t tell which one you were using.' };
       const name = `${w.process} — ${w.title.slice(0, 60)}`;
@@ -306,6 +319,24 @@ async function run(a, host) {
   }
 }
 
+let lastCloseAt = 0;
+/** Which window "close X" means, or why it's unsafe to guess. Exported for tests. */
+function closeTarget(match, windows, current, foreground) {
+  const m = String(match ?? '').trim();
+  if (!m || /^(this|that|it|current|the window|this window|that window|the current window)$/i.test(m)) {
+    // "Close this": only the window that is in front right now, and only if it's the one the user was using.
+    if (current && foreground && current.hwnd === foreground.hwnd && windows.some((w) => w.hwnd === current.hwnd)) return { window: windows.find((w) => w.hwnd === current.hwnd) };
+    return { error: 'I’m not sure which window you mean; say its name, like "close Chrome".' };
+  }
+  if (m.replace(/[^\p{L}\p{N}]/gu, '').length < 3) return { error: `"${m.slice(0, 20)}" is too short to know which window.` };
+  const ranked = windows.map((w) => ({ w, score: Math.max(matchScore(m, w.process), matchScore(m, w.title), matchScore(m, w.process + ' ' + w.title)) }))
+    .filter((x) => x.score >= 60).sort((a, b) => b.score - a.score);
+  if (!ranked.length) return { error: `No open window matches "${m.slice(0, 60)}" (it may already be closed).` };
+  const top = ranked.filter((x) => x.score === ranked[0].score);
+  if (top.length > 1 && new Set(top.map((x) => x.w.hwnd)).size > 1) return { error: `More than one window matches "${m.slice(0, 60)}": ${top.slice(0, 4).map((x) => x.w.title.slice(0, 40) || x.w.process).join('; ')}. Ask the user which one.` };
+  return { window: ranked[0].w };
+}
+
 /** Pick the window someone means. Exported for tests. */
 function pickWindow(match, windows, current) {
   const m = String(match ?? '').trim();
@@ -330,4 +361,4 @@ function targetRect(op, win, displays) {
   return { x: Math.round(wa.x + (wa.width - w) / 2), y: Math.round(wa.y + (wa.height - h) / 2), width: w, height: h, maximize: win.state === 'max' };
 }
 
-module.exports = { run, bringForward, matchScore, insideHome, bestApp, BLOCKED_OPEN, pickWindow, targetRect };
+module.exports = { run, bringForward, closeTarget, matchScore, insideHome, bestApp, BLOCKED_OPEN, pickWindow, targetRect };
