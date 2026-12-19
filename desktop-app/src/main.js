@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const actions = require('./actions');
 const input = require('./input');
 const place = require('./placement');
+const { startWake } = require('./wake');
 
 const SERVER = process.env.ALICE_SERVER || 'https://alice-server-production-4be3ccd5.up.railway.app';
 const ORIGIN = new URL(SERVER).origin;
@@ -23,6 +24,7 @@ app.setAppUserModelId('com.robert.alice.desktop');
 const DEFAULTS = {
   orbSize: 44, orbOpacity: 1, clickThrough: false, orbHidden: false, autoHideFullScreen: true, pinned: false,
   privacy: false, paused: false, micMuted: false, screenAware: true, orbSpot: null, startWithWindows: undefined,
+  wakeWord: true, wakePhrase: 'hey alice', wakeConfidence: 0.8,
   shortcuts: { panel: 'Control+Alt+A', talk: 'Control+Alt+Space', stop: 'Control+Alt+X' },
 };
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
@@ -32,6 +34,7 @@ const save = (patch) => { settings = { ...settings, ...patch }; try { fs.writeFi
 
 let win = null, orb = null, overlay = null, tray = null, quitting = false, driving = false, lastEsc = 0;
 let pageState = 'standby', approval = false, lastForeground = null, fullScreenHidden = false;
+let wake = null, wakeStatus = 'off', convoOn = false;
 
 function icon() {
   const p = path.join(__dirname, '..', 'build', 'icon.png');
@@ -113,6 +116,23 @@ function positionPanel() {
 function showPanel() { if (!win) return; positionPanel(); win.show(); win.focus(); }
 function togglePanel() { if (win?.isVisible()) win.hide(); else showPanel(); }
 
+// ---------- "Hey Alice" ----------
+function wakeShouldListen() { return settings.wakeWord && !settings.privacy && !settings.paused && !settings.micMuted && !convoOn && !driving; }
+function syncWake() {
+  if (!settings.wakeWord) { wake?.stop(); wake = null; wakeStatus = 'off'; return; }
+  if (!wake) wake = startWake({
+    phrase: settings.wakePhrase,
+    onWake: (conf) => {
+      if (conf < settings.wakeConfidence || !wakeShouldListen()) return;
+      wake.pause();
+      tell('wake');
+      orb?.webContents.send('orb:tip', 'Yes?');
+    },
+    onStatus: (st) => { wakeStatus = st; buildTray(); },
+  });
+  if (wakeShouldListen()) wake.resume(); else wake.pause();
+}
+
 // ---------- commands to the page ----------
 const tell = (cmd, data) => win?.webContents.send('alice:command', { cmd, data });
 function emergencyStop() {
@@ -120,9 +140,9 @@ function emergencyStop() {
   if (driving) win?.webContents.send('alice:stop');
   orb?.webContents.send('orb:tip', 'Stopped');
 }
-function setPrivacy(on) { save({ privacy: on }); tell('privacy', on); pushOrbState(); buildTray(); }
-function setPaused(on) { save({ paused: on }); tell('pause', on); pushOrbState(); buildTray(); }
-function setMic(muted) { save({ micMuted: muted }); tell('mic', !muted); buildTray(); }
+function setPrivacy(on) { save({ privacy: on }); tell('privacy', on); pushOrbState(); buildTray(); syncWake(); }
+function setPaused(on) { save({ paused: on }); tell('pause', on); pushOrbState(); buildTray(); syncWake(); }
+function setMic(muted) { save({ micMuted: muted }); tell('mic', !muted); buildTray(); syncWake(); }
 
 function orbMenu() {
   const size = (n) => ({ label: n === 32 ? 'Small' : n === 44 ? 'Medium' : 'Large', type: 'radio', checked: settings.orbSize === n, click: () => { save({ orbSize: n }); placeOrb(); } });
@@ -131,6 +151,7 @@ function orbMenu() {
     { label: 'Show conversation', click: () => showPanel() },
     { label: settings.paused ? 'Resume Alice' : 'Pause Alice', click: () => setPaused(!settings.paused) },
     { label: 'Mute microphone', type: 'checkbox', checked: settings.micMuted, click: (m) => setMic(m.checked) },
+    { label: wakeStatus === 'unavailable' ? 'Listen for “Hey Alice” (Windows speech recognition unavailable)' : 'Listen for “Hey Alice”', type: 'checkbox', checked: settings.wakeWord, enabled: wakeStatus !== 'unavailable' || !settings.wakeWord, click: (m) => { save({ wakeWord: m.checked }); syncWake(); } },
     { label: 'Screen awareness', type: 'checkbox', checked: settings.screenAware, click: (m) => { save({ screenAware: m.checked }); tell('screen', m.checked); } },
     { label: 'Privacy mode', type: 'checkbox', checked: settings.privacy, click: (m) => setPrivacy(m.checked) },
     { type: 'separator' },
@@ -193,8 +214,8 @@ function showOverlay() {
   }
   overlay.showInactive();
 }
-function beginDriving() { driving = true; input.warm(); showOverlay(); registerShortcuts(); if (win?.isVisible()) win.hide(); orb?.setContentProtection(true); pushOrbState(); }
-function endDriving() { driving = false; registerShortcuts(); overlay?.hide(); orb?.setContentProtection(false); pushOrbState(); }
+function beginDriving() { driving = true; syncWake(); input.warm(); showOverlay(); registerShortcuts(); if (win?.isVisible()) win.hide(); orb?.setContentProtection(true); pushOrbState(); }
+function endDriving() { driving = false; syncWake(); registerShortcuts(); overlay?.hide(); orb?.setContentProtection(false); pushOrbState(); }
 ipcMain.on('alice:overlay-stop', () => emergencyStop());
 const toScreen = (nx, ny) => {
   const b = screen.getPrimaryDisplay().bounds;
@@ -207,13 +228,14 @@ const fromAlice = (e) => { try { return new URL(e.senderFrame.url).origin === OR
 ipcMain.on('alice:arrived', (e) => { if (fromAlice(e)) { orb?.webContents.send('orb:transfer', 'in'); orb?.webContents.send('orb:tip', 'Alice is here'); if (settings.orbHidden || fullScreenHidden) notify('Alice is here', 'She came over from your iPhone.'); } });
 ipcMain.on('alice:sent-away', (e) => { if (fromAlice(e)) { orb?.webContents.send('orb:transfer', 'out'); orb?.webContents.send('orb:tip', 'Sent to phone'); } });
 ipcMain.on('alice:show', (e) => { if (fromAlice(e)) showPanel(); });
+ipcMain.on('alice:convo', (e, on) => { if (fromAlice(e)) { convoOn = !!on; syncWake(); } });
 ipcMain.on('alice:hide', (e) => { if (fromAlice(e)) win?.hide(); });
 ipcMain.on('alice:orb', (e, on) => { if (fromAlice(e)) setOrbVisible(!!on); });
 ipcMain.on('alice:state', (e, s) => { if (fromAlice(e) && typeof s === 'string') { pageState = s; pushOrbState(); } });
 ipcMain.on('alice:level', (e, v) => { if (fromAlice(e)) orb?.webContents.send('orb:level', Math.max(0, Math.min(1, Number(v) || 0))); });
 ipcMain.on('alice:approval', (e, on) => { if (!fromAlice(e)) return; approval = !!on; pushOrbState(); if (approval) showPanel(); });
 ipcMain.on('alice:notify', (e, t) => { if (fromAlice(e)) { orb?.webContents.send('orb:tip', String(t?.title || '').slice(0, 40)); if (!win?.isVisible()) notify(String(t?.title || 'Alice'), String(t?.body || '')); } });
-ipcMain.handle('alice:settings', (e) => fromAlice(e) ? { privacy: settings.privacy, paused: settings.paused, micMuted: settings.micMuted, screenAware: settings.screenAware, shortcuts: settings.shortcuts } : null);
+ipcMain.handle('alice:settings', (e) => fromAlice(e) ? { privacy: settings.privacy, paused: settings.paused, micMuted: settings.micMuted, screenAware: settings.screenAware, shortcuts: settings.shortcuts, wakeWord: settings.wakeWord && wakeStatus !== 'unavailable', wakePhrase: settings.wakePhrase } : null);
 ipcMain.handle('alice:context', (e) => (fromAlice(e) && settings.screenAware && !settings.privacy && lastForeground) ? { app: lastForeground.process, title: lastForeground.title } : null);
 ipcMain.handle('alice:drive', (e, op) => {
   if (!fromAlice(e)) return false;
@@ -230,6 +252,8 @@ ipcMain.handle('alice:act', async (e, action) => {
   if (action?.type === 'screenshot' && (settings.privacy || !settings.screenAware)) return { ok: false, text: 'Screen awareness is off (privacy mode or turned off in the orb menu).' };
   return actions.run(action, {
     shell, clipboard, input, toScreen, driving: () => driving,
+    displays: () => screen.getAllDisplays().map((d) => ({ id: d.id, bounds: d.bounds, workArea: d.workArea })),
+    currentWindow: () => lastForeground,
     screenshot: async () => {
       const wasVisible = win?.isVisible();
       if (wasVisible) { win.setOpacity(0); await new Promise((r) => setTimeout(r, 180)); }
@@ -274,6 +298,7 @@ app.whenReady().then(() => {
   createOrb();
   registerShortcuts();
   input.warm();
+  syncWake();
   setTimeout(watchForeground, 3000);
   screen.on('display-removed', placeOrb);
   screen.on('display-added', placeOrb);
@@ -285,5 +310,5 @@ app.whenReady().then(() => {
 
 app.on('second-instance', () => showPanel());
 app.on('before-quit', () => { quitting = true; });
-app.on('will-quit', () => { globalShortcut.unregisterAll(); input.stop(); });
+app.on('will-quit', () => { globalShortcut.unregisterAll(); input.stop(); wake?.stop(); });
 app.on('window-all-closed', (e) => e.preventDefault());

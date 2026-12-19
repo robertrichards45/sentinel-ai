@@ -5,7 +5,7 @@ requirement in it. Statuses: **Not started · In development · Implemented · A
 Real-device verification passed · Blocked · Complete**. Nothing is marked complete because code exists.
 "Real-device" means checked on Robert's Windows PC or iPhone, and nothing has been yet unless stated.
 
-Last updated: 2026-12-18 (batch "desktop orb", Windows app 1.3.0).
+Last updated: 2026-12-18 (batch "windows and wake word", Windows app 1.4.0).
 
 ## Where things live
 
@@ -29,13 +29,13 @@ Last updated: 2026-12-18 (batch "desktop orb", Windows app 1.3.0).
 | 8 | Start with Windows, tray, background, recovery (crash, sleep/wake, network), shortcuts, hide/pause/stop/exit | Implemented (partly) | Login item, tray menu, page reload on crash/fail, re-place orb on resume, page reconnect loop. Shortcuts Ctrl+Alt+A panel, Ctrl+Alt+Space talk, Ctrl+Alt+X stop (stored in settings; no settings UI yet). Microphone/audio-device change recovery not implemented. |
 | 9 | Screen awareness (active app/window, capture, understand UI, errors, pages) | In development | Active app + window title every 2.5 s (local, free) passed to the model as context; screenshot on request; multi-monitor capture is primary-display only. No OCR, no change detection yet. |
 | 10 | Efficient awareness (UIA, local OCR, change detection, dedupe, sensitive exclusions) | Not started | Today: local window info + screenshot only when asked. No continuous capture, so idle cost is zero. |
-| 11 | Native control (apps, windows, clicks, typing, files, browser tabs, commands) | In development | Open apps/URLs/folders/files, find files, media/volume, type, click/scroll/keys in tasks. Not yet: close/switch/move/resize windows, file create/rename/organize, UI Automation, browser automation, approved terminal commands. |
-| 12 | Verified execution | In development | Task loop checks each step on the next screenshot; actions report real results. No structured verification for opened apps/files yet. |
+| 11 | Native control (apps, windows, clicks, typing, files, browser tabs, commands) | In development | Open apps/URLs/folders/files, find files, media/volume, type, click/scroll/keys in tasks. **1.4: list windows; switch to, minimize, maximize, restore, snap left/right, move to other monitor / monitor N, close (asks first)** via Win32 in the helper, each verified afterwards (tests: picking, placement, close approval). Not yet: file create/rename/organize, UI Automation, browser automation, approved terminal commands. |
+| 12 | Verified execution | In development | Task loop checks each step on the next screenshot; window actions re-read the window list and report failure if nothing changed. Opened apps/files: not yet verified. |
 | 13 | Conversational-first, tool selection not phrase matching | Implemented | Model chooses tools from a JSON tool list; only stop/goodbye phrases are matched locally (for speed and safety). |
-| 14 | One continuous conversation with context | Implemented (partly) | History kept per session, active window added each turn. "Move that to my other monitor" needs window-moving tools (not yet). |
-| 15 | Real-time voice: wake word, continuous, streaming, VAD, noise/echo, interruption, timeout, push-to-talk | In development | Continuous conversation with local VAD, echo cancellation, barge-in, 60 s idle timeout, push-to-talk shortcut. Not streaming (transcribe → answer → speak). Local wake word: Blocked (needs an on-device wake-word engine; options assessed below). |
+| 14 | One continuous conversation with context | Implemented (partly) | History per session, active window added each turn; "move that to my other monitor" uses the window you were using. |
+| 15 | Real-time voice: wake word, continuous, streaming, VAD, noise/echo, interruption, timeout, push-to-talk | In development | Continuous conversation with local VAD, echo cancellation, barge-in, 60 s idle timeout, push-to-talk shortcut. Not streaming (transcribe → answer → speak). **1.4: "Hey Alice" wake word** with Windows' built-in offline recognizer (System.Speech), decoy-word grammar, confidence ≥ 0.8, paused during conversations, tasks, privacy, pause and mute; restarts itself; conversation idles back to the wake word after 30 s. Accuracy and false-trigger rate unmeasured. |
 | 16 | Natural interruption | Implemented | Talking over her stops speech within ~0.3 s and records the new instruction. Pending task actions aren't re-planned mid-step yet. |
-| 17 | Standby / conversation / collaboration modes | In development | Conversation + collaboration (screen context) exist; standby needs the wake word. |
+| 17 | Standby / conversation / collaboration modes | Implemented | Standby (local wake word, nothing sent) → conversation (open mic) → back to standby after 30 s quiet; screen context while talking. |
 | 18 | Ignore unrelated speech (calls, meetings, TV, own voice) | In development | Own voice filtered by echo cancellation + barge-in threshold; consequential actions always need approval. No call/meeting detection yet. |
 | 19 | Task planning, verification, retries, cancel/pause/resume, history | In development | "Do it for me" loop: up to 30 steps, check-after-act, ask for approval, stop button / Esc Esc / Ctrl+Alt+X. No pause/resume or saved history yet. |
 | 20 | Background tasks, queues, user input priority | Not started | Tasks currently use the real mouse/keyboard in the foreground. |
@@ -64,7 +64,7 @@ Last updated: 2026-12-18 (batch "desktop orb", Windows app 1.3.0).
 - `desktop-app/test/placement.test.js`: corner above taskbar, edge snapping, per-monitor saved spot and unplug fallback, full-screen detection.
 - `server/test/desktop.test.mjs`: pairing, desktop token limits, throw delivery to the right computer only, send-back to the right phone only.
 
-## Real-PC checklist (for Robert, app 1.3)
+## Real-PC checklist (for Robert, app 1.4)
 
 1. Install `Alice-Setup.exe` (More info → Run anyway). Purple orb appears bottom-right; no big window except the first-run panel for pairing.
 2. Drag the orb to another spot and another monitor; restart the PC: it comes back to the same spot.
@@ -75,17 +75,18 @@ Last updated: 2026-12-18 (batch "desktop orb", Windows app 1.3.0).
 7. Press Ctrl+Alt+X during a task: everything stops.
 8. Click 📱 Phone (or say "go back to my phone"): orb leaves; open Alice on the iPhone within a few seconds and she flies in.
 9. Open a full-screen game or slideshow: the orb hides, and comes back after.
+10. Say "Hey Alice" with nothing open: the orb says "Yes?" and she listens. Then: "move Chrome to my other monitor", "snap that left", "close Notepad" (asks first).
 
 ## Wake word options (for "Hey Alice" on the PC)
 
 - Picovoice Porcupine: best quality, custom phrase, but needs a Picovoice account/key (free tier limits; commercial use is paid). Needs Robert's OK.
 - openWakeWord / Vosk (open source): free, runs locally, needs a bundled model (~20–50 MB) and a small native/wasm runtime; accuracy lower.
-- Plan: try a free local model first; nothing is sent to the cloud while waiting for the wake word.
+- Chosen for 1.4: Windows' own System.Speech recognizer (free, offline, no account). If accuracy on Robert's PC is poor, next step is openWakeWord.
 
 ## Next batch
 
-1. Window tools: list/switch/close/move/resize windows, move to other monitor (UI Automation via the helper).
-2. Local wake word ("Hey Alice") with a free on-device model.
+1. Measure wake word on the real PC; tune confidence.
+2. UI Automation for clicking named buttons/menus instead of coordinates.
 3. Panel: tasks list, usage/cost, memory review.
 4. Streaming replies and voice for faster responses.
 5. Background tasks that don't use the real mouse; audit log.

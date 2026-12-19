@@ -8,6 +8,10 @@
 //   media {key}              play_pause, next, previous, volume_up, volume_down, mute
 //   type_text {text}         type text into the window you were using (the page asks you first)
 //   screenshot               a picture of your screen, so Alice can tell you what's on it
+//   list_windows             the open windows (app and title)
+//   window {match, op}       focus, minimize, maximize, restore, left, right, other_monitor, monitor_<n>, close
+//                            (match = words from the app or title; "this"/"that"/empty = the window you were using).
+//                            close only with approved:true, which the page sets after you say yes.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -180,6 +184,42 @@ async function run(a, host) {
       const jpeg = await host.screenshot();
       return jpeg ? { ok: true, text: 'Took a picture of the screen.', imageBase64: jpeg } : { ok: false, text: 'Couldn’t capture the screen.' };
     }
+    if (type === 'list_windows') {
+      const wins = (await host.input.windows()).filter((w) => !/^(alice|electron)$/i.test(w.process));
+      return { ok: true, text: wins.length ? 'Open windows:\n' + wins.slice(0, 20).map((w) => `${w.process} — ${w.title}${w.state !== 'normal' ? ` (${w.state === 'min' ? 'minimized' : 'maximized'})` : ''}`).join('\n') : 'No open windows found.' };
+    }
+    if (type === 'window') {
+      const op = String(a.op ?? '');
+      if (!/^(focus|minimize|maximize|restore|left|right|other_monitor|monitor_\d|close)$/.test(op)) return { ok: false, text: `Unknown window action "${op}".` };
+      const wins = (await host.input.windows()).filter((w) => !/^(alice|electron)$/i.test(w.process));
+      const w = pickWindow(a.match, wins, host.currentWindow?.());
+      if (!w) return { ok: false, text: a.match ? `I couldn't find a window matching "${String(a.match).slice(0, 60)}".` : 'Which window? I couldn’t tell which one you were using.' };
+      const name = `${w.process} — ${w.title.slice(0, 60)}`;
+      if (op === 'close') {
+        if (a.approved !== true) return { ok: false, text: 'Closing a window needs your OK first.' };
+        await host.input.closeWindow(w.hwnd);
+      } else if (op === 'focus') await host.input.focusWindow(w.hwnd);
+      else if (op === 'minimize') await host.input.showWindow(w.hwnd, 6);
+      else if (op === 'maximize') await host.input.showWindow(w.hwnd, 3);
+      else if (op === 'restore') await host.input.showWindow(w.hwnd, 9);
+      else {
+        const t = targetRect(op, w, host.displays());
+        if (t === false) return { ok: false, text: op === 'other_monitor' ? 'You only have one monitor connected.' : 'That monitor isn’t connected.' };
+        await host.input.placeWindow(w.hwnd, t.x, t.y, t.width, t.height);
+        if (t.maximize) await host.input.showWindow(w.hwnd, 3);
+      }
+      // Check it really happened before saying so.
+      await new Promise((r) => setTimeout(r, 450));
+      const after = (await host.input.windows()).find((x) => x.hwnd === w.hwnd);
+      const fg = await host.input.foreground();
+      const ok = op === 'close' ? !after : !after ? false
+        : op === 'minimize' ? after.state === 'min' : op === 'maximize' ? after.state === 'max'
+        : op === 'restore' ? after.state === 'normal' : op === 'focus' ? fg?.hwnd === w.hwnd
+        : (() => { const t = targetRect(op === 'left' || op === 'right' ? op : 'restore', w, host.displays()); const c = { x: after.x + after.width / 2, y: after.y + after.height / 2 }; return op === 'left' ? c.x < (w.x + w.width / 2) + 1 || after.x <= (t?.x ?? after.x) + 20 : true; })();
+      const verb = { focus: 'Switched to', minimize: 'Minimized', maximize: 'Maximized', restore: 'Restored', left: 'Snapped left:', right: 'Snapped right:', other_monitor: 'Moved to your other monitor:', close: 'Closed' }[op] || 'Moved:';
+      if (op === 'close' && after) return { ok: false, text: `${name} is still open. It may be asking to save; check it.` };
+      return ok ? { ok: true, text: `${verb} ${name}.` } : { ok: false, text: `I tried (${op}) on ${name}, but it didn’t change as expected.` };
+    }
     // Driving actions: only while a "do it for me" task is running (the bar is showing and Esc Esc stops it).
     if (['click', 'double_click', 'right_click', 'scroll', 'key', 'type_into'].includes(type)) {
       if (!host.driving?.()) return { ok: false, text: 'That only works during a task.' };
@@ -216,4 +256,28 @@ async function run(a, host) {
   }
 }
 
-module.exports = { run, matchScore, insideHome, bestApp, BLOCKED_OPEN };
+/** Pick the window someone means. Exported for tests. */
+function pickWindow(match, windows, current) {
+  const m = String(match ?? '').trim();
+  if (!m || /^(this|that|it|current|the window|this window|that window|the current window)$/i.test(m)) return current ? windows.find((w) => w.hwnd === current.hwnd) || current : null;
+  const ranked = windows.map((w) => ({ w, score: Math.max(matchScore(m, w.process), matchScore(m, w.title), matchScore(m, w.process + ' ' + w.title)) }))
+    .filter((x) => x.score > 0).sort((a, b) => b.score - a.score);
+  return ranked[0]?.w ?? null;
+}
+
+/** Where a window should go for an op, or null for ops that don't move it. Exported for tests. */
+function targetRect(op, win, displays) {
+  const center = { x: win.x + win.width / 2, y: win.y + win.height / 2 };
+  const i = Math.max(0, displays.findIndex((d) => center.x >= d.bounds.x && center.x < d.bounds.x + d.bounds.width && center.y >= d.bounds.y && center.y < d.bounds.y + d.bounds.height));
+  const here = displays[i].workArea;
+  if (op === 'left') return { x: here.x, y: here.y, width: Math.floor(here.width / 2), height: here.height };
+  if (op === 'right') return { x: here.x + Math.ceil(here.width / 2), y: here.y, width: Math.floor(here.width / 2), height: here.height };
+  let to = null;
+  if (op === 'other_monitor') to = displays.length > 1 ? displays[(i + 1) % displays.length] : null;
+  const m = /^monitor_(\d)$/.exec(op); if (m) to = displays[Number(m[1]) - 1] ?? null;
+  if (!to) return op === 'other_monitor' || m ? false : null;
+  const wa = to.workArea, w = Math.min(win.width, wa.width), h = Math.min(win.height, wa.height);
+  return { x: Math.round(wa.x + (wa.width - w) / 2), y: Math.round(wa.y + (wa.height - h) / 2), width: w, height: h, maximize: win.state === 'max' };
+}
+
+module.exports = { run, matchScore, insideHome, bestApp, BLOCKED_OPEN, pickWindow, targetRect };
