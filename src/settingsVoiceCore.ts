@@ -25,12 +25,19 @@ export const VOICE_SETTINGS: Record<string, Def> = {
     const n = /slow/i.test(v) ? 0.85 : /fast|quick/i.test(v) ? 1.2 : /normal|default/i.test(v) ? 1 : Number(v);
     return Number.isFinite(n) && n >= 0.5 && n <= 2 ? { patch: { speechRate: Math.round(n * 100) / 100 }, said: `Speaking speed set to ${Math.round(n * 100) / 100}.` } : null; } },
   recap_hour: { about: 'evening recap hour: 0–23', read: (v) => { const n = Number(v); return Number.isInteger(n) && n >= 0 && n <= 23 ? { patch: { recapHour: n, eveningRecap: true }, said: `Evening recap at ${n}:00.` } : null; } },
+  briefing_time: { about: 'morning briefing time, e.g. 6:30 or 7', read: (v) => {
+    const m = String(v).trim().toLowerCase().match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?$/);
+    if (!m) return null;
+    let h = Number(m[1]); const min = Number(m[2] ?? 0); const ap = m[3]?.[0];
+    if (ap === 'p' && h < 12) h += 12; if (ap === 'a' && h === 12) h = 0;
+    return h <= 23 && min <= 59 ? { patch: { briefingHour: h, briefingMinute: min, morningBriefing: true }, said: `Morning briefing at ${h}:${String(min).padStart(2, '0')}.` } : null; } },
   translate_to: { about: 'translation language, e.g. Spanish', read: (v) => /^[A-Za-zÀ-ÿ ()-]{2,30}$/.test(v.trim()) ? { patch: { translateTo: v.trim() }, said: `I'll translate into ${v.trim()}.` } : null },
   hey_alice: flag('heyAlice', '"Hey Alice"'),
   live_conversation: flag('liveConversation', 'Live conversation'),
   daily_heads_up: flag('dailyHeadsUp', 'Daily heads-up'),
   welcome_back: flag('catchUp', 'Welcome-back summary'),
   evening_recap: flag('eveningRecap', 'Evening recap'),
+  morning_briefing: flag('morningBriefing', 'Morning briefing'),
   noise_filter: flag('noiseFilter', 'Background-noise filter'),
   hide_camera_preview: flag('cameraHidden', 'Hidden camera preview'),
   memory: flag('memoryEnabled', 'Personal memory'),

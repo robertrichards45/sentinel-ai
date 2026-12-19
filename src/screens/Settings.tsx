@@ -17,6 +17,7 @@ import { glassesInfo } from '../glasses/catalog';
 import {takingNotes} from '../meetingNotes';
 import {QuietHoursCard} from './QuietHoursCard';
 import {setEveningRecap,speakRecap} from '../recap';
+import { setMorningBriefing } from '../morningBriefing';
 import {quietAtMinute} from '../quietHoursCore';
 import { Btn, C, Card, F, Field, Glass, Ionicons, Pill, S, Toggle, Title, tick } from '../ui';
 import { VOICES, VOICE_STYLES, speak } from '../voice';
@@ -232,6 +233,18 @@ export default function Settings({openTraining=false,onTrainingOpened}:{openTrai
             <Text style={[S.body, { flex: 1 }]}>Recap at {((s.recapHour + 11) % 12) + 1} {s.recapHour < 12 ? 'AM' : 'PM'}</Text>
             <Btn kind="ghost" title="−" onPress={() => updateSettings({ recapHour: (s.recapHour + 23) % 24 })} />
             <Btn kind="ghost" title="+" onPress={() => updateSettings({ recapHour: (s.recapHour + 1) % 24 })} />
+          </View>
+        ) : null}
+      </Card>
+
+      <Card title="Morning briefing">
+        <Toggle label="Morning briefing" hint="A notification each morning. Tap it and Alice opens with today’s plans, weather, reminders and headlines. You can also just say “good morning”." value={s.morningBriefing} onChange={(v) => {void setMorningBriefing(v).catch(e=>Alert.alert('Morning briefing',String(e?.message??e)));}} />
+        {s.morningBriefing&&quietAtMinute(s.quietHours,s.briefingHour*60+s.briefingMinute)?<Text style={S.dim}>Paused: that time is inside your quiet hours.</Text>:null}
+        {s.morningBriefing ? (
+          <View style={S.row}>
+            <Text style={[S.body, { flex: 1 }]}>At {clockTime(new Date(2000,0,1,s.briefingHour,s.briefingMinute))}</Text>
+            <Btn kind="ghost" title="−" onPress={() => { const m=(s.briefingHour*60+s.briefingMinute+1440-15)%1440; updateSettings({ briefingHour: Math.floor(m/60), briefingMinute: m%60 }); }} />
+            <Btn kind="ghost" title="+" onPress={() => { const m=(s.briefingHour*60+s.briefingMinute+15)%1440; updateSettings({ briefingHour: Math.floor(m/60), briefingMinute: m%60 }); }} />
           </View>
         ) : null}
       </Card>

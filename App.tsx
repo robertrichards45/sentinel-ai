@@ -27,6 +27,7 @@ import { readThis } from './src/readAloud';
 import { ALICE_TRAINING_LINK } from './src/repwrightCore';
 import * as Calendar from 'expo-calendar';
 import { speakRecap, recapReady } from './src/recap';
+import { morningBriefingReady, onBriefingTap } from './src/morningBriefing';
 import { speak } from './src/voice';
 import './src/catchUp';
 import './src/selfRepair';
@@ -144,6 +145,7 @@ function Shell() {
   const [needsSetup, setNeedsSetup] = useState(false);
   const [tour, setTour] = useState(false);
   useEffect(() => onTour(() => setTour(true)), []);
+  useEffect(() => onBriefingTap(() => { setTab('assist' as any); setCoverFull(false); }), []);
   // Folding phones: remember this phone folds once it has been seen open, and go back to the cover
   // screen's own "glance" each time it's closed.
   const [coverFull, setCoverFull] = useState(false);
@@ -195,6 +197,7 @@ function Shell() {
     Linking.getInitialURL().then(link);
     const sub = Linking.addEventListener('url', ({ url }) => link(url));
     recapReady();
+    morningBriefingReady();
     // Ask for Calendar and Reminders up front while you're looking at the screen; a permission pop-up that
     // appears later, mid-conversation with the phone in your pocket, would block "add it to my calendar".
     (async () => {
