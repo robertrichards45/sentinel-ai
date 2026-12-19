@@ -93,7 +93,7 @@ Last updated: 2026-12-18 (Windows app 1.6.0: updates itself).
 ## Next batch
 
 1. Measure wake word on the real PC; tune confidence.
-2. UI Automation for clicking named buttons/menus instead of coordinates.
+2. ~~UI Automation~~ — 1.7: during do-it-for-me tasks Alice gets the named controls of the active window (buttons, menu items, links, tabs, list items, checkboxes, text boxes, dropdowns; password boxes skipped; 2.5 s budget) and can press one by number (invoke/toggle/select/expand, text boxes get focus, else click its clickable point). Compiled and listed controls on the real PC; pressing not yet exercised on a real task.
 3. Panel: tasks list, usage/cost, memory review.
-4. Streaming replies and voice for faster responses.
+4. ~~Streaming replies and voice~~ — done (real-time voice, server side).
 5. Background tasks that don't use the real mouse; audit log.
