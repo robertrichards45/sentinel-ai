@@ -24,7 +24,7 @@ import * as openai from './providers/openai.mjs';
 import * as mock from './providers/mock.mjs';
 import { readPage, findPlaces } from './reader.mjs';
 import { createOta } from './ota.mjs';
-import { startPairing, pairingResult, claimPairing, throwToDesktop, waitForEvents, desktopStatus, desktopPage, verifyDesktopToken, backToPhone, phoneInbox, claimAlice } from './desktop.mjs';
+import { startPairing, pairingResult, claimPairing, throwToDesktop, waitForEvents, desktopStatus, desktopPage, desktopPageVersion, verifyDesktopToken, backToPhone, phoneInbox, claimAlice } from './desktop.mjs';
 
 const PROVIDERS = { gemini, openai };
 const handleOta = createOta();
@@ -104,6 +104,7 @@ export const server = createServer(async (req, res) => {
         'Content-Security-Policy': "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src data:; img-src data:; connect-src 'self' wss://api.openai.com; frame-ancestors 'none'" });
       return res.end(desktopPage());
     }
+    if (req.method === 'GET' && url.pathname === '/desktop/version') return send(res, 200, { version: desktopPageVersion() });
     if (req.method === 'GET' && url.pathname === '/desktop/manifest.json') {
       res.writeHead(200, { 'Content-Type': 'application/manifest+json', 'Cache-Control': 'no-cache' });
       return res.end(JSON.stringify({ name: 'Alice', short_name: 'Alice', start_url: '/desktop', display: 'standalone', background_color: '#05060F', theme_color: '#05060F' }));

@@ -215,6 +215,16 @@
   const show = (id, on) => $(id).classList.toggle('hidden', !on);
   const status = (t) => { $('status').textContent = t; try { console.log('[alice] status: ' + t); } catch {} };
   const trace = (t) => { try { console.log('[alice] ' + t); } catch {} };
+  // Pick up a newer version of this page by itself, but only when nothing is going on (no talk for 10 minutes).
+  const PAGE_VERSION = '__PAGE_VERSION__';
+  let lastBusyAt = Date.now();
+  setInterval(() => { if (convo?.on || busy || state !== 'idle') lastBusyAt = Date.now(); }, 5000);
+  setInterval(async () => {
+    try {
+      const v = (await (await fetch('/desktop/version', { cache: 'no-store' })).json()).version;
+      if (v && v !== PAGE_VERSION && Date.now() - lastBusyAt > 10 * 60 * 1000) { trace('newer page ' + v + ', reloading while idle'); location.reload(); }
+    } catch {}
+  }, 5 * 60 * 1000);
   const add = (cls, text) => { const d = document.createElement('div'); d.className = 'msg ' + cls; d.textContent = text; $('log').appendChild(d); $('log').scrollTop = 1e9; return d; };
   async function api(path, opts = {}) {
     const r = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(opts.headers || {}) } });
@@ -335,6 +345,7 @@
   }
 
   function arrive(e) {
+    if (modes.paused) { modes.paused = false; trace('woken by a swipe from the phone'); } // swiping her over is the user switching her on
     session = { system: e.system, history: e.history || [], voice: e.voice };
     fromPhoneAt = session.history.length;
     setHere(true);
