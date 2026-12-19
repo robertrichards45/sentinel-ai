@@ -197,6 +197,21 @@ async function run(a, host) {
       return hits.length ? { ok: true, text: 'Found:\n' + hits.map((h) => h.path).join('\n'), files: hits.map((h) => h.path) }
         : { ok: true, text: `No files matching "${String(a.query ?? '').slice(0, 80)}" in Desktop, Documents, Downloads or Pictures.`, files: [] };
     }
+    // Show something on screen: a ring around a spot (x, y as 0-1000 of the main screen) with a label, and/or a caption.
+    if (type === 'point' || type === 'caption') {
+      if (!host.pointer) return { ok: false, text: 'The on-screen pointer needs Alice for Windows 1.14 or later.' };
+      const p = {};
+      if (type === 'point') {
+        if (!Number.isFinite(Number(a.x)) || !Number.isFinite(Number(a.y))) return { ok: false, text: 'Where? Give x and y (0-1000).' };
+        const [x, y] = host.toLocal(a.x, a.y); Object.assign(p, { x, y, label: String(a.label ?? '').slice(0, 60), ms: 7000 });
+      }
+      if (type === 'caption' || a.caption !== undefined) {
+        const okColor = (c) => typeof c === 'string' && /^(#[0-9a-f]{3,8}|[a-z]{3,20}|rgba?\([\d\s.,%]+\))$/i.test(c) ? c : undefined;
+        Object.assign(p, { caption: String(a.text ?? a.caption ?? '').slice(0, 400), fg: okColor(a.color), bg: okColor(a.background), ms: 12000 });
+      }
+      await host.pointer(p);
+      return { ok: true, text: type === 'point' ? `Showing ${p.label || 'the spot'} on screen.` : 'Caption shown.' };
+    }
     if (type === 'find_program') return require('./system').findProgram(a.query);
     if (type === 'install_program') return require('./system').installProgram(a.id, a.confirmed);
     if (type === 'pc_health') return require('./system').pcHealth();

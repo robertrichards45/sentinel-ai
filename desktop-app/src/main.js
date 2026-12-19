@@ -248,6 +248,26 @@ function registerShortcuts() {
 }
 
 // ---------- "Do it for me": Alice drives the PC, with a bar at the top showing what she's doing ----------
+// ---------- on-screen pointer and captions (never takes clicks; left out of Alice's screenshots) ----------
+let pointerWin = null;
+function pointerWindow() {
+  const d = screen.getPrimaryDisplay();
+  if (!pointerWin || pointerWin.isDestroyed()) {
+    pointerWin = new BrowserWindow({ ...d.bounds, frame: false, transparent: true, resizable: false, movable: false, focusable: false, skipTaskbar: true, show: false, hasShadow: false,
+      webPreferences: { preload: path.join(__dirname, 'pointer-preload.js'), contextIsolation: true, sandbox: true } });
+    pointerWin.setAlwaysOnTop(true, 'screen-saver');
+    pointerWin.setIgnoreMouseEvents(true);
+    pointerWin.setContentProtection(true);
+    pointerWin.loadFile(path.join(__dirname, 'pointer.html'));
+  } else pointerWin.setBounds(d.bounds);
+  return pointerWin;
+}
+async function showPointer(p) {
+  const w = pointerWindow();
+  if (w.webContents.isLoading()) await new Promise((r) => w.webContents.once('did-finish-load', r));
+  w.showInactive();
+  w.webContents.send('pointer:show', p);
+}
 function showOverlay() {
   const { workArea } = screen.getPrimaryDisplay();
   if (!overlay) {
@@ -321,6 +341,8 @@ ipcMain.handle('alice:act', async (e, action) => {
   try { return await actions.run(action, {
     shell, clipboard, input, toScreen, driving: () => driving,
     displays: () => screen.getAllDisplays().map((d) => ({ id: d.id, bounds: d.bounds, workArea: d.workArea })),
+    pointer: (p) => showPointer(p),
+    toLocal: (nx, ny) => { const b = screen.getPrimaryDisplay().bounds; return [(Math.max(0, Math.min(1000, Number(nx))) / 1000) * b.width, (Math.max(0, Math.min(1000, Number(ny))) / 1000) * b.height]; },
     currentWindow: () => lastForeground,
     screenshot: async () => {
       const wasVisible = win?.isVisible();

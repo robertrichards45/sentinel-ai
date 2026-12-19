@@ -153,3 +153,14 @@ test('closing is strict: no near misses, no guessing after the user closed it, a
   assert.ok(closeTarget('that', wins, wins[1], wins[2]).error);
   assert.ok(closeTarget('that', [wins[0]], W('9', 'notepad', 'x'), W('9', 'notepad', 'x')).error, 'already closed');
 });
+
+test('on-screen pointer and captions: positions mapped to the screen, colors checked', async () => {
+  const shown = [];
+  const host = { pointer: async (p) => { shown.push(p); }, toLocal: (x, y) => [x * 1.92, y * 1.08] };
+  assert.equal((await run({ type: 'point', x: 500, y: 250, label: 'Crop' }, host)).ok, true);
+  assert.deepEqual([Math.round(shown[0].x), Math.round(shown[0].y), shown[0].label], [960, 270, 'Crop']);
+  assert.equal((await run({ type: 'point', label: 'nowhere' }, host)).ok, false);
+  await run({ type: 'caption', text: 'Hello', color: 'yellow', background: 'url(javascript:x)' }, host);
+  assert.equal(shown[1].caption, 'Hello'); assert.equal(shown[1].fg, 'yellow'); assert.equal(shown[1].bg, undefined);
+  assert.equal((await run({ type: 'point', x: 1, y: 1 }, {})).ok, false, 'older app: says it needs an update');
+});
