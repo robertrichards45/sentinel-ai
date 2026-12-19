@@ -7,7 +7,7 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#05060F",
-    "runtimeVersion": "2",
+    "runtimeVersion": "3",
     "updates": {
       "url": "https://alice-server-production-4be3ccd5.up.railway.app/ota/manifest",
       "enabled": true,
@@ -159,7 +159,8 @@
           "resizeMode": "contain"
         }
       ],
-      "expo-sqlite"
+      "expo-sqlite",
+      "./plugins/withAppShortcuts"
     ],
     "scheme": [
       "alice",
