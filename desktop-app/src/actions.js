@@ -180,6 +180,36 @@ async function run(a, host) {
       const jpeg = await host.screenshot();
       return jpeg ? { ok: true, text: 'Took a picture of the screen.', imageBase64: jpeg } : { ok: false, text: 'Couldn’t capture the screen.' };
     }
+    // Driving actions: only while a "do it for me" task is running (the bar is showing and Esc Esc stops it).
+    if (['click', 'double_click', 'right_click', 'scroll', 'key', 'type_into'].includes(type)) {
+      if (!host.driving?.()) return { ok: false, text: 'That only works during a task.' };
+      if (type === 'key') {
+        const vks = require('./input').parseKeys(a.keys);
+        if (!vks) return { ok: false, text: `Unknown keys "${String(a.keys).slice(0, 40)}".` };
+        if (vks.includes(0x5b) && vks.length === 2 && vks[1] === 0x4c) return { ok: false, text: 'I won’t lock the computer.' };
+        await host.input.keys(vks);
+        return { ok: true, text: `Pressed ${a.keys}.` };
+      }
+      if (type === 'type_into') {
+        const text = String(a.text ?? '').slice(0, 2000);
+        if (!text) return { ok: false, text: 'Nothing to type.' };
+        const before = host.clipboard.readText();
+        host.clipboard.writeText(text);
+        await host.input.keys([0x11, 0x56]);
+        setTimeout(() => { try { host.clipboard.writeText(before); } catch {} }, 1200);
+        return { ok: true, text: 'Typed it.' };
+      }
+      if (type === 'scroll') {
+        const n = Math.max(1, Math.min(10, Number(a.amount) || 3)) * (a.direction === 'up' ? 1 : -1);
+        if (a.x !== undefined && a.y !== undefined) { const [x, y] = host.toScreen(a.x, a.y); await host.input.move(x, y); }
+        await host.input.wheel(n);
+        return { ok: true, text: `Scrolled ${a.direction === 'up' ? 'up' : 'down'}.` };
+      }
+      if (!Number.isFinite(Number(a.x)) || !Number.isFinite(Number(a.y))) return { ok: false, text: 'Missing a position.' };
+      const [x, y] = host.toScreen(a.x, a.y);
+      await (type === 'click' ? host.input.click(x, y) : type === 'double_click' ? host.input.doubleClick(x, y) : host.input.rightClick(x, y));
+      return { ok: true, text: `${type.replace('_', ' ')} at ${Math.round(a.x)},${Math.round(a.y)}.` };
+    }
     return { ok: false, text: 'I can’t do that on this computer yet.' };
   } catch (e) {
     return { ok: false, text: String(e?.message ?? e).slice(0, 200) };

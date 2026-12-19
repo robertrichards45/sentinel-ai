@@ -38,3 +38,29 @@ test('only web addresses open in the browser; unknown actions are refused', asyn
   assert.equal((await run({ type: 'open_file', path: '/etc/passwd' }, host)).ok, false);
   assert.equal((await run({ type: 'media', key: 'format_disk' }, host)).ok, false);
 });
+
+test('clicking and typing only work during a task, and keys must be known', async () => {
+  const calls = [];
+  const input = { click: async (x, y) => calls.push(['click', x, y]), keys: async (v) => calls.push(['keys', v]), wheel: async (n) => calls.push(['wheel', n]), move: async () => {} };
+  const base = { input, toScreen: (x, y) => [x * 2, y], clipboard: { readText: () => '', writeText: () => {} } };
+  assert.equal((await run({ type: 'click', x: 10, y: 20 }, { ...base, driving: () => false })).ok, false);
+  assert.equal(calls.length, 0);
+  const driving = { ...base, driving: () => true };
+  assert.equal((await run({ type: 'click', x: 10, y: 20 }, driving)).ok, true);
+  assert.deepEqual(calls[0], ['click', 20, 20]);
+  assert.equal((await run({ type: 'key', keys: 'ctrl+l' }, driving)).ok, true);
+  assert.equal((await run({ type: 'key', keys: 'format c:' }, driving)).ok, false);
+  assert.equal((await run({ type: 'key', keys: 'win+l' }, driving)).ok, false);
+  assert.equal((await run({ type: 'scroll', direction: 'down', amount: 3 }, driving)).ok, true);
+  assert.deepEqual(calls.at(-1), ['wheel', -3]);
+  assert.equal((await run({ type: 'click', x: 'a', y: 1 }, driving)).ok, false);
+});
+
+test('key names parse to virtual keys', () => {
+  const { parseKeys } = require('../src/input');
+  assert.deepEqual(parseKeys('ctrl+l'), [0x11, 0x4c]);
+  assert.deepEqual(parseKeys('Alt + Tab'), [0x12, 0x09]);
+  assert.deepEqual(parseKeys('enter'), [0x0d]);
+  assert.equal(parseKeys('rm -rf /'), null);
+  assert.equal(parseKeys('a+b+c+d+e'), null);
+});
