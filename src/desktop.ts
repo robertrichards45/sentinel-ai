@@ -3,7 +3,8 @@
  * go to Desktop Alice (open at <server>/desktop on the computer), which picks up where the phone left off.
  * The desktop can talk and answer but can't change things on the phone (calendar, reminders, messages).
  */
-import { desktopThrow, desktopClaim, desktopOnline, desktopPageUrl } from './ai';
+import { desktopThrow, desktopClaim, desktopOnline, desktopPageUrl, desktopInbox, type ChatMsg } from './ai';
+import { AppState } from 'react-native';
 import { getSettings } from './settings';
 import { isolated } from './contextScopeCore';
 import { memory } from './memory';
@@ -33,16 +34,50 @@ export function desktopHandoff() {
 export type ThrowResult = 'sent' | 'not-open' | 'blocked' | 'error';
 
 export async function throwToDesktop(): Promise<{ result: ThrowResult; message: string }> {
+  schedule();
   const s = getSettings();
   if (s.privacyMode) return { result: 'blocked', message: 'Privacy mode is on, so Alice stays on this iPhone.' };
   if (isolated(s)) return { result: 'blocked', message: 'Isolated conversation is on, so Alice stays on this iPhone.' };
   try {
     const r = await desktopThrow(desktopHandoff());
-    if (r.delivered) return { result: 'sent', message: 'Alice is on your computer now.' };
+    if (r.delivered) { lastThrowAt = Date.now(); void primeInbox(); return { result: 'sent', message: 'Alice is on your computer now.' }; }
     return { result: 'not-open', message: `Desktop Alice isn’t open on your computer. Open ${desktopPageUrl() || 'Desktop Alice'} there, or pair it in Settings → Desktop Alice.` };
   } catch (e) {
     return { result: 'error', message: String((e as Error)?.message ?? e).slice(0, 200) };
   }
+}
+
+// ---------- coming back from the computer ----------
+// While Alice is open on the phone, for a few hours after a throw, check every few seconds whether the
+// computer sent her back. Nothing runs in the background and nothing is checked otherwise.
+let lastThrowAt = 0, cursor: number | null = null, timer: ReturnType<typeof setTimeout> | null = null;
+const WINDOW_MS = 3 * 60 * 60 * 1000;
+type Back = { history: ChatMsg[] };
+const listeners = new Set<(b: Back) => void>();
+async function primeInbox() { try { cursor = (await desktopInbox(null)).cursor; } catch { /* next check retries */ } }
+async function check() {
+  timer = null;
+  if (AppState.currentState !== 'active' || Date.now() - lastThrowAt > WINDOW_MS) return;
+  const s = getSettings();
+  if (!s.privacyMode && !isolated(s)) {
+    try {
+      if (cursor === null) await primeInbox();
+      else {
+        const r = await desktopInbox(cursor);
+        cursor = r.cursor;
+        for (const e of r.events) if (e.kind === 'back') listeners.forEach((l) => l({ history: e.history ?? [] }));
+      }
+    } catch { /* offline: try again next time */ }
+  }
+  schedule();
+}
+function schedule() { if (!timer && Date.now() - lastThrowAt <= WINDOW_MS) timer = setTimeout(() => { void check(); }, 4000); }
+AppState.addEventListener('change', (st) => { if (st === 'active') schedule(); });
+/** Called when the computer sends Alice back; the screen flies her in and picks the conversation up. */
+export function onBackFromComputer(fn: (b: Back) => void) { listeners.add(fn); schedule(); return () => { listeners.delete(fn); }; }
+/** Keep what was said on the computer in Alice's memory, so she knows what happened there. */
+export async function rememberComputerTurns(history: ChatMsg[]) {
+  for (const h of history.slice(-16)) if (h.text?.trim()) await memory.turn(h.role, h.text, 'typed');
 }
 
 export { desktopClaim, desktopOnline, desktopPageUrl };

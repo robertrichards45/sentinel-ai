@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Linking, PanResponder, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { throwToDesktop } from '../desktop';
+import { throwToDesktop, onBackFromComputer, rememberComputerTurns } from '../desktop';
 import { useAudioRecorder } from 'expo-audio';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
@@ -240,6 +240,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
   const dragTick=useRef(0);
   const throwing=useRef(false);
   const liveOnRef=useRef(liveOn);liveOnRef.current=liveOn;
+  const useLiveRef=useRef(useLive);useLiveRef.current=useLive;
   const toggleLiveRef=useRef(toggleLive);toggleLiveRef.current=toggleLive;
   const throwPan=useRef(PanResponder.create({
     onMoveShouldSetPanResponder:(_,g)=>!throwing.current&&g.dy<-14&&Math.abs(g.dy)>Math.abs(g.dx)*1.2,
@@ -275,6 +276,21 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
     },
     onPanResponderTerminate:()=>{Animated.spring(throwY,{toValue:0,useNativeDriver:true}).start();throwFade.setValue(1);throwGrow.setValue(1);throwStretch.setValue(1);},
   })).current;
+  // Back from the computer: she flies in from the top and the conversation carries on here.
+  useEffect(()=>onBackFromComputer(b=>{
+    void rememberComputerTurns(b.history);
+    throwing.current=true;
+    throwY.setValue(-Math.max(700,height));throwStretch.setValue(2);throwGrow.setValue(0.8);throwFade.setValue(0);
+    Animated.parallel([
+      Animated.spring(throwY,{toValue:0,useNativeDriver:true,friction:6,tension:50}),
+      Animated.timing(throwStretch,{toValue:1,duration:500,easing:Easing.out(Easing.cubic),useNativeDriver:true}),
+      Animated.spring(throwGrow,{toValue:1,useNativeDriver:true,friction:5}),
+      Animated.timing(throwFade,{toValue:1,duration:350,useNativeDriver:true}),
+    ]).start(()=>{throwing.current=false;});
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(()=>{});
+    setThrowNote('Alice is back from your computer.');setTimeout(()=>setThrowNote(null),8000);
+    setTimeout(()=>{if(useLiveRef.current&&!liveOnRef.current)void toggleLiveRef.current(true).catch(()=>{});},900);
+  }),[height]);
   const hint = restricted?'Isolated · one question at a time, no saved personal context or assistant actions.':mode.id === 'translator' ? `Speak, and Alice says it in ${s.translateTo}.` : HINT[mode.id] ?? mode.prompt.slice(0, 90);
   const standbyHint = !localOn && !listening && !busy && !liveOn && !speaking
     ? idleMode === 'sleeping' ? 'Tap Start talking to wake Alice.' : idleMode === 'standby' && s.heyAlice ? 'Say “Hey Alice” or tap Start talking.' : undefined
