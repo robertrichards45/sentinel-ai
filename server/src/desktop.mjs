@@ -8,6 +8,8 @@
 //   POST /v1/desktop/claim   {code}       (install token) -> {ok:true}
 //   POST /v1/desktop/throw   {system, history, voice, mode}   (install token) -> {delivered, online}
 //   GET  /v1/desktop/status               (install token) -> {online, lastSeen}
+//   POST /desktop/back       {history}    (desktop token) send Alice back to the phone with what was said here
+//   POST /v1/desktop/inbox   {after}      (install token) -> {events:[{id, kind:'back', history}], cursor}
 //
 // Desktop tokens are "dsk.<installId>.<hmac>": unforgeable without the server secret, tied to one install,
 // and accepted for that install's AI calls (respond, speak, transcribe), never for pairing or throwing.
@@ -136,6 +138,26 @@ export function waitForEvents(installId, after, res) {
   b.waiters.add(w);
 }
 
+// Back to the phone: the computer drops the new part of the conversation here; the phone picks it up while open.
+const phoneBoxes = new Map(); // installId -> {events, nextId}
+export function backToPhone(installId, body, now = Date.now()) {
+  let b = phoneBoxes.get(installId);
+  if (!b) { b = { events: [], nextId: 1 }; phoneBoxes.set(installId, b); }
+  const history = Array.isArray(body?.history) ? body.history.slice(-MAX_HISTORY).map((h) => ({
+    role: h?.role === 'assistant' ? 'assistant' : 'user', text: cleanText(h?.text, 4000),
+  })).filter((h) => h.text) : [];
+  b.events = [...b.events.filter((e) => e.at + EVENT_TTL_MS > now), { id: b.nextId++, kind: 'back', at: now, history }].slice(-5);
+  return { ok: true };
+}
+export function phoneInbox(installId, after, now = Date.now()) {
+  const b = phoneBoxes.get(installId);
+  if (!b) return { events: [], cursor: 0 };
+  b.events = b.events.filter((e) => e.at + EVENT_TTL_MS > now);
+  const since = Number.isSafeInteger(after) && after >= 0 ? after : null;
+  if (since === null) return { events: [], cursor: b.nextId - 1 };
+  return { events: b.events.filter((e) => e.id > since).map(({ id, kind, history }) => ({ id, kind, history })), cursor: b.nextId - 1 };
+}
+
 let page = null;
 export function desktopPage() {
   page ??= readFileSync(new URL('./desktop/page.html', import.meta.url), 'utf8');
@@ -143,4 +165,4 @@ export function desktopPage() {
 }
 
 /** Test hook. */
-export function resetDesktop() { pairs.clear(); codes.clear(); for (const b of boxes.values()) for (const w of [...b.waiters]) finish(b, w); boxes.clear(); }
+export function resetDesktop() { phoneBoxes.clear(); pairs.clear(); codes.clear(); for (const b of boxes.values()) for (const w of [...b.waiters]) finish(b, w); boxes.clear(); }

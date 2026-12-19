@@ -1,12 +1,14 @@
 // Alice for Windows.
-// Starts with Windows and waits in the system tray. The Desktop Alice page (served by Alice's server) runs in a
-// hidden window and keeps listening for throws from the iPhone; when one lands, the window pops up and she
-// flies in. The page can ask this app to do a fixed set of things on the PC (src/actions.js), nothing else.
-const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, shell, session, desktopCapturer, screen, clipboard, globalShortcut } = require('electron');
-const input = require('./input');
+// Alice's presence is a small floating orb (bottom-right, above the taskbar). Her "engine" is the Desktop Alice
+// page from her server, running in a hidden panel window that keeps listening for throws and talking. Clicking
+// the orb opens that panel as a compact floating window; it tucks away again when you click elsewhere.
+// The page can ask this app for a fixed set of PC actions (src/actions.js), nothing else.
+const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, shell, session, desktopCapturer, screen, clipboard, globalShortcut, Notification, powerMonitor } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const actions = require('./actions');
+const input = require('./input');
+const place = require('./placement');
 
 const SERVER = process.env.ALICE_SERVER || 'https://alice-server-production-4be3ccd5.up.railway.app';
 const ORIGIN = new URL(SERVER).origin;
@@ -17,67 +19,163 @@ if (!app.requestSingleInstanceLock()) { app.quit(); return; }
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.setAppUserModelId('com.robert.alice.desktop');
 
-let win = null, tray = null, quitting = false, overlay = null, driving = false, lastEsc = 0;
+// ---------- settings ----------
+const DEFAULTS = {
+  orbSize: 44, orbOpacity: 1, clickThrough: false, orbHidden: false, autoHideFullScreen: true, pinned: false,
+  privacy: false, paused: false, micMuted: false, screenAware: true, orbSpot: null, startWithWindows: undefined,
+  shortcuts: { panel: 'Control+Alt+A', talk: 'Control+Alt+Space', stop: 'Control+Alt+X' },
+};
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
-const readSettings = () => { try { return JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); } catch { return {}; } };
-const writeSettings = (s) => { try { fs.writeFileSync(settingsFile(), JSON.stringify(s)); } catch {} };
+let settings = { ...DEFAULTS };
+try { settings = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) }; settings.shortcuts = { ...DEFAULTS.shortcuts, ...(settings.shortcuts || {}) }; } catch {}
+const save = (patch) => { settings = { ...settings, ...patch }; try { fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2)); } catch {} };
+
+let win = null, orb = null, overlay = null, tray = null, quitting = false, driving = false, lastEsc = 0;
+let pageState = 'standby', approval = false, lastForeground = null, fullScreenHidden = false;
 
 function icon() {
   const p = path.join(__dirname, '..', 'build', 'icon.png');
   return fs.existsSync(p) ? nativeImage.createFromPath(p) : nativeImage.createEmpty();
 }
+const box = () => Math.round(settings.orbSize * 2); // the window around the orb leaves room for its glow and ring
 
-function show(pop = false) {
-  if (!win) return;
-  if (win.isMinimized()) win.restore();
-  win.show();
-  win.focus();
-  if (pop) {
-    // Make sure she actually appears over whatever you're doing, then behave like a normal window.
-    win.setAlwaysOnTop(true, 'screen-saver');
-    win.moveTop();
-    win.flashFrame(true);
-    setTimeout(() => { if (win) { win.setAlwaysOnTop(false); win.flashFrame(false); } }, 3500);
-  }
+// ---------- the orb ----------
+function orbState() {
+  if (settings.privacy) return 'privacy';
+  if (settings.paused) return 'paused';
+  if (approval) return 'approval';
+  if (driving) return 'executing';
+  return pageState;
 }
+function pushOrbState() { orb?.webContents.send('orb:state', { state: orbState() }); tray?.setToolTip(`Alice · ${orbState()}`); }
 
-function createWindow() {
-  const { workArea } = screen.getPrimaryDisplay();
-  const width = 520, height = Math.min(880, workArea.height - 40);
+function createOrb() {
+  const b = box();
+  const pos = place.restore(settings.orbSpot, screen.getAllDisplays(), screen.getPrimaryDisplay(), b);
+  orb = new BrowserWindow({
+    width: b, height: b, x: pos.x, y: pos.y, frame: false, transparent: true, resizable: false, movable: true,
+    alwaysOnTop: true, skipTaskbar: true, focusable: false, show: false, hasShadow: false, backgroundColor: '#00000000',
+    webPreferences: { preload: path.join(__dirname, 'orb-preload.js'), contextIsolation: true, sandbox: true, backgroundThrottling: true },
+  });
+  orb.setAlwaysOnTop(true, 'floating');
+  orb.setOpacity(settings.orbOpacity);
+  orb.setIgnoreMouseEvents(!!settings.clickThrough, { forward: true });
+  orb.loadFile(path.join(__dirname, 'orb.html'));
+  orb.once('ready-to-show', () => { if (!settings.orbHidden) orb.showInactive(); pushOrbState(); });
+}
+function placeOrb() {
+  if (!orb) return;
+  const b = box();
+  orb.setBounds({ ...place.restore(settings.orbSpot, screen.getAllDisplays(), screen.getPrimaryDisplay(), b), width: b, height: b });
+}
+function setOrbVisible(on) { save({ orbHidden: !on }); if (on && !fullScreenHidden) orb?.showInactive(); else orb?.hide(); buildTray(); }
+
+let dragFrom = null;
+ipcMain.on('orb:drag-start', () => { dragFrom = orb?.getBounds() ?? null; });
+ipcMain.on('orb:drag', (_e, dx, dy) => { if (dragFrom && orb) orb.setBounds({ x: dragFrom.x + dx, y: dragFrom.y + dy, width: dragFrom.width, height: dragFrom.height }); });
+ipcMain.on('orb:drag-end', () => {
+  if (!orb) return;
+  const b = orb.getBounds(), displays = screen.getAllDisplays();
+  const d = place.displayFor({ x: b.x + b.width / 2, y: b.y + b.height / 2 }, displays);
+  const p = place.settle(b, d.workArea, b.width);
+  orb.setBounds({ ...p, width: b.width, height: b.height });
+  save({ orbSpot: place.remember(p, displays, b.width) });
+  dragFrom = null;
+  if (win?.isVisible()) positionPanel();
+});
+ipcMain.on('orb:click', () => togglePanel());
+ipcMain.on('orb:menu', () => orbMenu().popup({ window: orb }));
+
+// ---------- the panel (Alice's engine page) ----------
+function createPanel() {
   win = new BrowserWindow({
-    width, height, x: workArea.x + workArea.width - width - 24, y: workArea.y + 20,
-    show: false, title: 'Alice', icon: icon(), backgroundColor: '#05060F', autoHideMenuBar: true,
+    width: 400, height: 620, show: false, frame: false, title: 'Alice', icon: icon(), backgroundColor: '#05060F',
+    skipTaskbar: true, resizable: true, minWidth: 340, minHeight: 420, alwaysOnTop: false,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false },
   });
   win.removeMenu();
   win.loadURL(SERVER + '/desktop?host=windows');
-  // Stay on Alice's page; anything else opens in the normal browser.
   win.webContents.on('will-navigate', (e, url) => { if (new URL(url).origin !== ORIGIN) { e.preventDefault(); if (/^https:\/\//.test(url)) shell.openExternal(url); } });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); } });
+  win.on('blur', () => { if (!settings.pinned && !approval && !driving) setTimeout(() => { if (win && !win.isFocused() && !settings.pinned && !approval) win.hide(); }, 150); });
   win.webContents.on('did-fail-load', () => setTimeout(() => win && win.loadURL(SERVER + '/desktop?host=windows'), 5000));
-  if (!hidden) win.once('ready-to-show', () => show());
+  win.webContents.on('render-process-gone', () => setTimeout(() => win && win.loadURL(SERVER + '/desktop?host=windows'), 1500));
 }
-
-function startWithWindows(on) {
-  app.setLoginItemSettings({ openAtLogin: on, args: ['--hidden'] });
-  writeSettings({ ...readSettings(), startWithWindows: on });
-  buildTray();
+function positionPanel() {
+  if (!win || !orb) return;
+  const o = orb.getBounds(), d = place.displayFor({ x: o.x + o.width / 2, y: o.y + o.height / 2 }, screen.getAllDisplays()), wa = d.workArea;
+  const [w, h] = win.getSize();
+  const x = o.x + o.width / 2 > wa.x + wa.width / 2 ? o.x - w - 4 : o.x + o.width + 4;
+  const y = Math.min(Math.max(o.y + o.height - h, wa.y + 8), wa.y + wa.height - h - 8);
+  win.setPosition(Math.round(Math.min(Math.max(x, wa.x + 8), wa.x + wa.width - w - 8)), Math.round(y));
 }
+function showPanel() { if (!win) return; positionPanel(); win.show(); win.focus(); }
+function togglePanel() { if (win?.isVisible()) win.hide(); else showPanel(); }
 
-function buildTray() {
-  if (!tray) {
-    tray = new Tray(icon().resize({ width: 16, height: 16 }));
-    tray.setToolTip('Alice');
-    tray.on('click', () => show());
-  }
-  const on = app.getLoginItemSettings({ args: ['--hidden'] }).openAtLogin;
-  tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Show Alice', click: () => show() },
-    { label: 'Start with Windows', type: 'checkbox', checked: on, click: (m) => startWithWindows(m.checked) },
+// ---------- commands to the page ----------
+const tell = (cmd, data) => win?.webContents.send('alice:command', { cmd, data });
+function emergencyStop() {
+  tell('stop');                    // page: stop speaking, stop listening, cancel the running task
+  if (driving) win?.webContents.send('alice:stop');
+  orb?.webContents.send('orb:tip', 'Stopped');
+}
+function setPrivacy(on) { save({ privacy: on }); tell('privacy', on); pushOrbState(); buildTray(); }
+function setPaused(on) { save({ paused: on }); tell('pause', on); pushOrbState(); buildTray(); }
+function setMic(muted) { save({ micMuted: muted }); tell('mic', !muted); buildTray(); }
+
+function orbMenu() {
+  const size = (n) => ({ label: n === 32 ? 'Small' : n === 44 ? 'Medium' : 'Large', type: 'radio', checked: settings.orbSize === n, click: () => { save({ orbSize: n }); placeOrb(); } });
+  const opa = (v) => ({ label: `${Math.round(v * 100)}%`, type: 'radio', checked: settings.orbOpacity === v, click: () => { save({ orbOpacity: v }); orb.setOpacity(v); } });
+  return Menu.buildFromTemplate([
+    { label: 'Show conversation', click: () => showPanel() },
+    { label: settings.paused ? 'Resume Alice' : 'Pause Alice', click: () => setPaused(!settings.paused) },
+    { label: 'Mute microphone', type: 'checkbox', checked: settings.micMuted, click: (m) => setMic(m.checked) },
+    { label: 'Screen awareness', type: 'checkbox', checked: settings.screenAware, click: (m) => { save({ screenAware: m.checked }); tell('screen', m.checked); } },
+    { label: 'Privacy mode', type: 'checkbox', checked: settings.privacy, click: (m) => setPrivacy(m.checked) },
     { type: 'separator' },
-    { label: 'Quit Alice', click: () => { quitting = true; app.quit(); } },
+    { label: `Stop everything  (${settings.shortcuts.stop.replace('Control', 'Ctrl')})`, click: () => emergencyStop() },
+    { label: 'Send Alice to my phone', click: () => tell('send-to-phone') },
+    { type: 'separator' },
+    { label: 'Orb', submenu: [
+      { label: 'Size', submenu: [size(32), size(44), size(64)] },
+      { label: 'Transparency', submenu: [opa(1), opa(0.75), opa(0.5)] },
+      { label: 'Click-through (turn off from the tray icon)', type: 'checkbox', checked: settings.clickThrough, click: (m) => { save({ clickThrough: m.checked }); orb.setIgnoreMouseEvents(m.checked, { forward: true }); buildTray(); } },
+      { label: 'Hide during full-screen apps and games', type: 'checkbox', checked: settings.autoHideFullScreen, click: (m) => save({ autoHideFullScreen: m.checked }) },
+      { label: 'Keep panel open (pin)', type: 'checkbox', checked: settings.pinned, click: (m) => save({ pinned: m.checked }) },
+      { label: 'Move back to the corner', click: () => { save({ orbSpot: null }); placeOrb(); } },
+      { label: 'Hide orb (Alice keeps working)', click: () => setOrbVisible(false) },
+    ] },
+    { type: 'separator' },
+    { label: 'Exit Alice', click: () => { quitting = true; app.quit(); } },
+  ]);
+}
+
+function startWithWindows(on) { app.setLoginItemSettings({ openAtLogin: on, args: ['--hidden'] }); save({ startWithWindows: on }); buildTray(); }
+function buildTray() {
+  if (!tray) { tray = new Tray(icon().resize({ width: 16, height: 16 })); tray.on('click', () => showPanel()); }
+  const on = app.getLoginItemSettings({ args: ['--hidden'] }).openAtLogin;
+  tray.setToolTip(`Alice · ${orbState()}`);
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Show conversation', click: () => showPanel() },
+    { label: settings.orbHidden ? 'Show orb' : 'Hide orb', click: () => setOrbVisible(settings.orbHidden) },
+    ...(settings.clickThrough ? [{ label: 'Turn off orb click-through', click: () => { save({ clickThrough: false }); orb?.setIgnoreMouseEvents(false); buildTray(); } }] : []),
+    { label: settings.paused ? 'Resume Alice' : 'Pause Alice', click: () => setPaused(!settings.paused) },
+    { label: 'Privacy mode', type: 'checkbox', checked: settings.privacy, click: (m) => setPrivacy(m.checked) },
+    { label: 'Stop everything', click: () => emergencyStop() },
+    { type: 'separator' },
+    { label: 'Start with Windows', type: 'checkbox', checked: on, click: (m) => startWithWindows(m.checked) },
+    { label: 'Exit Alice', click: () => { quitting = true; app.quit(); } },
   ]));
+}
+
+function registerShortcuts() {
+  globalShortcut.unregisterAll();
+  const reg = (accel, fn) => { try { globalShortcut.register(accel, fn); } catch {} };
+  reg(settings.shortcuts.panel, () => togglePanel());
+  reg(settings.shortcuts.talk, () => tell('talk'));
+  reg(settings.shortcuts.stop, () => emergencyStop());
+  if (driving) reg('Escape', () => { const now = Date.now(); if (now - lastEsc < 700) emergencyStop(); lastEsc = now; });
 }
 
 // ---------- "Do it for me": Alice drives the PC, with a bar at the top showing what she's doing ----------
@@ -95,50 +193,45 @@ function showOverlay() {
   }
   overlay.showInactive();
 }
-function stopDriving() {
-  if (!driving) return;
-  win?.webContents.send('alice:stop');
-}
-function beginDriving() {
-  driving = true; input.warm();
-  showOverlay();
-  // Esc twice quickly stops her from anywhere.
-  globalShortcut.register('Escape', () => { const now = Date.now(); if (now - lastEsc < 700) stopDriving(); lastEsc = now; });
-  if (win?.isVisible()) win.minimize();
-}
-function endDriving() {
-  driving = false;
-  globalShortcut.unregister('Escape');
-  overlay?.hide();
-  show();
-}
-ipcMain.on('alice:overlay-stop', () => stopDriving());
+function beginDriving() { driving = true; input.warm(); showOverlay(); registerShortcuts(); if (win?.isVisible()) win.hide(); orb?.setContentProtection(true); pushOrbState(); }
+function endDriving() { driving = false; registerShortcuts(); overlay?.hide(); orb?.setContentProtection(false); pushOrbState(); }
+ipcMain.on('alice:overlay-stop', () => emergencyStop());
 const toScreen = (nx, ny) => {
   const b = screen.getPrimaryDisplay().bounds;
   const cx = Math.max(0, Math.min(1000, Number(nx))), cy = Math.max(0, Math.min(1000, Number(ny)));
   return [b.x + (cx / 1000) * b.width, b.y + (cy / 1000) * b.height];
 };
 
-// Only Alice's own page may use the bridge.
+// ---------- bridge for Alice's page ----------
 const fromAlice = (e) => { try { return new URL(e.senderFrame.url).origin === ORIGIN; } catch { return false; } };
-
-ipcMain.on('alice:arrived', (e) => { if (fromAlice(e)) show(true); });
-ipcMain.on('alice:show', (e) => { if (fromAlice(e)) show(); });
+ipcMain.on('alice:arrived', (e) => { if (fromAlice(e)) { orb?.webContents.send('orb:transfer', 'in'); orb?.webContents.send('orb:tip', 'Alice is here'); if (settings.orbHidden || fullScreenHidden) notify('Alice is here', 'She came over from your iPhone.'); } });
+ipcMain.on('alice:sent-away', (e) => { if (fromAlice(e)) { orb?.webContents.send('orb:transfer', 'out'); orb?.webContents.send('orb:tip', 'Sent to phone'); } });
+ipcMain.on('alice:show', (e) => { if (fromAlice(e)) showPanel(); });
+ipcMain.on('alice:hide', (e) => { if (fromAlice(e)) win?.hide(); });
+ipcMain.on('alice:orb', (e, on) => { if (fromAlice(e)) setOrbVisible(!!on); });
+ipcMain.on('alice:state', (e, s) => { if (fromAlice(e) && typeof s === 'string') { pageState = s; pushOrbState(); } });
+ipcMain.on('alice:level', (e, v) => { if (fromAlice(e)) orb?.webContents.send('orb:level', Math.max(0, Math.min(1, Number(v) || 0))); });
+ipcMain.on('alice:approval', (e, on) => { if (!fromAlice(e)) return; approval = !!on; pushOrbState(); if (approval) showPanel(); });
+ipcMain.on('alice:notify', (e, t) => { if (fromAlice(e)) { orb?.webContents.send('orb:tip', String(t?.title || '').slice(0, 40)); if (!win?.isVisible()) notify(String(t?.title || 'Alice'), String(t?.body || '')); } });
+ipcMain.handle('alice:settings', (e) => fromAlice(e) ? { privacy: settings.privacy, paused: settings.paused, micMuted: settings.micMuted, screenAware: settings.screenAware, shortcuts: settings.shortcuts } : null);
+ipcMain.handle('alice:context', (e) => (fromAlice(e) && settings.screenAware && !settings.privacy && lastForeground) ? { app: lastForeground.process, title: lastForeground.title } : null);
 ipcMain.handle('alice:drive', (e, op) => {
   if (!fromAlice(e)) return false;
   if (op?.op === 'begin') beginDriving();
   else if (op?.op === 'status') overlay?.webContents.send('alice:overlay-status', String(op.text ?? ''));
-  else if (op?.op === 'pause') { overlay?.hide(); show(); }
-  else if (op?.op === 'resume') { showOverlay(); if (win?.isVisible()) win.minimize(); }
+  else if (op?.op === 'pause') { overlay?.hide(); showPanel(); }
+  else if (op?.op === 'resume') { showOverlay(); win?.hide(); }
   else if (op?.op === 'end') endDriving();
   return true;
 });
 ipcMain.handle('alice:act', async (e, action) => {
   if (!fromAlice(e)) return { ok: false, text: 'Not allowed.' };
+  if (settings.paused) return { ok: false, text: 'Alice is paused.' };
+  if (action?.type === 'screenshot' && (settings.privacy || !settings.screenAware)) return { ok: false, text: 'Screen awareness is off (privacy mode or turned off in the orb menu).' };
   return actions.run(action, {
-    shell, clipboard,
+    shell, clipboard, input, toScreen, driving: () => driving,
     screenshot: async () => {
-      const wasVisible = win?.isVisible() && !win.isMinimized();
+      const wasVisible = win?.isVisible();
       if (wasVisible) { win.setOpacity(0); await new Promise((r) => setTimeout(r, 180)); }
       try {
         const d = screen.getPrimaryDisplay();
@@ -147,25 +240,50 @@ ipcMain.handle('alice:act', async (e, action) => {
         return src ? src.thumbnail.toJPEG(72).toString('base64') : null;
       } finally { if (wasVisible) win.setOpacity(1); }
     },
-    input, toScreen, driving: () => driving,
-    stepAside: async () => { if (win?.isVisible()) { win.minimize(); await new Promise((r) => setTimeout(r, 450)); } },
-    comeBack: () => show(),
+    stepAside: async () => { if (win?.isVisible()) { win.hide(); await new Promise((r) => setTimeout(r, 400)); } },
+    comeBack: () => {},
   });
 });
+
+function notify(title, body) { try { if (Notification.isSupported()) new Notification({ title, body, icon: icon(), silent: true }).show(); } catch {} }
+
+// ---------- what's in front: active app for context, and full-screen apps hide the orb ----------
+async function watchForeground() {
+  try {
+    if (!settings.privacy && (settings.screenAware || settings.autoHideFullScreen)) {
+      const fg = await input.foreground();
+      if (fg) {
+        const mine = /^(alice|electron)$/i.test(fg.process);
+        if (!mine) lastForeground = fg;
+        const full = settings.autoHideFullScreen && !mine && place.isFullScreen(fg, screen.getAllDisplays());
+        if (full !== fullScreenHidden) { fullScreenHidden = full; if (full) orb?.hide(); else if (!settings.orbHidden) orb?.showInactive(); }
+      }
+    }
+  } catch {}
+  setTimeout(watchForeground, fullScreenHidden ? 4000 : 2500);
+}
 
 app.whenReady().then(() => {
-  // Microphone for talking to Alice; nothing else is granted to the page.
   session.defaultSession.setPermissionRequestHandler((wc, permission, cb, details) => {
-    let ok = false; try { ok = new URL(details.requestingUrl || wc.getURL()).origin === ORIGIN && (permission === 'media' || permission === 'clipboard-sanitized-write'); } catch {}
+    let ok = false; try { ok = new URL(details.requestingUrl || wc.getURL()).origin === ORIGIN && ['media', 'clipboard-sanitized-write', 'notifications'].includes(permission); } catch {}
     cb(ok);
   });
-  session.defaultSession.setPermissionCheckHandler((wc, permission, origin) => origin === ORIGIN && permission === 'media');
-  const s = readSettings();
-  if (s.startWithWindows === undefined) startWithWindows(true); else buildTray();
-  createWindow();
+  session.defaultSession.setPermissionCheckHandler((wc, permission, origin) => origin === ORIGIN && (permission === 'media' || permission === 'notifications'));
+  if (settings.startWithWindows === undefined) startWithWindows(true); else buildTray();
+  createPanel();
+  createOrb();
+  registerShortcuts();
+  input.warm();
+  setTimeout(watchForeground, 3000);
+  screen.on('display-removed', placeOrb);
+  screen.on('display-added', placeOrb);
+  screen.on('display-metrics-changed', placeOrb);
+  powerMonitor.on('resume', () => { placeOrb(); tell('resume-from-sleep'); });
+  // First run (not started by Windows): show the panel so pairing is easy to find.
+  if (!hidden) win.once('ready-to-show', () => setTimeout(showPanel, 600));
 });
 
-app.on('second-instance', () => show());
+app.on('second-instance', () => showPanel());
 app.on('before-quit', () => { quitting = true; });
 app.on('will-quit', () => { globalShortcut.unregisterAll(); input.stop(); });
 app.on('window-all-closed', (e) => e.preventDefault());

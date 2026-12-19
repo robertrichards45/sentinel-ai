@@ -24,7 +24,7 @@ import * as openai from './providers/openai.mjs';
 import * as mock from './providers/mock.mjs';
 import { readPage, findPlaces } from './reader.mjs';
 import { createOta } from './ota.mjs';
-import { startPairing, pairingResult, claimPairing, throwToDesktop, waitForEvents, desktopStatus, desktopPage, verifyDesktopToken } from './desktop.mjs';
+import { startPairing, pairingResult, claimPairing, throwToDesktop, waitForEvents, desktopStatus, desktopPage, verifyDesktopToken, backToPhone, phoneInbox } from './desktop.mjs';
 
 const PROVIDERS = { gemini, openai };
 const handleOta = createOta();
@@ -118,6 +118,12 @@ export const server = createServer(async (req, res) => {
       const r = pairingResult(decodeURIComponent(url.pathname.slice('/desktop/pair/'.length)));
       return r.status === 'paired' ? send(res, 200, { token: r.token }) : send(res, 202, { state: r.status });
     }
+    if (url.pathname === '/desktop/back' && req.method === 'POST') {
+      const id = verifyDesktopToken(req.headers.authorization);
+      if (!id) return send(res, 401, { error: 'This computer is not paired.' });
+      if (!take('dback:' + id, 300)) return send(res, 429, { error: 'Too many throws today.' });
+      return send(res, 200, backToPhone(id, await body(req)));
+    }
     if (url.pathname === '/desktop/events' && req.method === 'GET') {
       const id = verifyDesktopToken(req.headers.authorization);
       if (!id) return send(res, 401, { error: 'This computer is not paired.' });
@@ -168,6 +174,11 @@ export const server = createServer(async (req, res) => {
       return send(res, 200, throwToDesktop(installId, await body(req)));
     }
     if (req.method === 'POST' && url.pathname === '/v1/desktop/status') return send(res, 200, desktopStatus(installId));
+    if (req.method === 'POST' && url.pathname === '/v1/desktop/inbox') {
+      if (!take('dinbox:' + installId, 30000)) return send(res, 429, { error: 'Too many checks today.' });
+      const b = await body(req);
+      return send(res, 200, phoneInbox(installId, b.after === undefined || b.after === null ? null : Number(b.after)));
+    }
 
     if (req.method === 'GET' && url.pathname === '/v1/status') {
       return send(res, 200, { usage: usageSnapshot(), routes: config.routes, models: config.models, search: config.searchModes, voices: config.voices, defaultVoice: config.defaultVoice, providers: Object.keys(PROVIDERS).filter(hasKey) });

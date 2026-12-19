@@ -80,3 +80,20 @@ test('a throw with no computer open says so', async () => {
   assert.equal(r.delivered, false);
   assert.equal(r.online, false);
 });
+
+test('the computer can send Alice back; only that install’s phone gets the conversation', async () => {
+  const desk = await pairDesktop();
+  const start = await (await req('POST', '/v1/desktop/inbox', {}, phone)).json();
+  assert.deepEqual(start.events, []);
+  assert.equal((await req('POST', '/desktop/back', { history: [{ role: 'user', text: 'open spotify' }, { role: 'assistant', text: 'Opened Spotify.' }] }, phone)).status, 401, 'a phone token cannot post as the computer');
+  assert.equal((await req('POST', '/desktop/back', { history: [{ role: 'user', text: 'open spotify' }, { role: 'assistant', text: 'Opened Spotify.' }] }, desk)).status, 200);
+  const got = await (await req('POST', '/v1/desktop/inbox', { after: start.cursor }, phone)).json();
+  assert.equal(got.events.length, 1);
+  assert.equal(got.events[0].kind, 'back');
+  assert.deepEqual(got.events[0].history.map((h) => h.text), ['open spotify', 'Opened Spotify.']);
+  const again = await (await req('POST', '/v1/desktop/inbox', { after: got.cursor }, phone)).json();
+  assert.deepEqual(again.events, []);
+  const other = await (await req('POST', '/v1/desktop/inbox', { after: 0 }, otherPhone)).json();
+  assert.deepEqual(other.events, []);
+  assert.equal((await req('POST', '/v1/desktop/inbox', {}, desk)).status, 403, 'a computer cannot read the phone inbox');
+});
