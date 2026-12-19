@@ -101,7 +101,7 @@ export const server = createServer(async (req, res) => {
     // Desktop Alice page and pairing (no install token; the page holds its own desktop token).
     if (req.method === 'GET' && (url.pathname === '/desktop' || url.pathname === '/desktop/')) {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
-        'Content-Security-Policy': "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src data:; img-src data:; connect-src 'self'; frame-ancestors 'none'" });
+        'Content-Security-Policy': "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src data:; img-src data:; connect-src 'self' wss://api.openai.com; frame-ancestors 'none'" });
       return res.end(desktopPage());
     }
     if (req.method === 'GET' && url.pathname === '/desktop/manifest.json') {
@@ -163,12 +163,12 @@ export const server = createServer(async (req, res) => {
     }
 
     // Everything below needs a valid install token.
-    // A paired desktop may talk to Alice for its install (respond, speak, transcribe) and nothing else.
+    // A paired desktop may talk to Alice for its install (respond, speak, transcribe, live voice) and nothing else.
     const phoneId = verifyToken(req.headers.authorization);
     const desktopId = phoneId ? null : verifyDesktopToken(req.headers.authorization);
     const installId = phoneId ?? desktopId;
     if (!installId) return send(res, 401, { error: 'Not signed in. Reopen the app.' });
-    if (desktopId && !(req.method === 'POST' && ['/v1/respond', '/v1/speak', '/v1/transcribe'].includes(url.pathname))) return send(res, 403, { error: 'Not available on a paired computer.' });
+    if (desktopId && !(req.method === 'POST' && ['/v1/respond', '/v1/speak', '/v1/transcribe', '/v1/live'].includes(url.pathname))) return send(res, 403, { error: 'Not available on a paired computer.' });
 
     if (req.method === 'POST' && url.pathname === '/v1/desktop/claim') {
       if (!take('dclaim:' + installId, 20)) return send(res, 429, { error: 'Too many pairing attempts today.' });

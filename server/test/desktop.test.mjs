@@ -45,6 +45,7 @@ test('pairing gives the page a desktop token for that install only', async () =>
   assert.equal((await req('POST', '/v1/desktop/throw', {}, desk)).status, 403, 'a computer cannot throw');
   assert.equal((await req('POST', '/v1/desktop/claim', { code: '123456' }, desk)).status, 403, 'a computer cannot pair others');
   assert.equal((await req('POST', '/v1/usage', {}, desk)).status, 403);
+  assert.notEqual((await req('POST', '/v1/live', {}, desk)).status, 403, 'a paired computer may start live voice');
   assert.equal((await req('GET', '/desktop/events?after=0', undefined, phone)).status, 401, 'a phone token is not a desktop token');
   assert.equal((await req('GET', '/desktop/events?after=0', undefined, 'dsk.desktop-test-install.' + 'A'.repeat(43))).status, 401);
 });
