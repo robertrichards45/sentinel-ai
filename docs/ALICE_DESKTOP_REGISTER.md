@@ -90,6 +90,11 @@ Last updated: 2026-12-18 (Windows app 1.6.0: updates itself).
 - The orb must always be visible while Alice is running (it's how Robert knows she's available).
 - Only the device Alice is on answers "Hey Alice": throw → computer; flick down / send back / talk on the phone → phone.
 
+## 1.8 (owner reports)
+
+- Opened apps/sites/folders/files flashed in the taskbar instead of coming forward: Alice now allows the launch to take focus, finds the new window (or the running app / browser) and brings it to the front by joining the foreground input. Compiled on the real PC; not yet watched on a real open.
+- "She keeps turning off": no log existed, so the cause is unconfirmed. Likely contributors: self-update restarts (several releases in one evening; one confirmed at 10:24 PM) and conversations dropping to the wake word after 45 s. Updates now install only after 15 min away (or locked) and 20 min since the last conversation, with an "Updated to x" tip after; real-time conversations wait 2 min (3 min without wake word). New log at %APPDATA%\\Alice\\alice.log (events only, never speech or screen text), tray → Open Alice log.
+
 ## Next batch
 
 1. Measure wake word on the real PC; tune confidence.
