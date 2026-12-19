@@ -3,6 +3,8 @@ import { Animated, Easing, Linking, PanResponder, Pressable, ScrollView, Text, T
 import * as Haptics from 'expo-haptics';
 import { throwToDesktop, onBackFromComputer, rememberComputerTurns, takeAliceBack } from '../desktop';
 import { onComputerJobDone } from '../computerJobs';
+import { showBriefingWith } from '../morningBriefing';
+import { runAction } from '../actions';
 import { useAudioRecorder } from 'expo-audio';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
@@ -280,6 +282,8 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
   // Back from the computer: she flies in from the top and the conversation carries on here.
   // A job the phone handed to the computer finished: show it, and say it if she isn't busy talking.
   useEffect(()=>onComputerJobDone(text=>{setLog(l=>[{you:'',alice:text,outcomes:[],mode:'computer',t:Date.now(),via:'computer'} as Exchange,...l].slice(0,30));if(!isAsleep())void speak(text).catch(()=>{});}),[]);
+  // Tapped the morning-briefing notification: build today's briefing and show it (read aloud only when asked).
+  useEffect(()=>showBriefingWith(()=>{void runAction({type:'briefing'} as any).then(text=>{if(typeof text==='string'&&text)setLog(l=>[{you:'Good morning',alice:text,outcomes:[],mode:'general',t:Date.now(),via:'briefing'} as Exchange,...l].slice(0,30));}).catch(()=>{});}),[]);
   useEffect(()=>onBackFromComputer(b=>{
     void rememberComputerTurns(b.history);
     throwing.current=true;

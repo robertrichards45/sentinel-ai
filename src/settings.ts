@@ -43,6 +43,9 @@ export type Settings = {
   catchUp: boolean; // 'welcome back' summary when the glasses reconnect after 2+ hours
   eveningRecap: boolean; // daily recap notification
   recapHour: number; // 0-23
+  morningBriefing: boolean; // daily morning briefing notification
+  briefingHour: number; // 0-23
+  briefingMinute: number; // 0-59
   trainingBoundaryMinute:number; // Alice display only; source export does not supply this setting
   companionPortals?:Partial<Record<'va'|'mcpd',string>>; // launch-only HTTPS addresses; never credentials
   homeAssistantUrl: string; // e.g. https://xyz.ui.nabu.casa (token is in the Keychain)
@@ -99,6 +102,9 @@ export const DEFAULTS: Settings = {
   catchUp: true,
   eveningRecap: false,
   recapHour: 21,
+  morningBriefing: false,
+  briefingHour: 7,
+  briefingMinute: 0,
   trainingBoundaryMinute:0,
   companionPortals:{},
   homeAssistantUrl: '',

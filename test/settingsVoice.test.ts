@@ -30,3 +30,10 @@ test('the live tool lists every setting Alice can change', async () => {
   const line = live.split('\n').find((l) => l.includes("name: 'change_setting'")) ?? '';
   for (const n of VOICE_SETTING_NAMES) assert.ok(line.includes(n), n);
 });
+
+test('morning briefing time by voice', async () => {
+  const { VOICE_SETTINGS } = await import('../src/settingsVoiceCore');
+  assert.deepEqual(VOICE_SETTINGS.briefing_time.read('6:30')?.patch, { briefingHour: 6, briefingMinute: 30, morningBriefing: true });
+  assert.deepEqual(VOICE_SETTINGS.briefing_time.read('7 pm')?.patch, { briefingHour: 19, briefingMinute: 0, morningBriefing: true });
+  assert.equal(VOICE_SETTINGS.briefing_time.read('soon'), null);
+});
