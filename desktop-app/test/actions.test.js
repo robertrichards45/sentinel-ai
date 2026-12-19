@@ -164,3 +164,12 @@ test('on-screen pointer and captions: positions mapped to the screen, colors che
   assert.equal(shown[1].caption, 'Hello'); assert.equal(shown[1].fg, 'yellow'); assert.equal(shown[1].bg, undefined);
   assert.equal((await run({ type: 'point', x: 1, y: 1 }, {})).ok, false, 'older app: says it needs an update');
 });
+
+test('background browser actions go to Alice’s own browser, never the real mouse', async () => {
+  const seen = [];
+  const host = { bg: async (a) => { seen.push(a.type); return { ok: true, text: 'ok' }; }, input: { click: () => { throw new Error('real mouse used'); } }, driving: () => false };
+  assert.equal((await run({ type: 'bg_click', id: 1 }, host)).ok, true);
+  assert.equal((await run({ type: 'bg_type', text: 'x' }, host)).ok, true);
+  assert.deepEqual(seen, ['bg_click', 'bg_type']);
+  assert.equal((await run({ type: 'bg_open', url: 'https://example.com' }, {})).ok, false, 'older app says it needs 1.16');
+});

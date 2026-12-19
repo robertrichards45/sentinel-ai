@@ -29,6 +29,13 @@ real PC, **Built** = built, not yet watched working on the real PC, **Partial**,
 | 21 | Your calendar, roster, memories on the PC | **Built**: the phone shares today's + tomorrow's calendar and who's working (on swipe-up, and when the app opens, max every 15 min); memories already come with a swipe-up. Server memory only, 12 h, only after a PC has paired. | "What's on my calendar today?" on the PC → should match the phone. |
 | 22 | Speed tiers / usage limits | Not applicable (Alice uses your own server and keys) | — |
 
+## Beyond SkyDive
+
+| # | Capability | Alice status | Test case |
+|---|---|---|---|
+| 23 | Web jobs in the background while you keep using the PC (her own invisible browser, own profile; virtual clicks/typing; announces when done) | **Built** (1.16; tested end to end in Electron: read controls, click, type, submit, page text, password refusal, non-web refusal) | "Find the cheapest flight to Denver next Friday in the background" while you keep browsing; she tells you when done. |
+| 24 | Sign in once in her browser | **Built** (she opens the page visibly; you type the password; remembered) | A job that needs Amazon → she asks you to sign in, then finishes. |
+
 ## Next batch (in this order)
 1. ~~Mouse takeover pauses tasks (#8)~~ — built in 1.13.
 2. ~~Overlay that points/circles and shows captions (#11, #12)~~ — built in 1.14.

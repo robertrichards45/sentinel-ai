@@ -342,6 +342,7 @@ ipcMain.handle('alice:act', async (e, action) => {
     shell, clipboard, input, toScreen, driving: () => driving,
     displays: () => screen.getAllDisplays().map((d) => ({ id: d.id, bounds: d.bounds, workArea: d.workArea })),
     pointer: (p) => showPointer(p),
+    bg: (a) => require('./bgbrowser').run(a),
     saveCursorSpeed: (sp) => save({ cursorSpeed: sp }),
     toLocal: (nx, ny) => { const b = screen.getPrimaryDisplay().bounds; return [(Math.max(0, Math.min(1000, Number(nx))) / 1000) * b.width, (Math.max(0, Math.min(1000, Number(ny))) / 1000) * b.height]; },
     currentWindow: () => lastForeground,
