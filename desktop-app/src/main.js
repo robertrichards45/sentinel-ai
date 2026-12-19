@@ -262,8 +262,25 @@ function showOverlay() {
   }
   overlay.showInactive();
 }
-function beginDriving() { driving = true; syncWake(); input.warm(); showOverlay(); registerShortcuts(); if (win?.isVisible()) win.hide(); orb?.setContentProtection(true); pushOrbState(); }
-function endDriving() { driving = false; syncWake(); registerShortcuts(); overlay?.hide(); orb?.setContentProtection(false); pushOrbState(); }
+// You take over by moving the mouse: during a task, any cursor movement Alice didn't make stops the task at once.
+let takeoverTimer = null, aliceMovedAt = 0;
+const markAliceInput = () => { aliceMovedAt = Date.now(); };
+function watchForTakeover() {
+  clearInterval(takeoverTimer);
+  let last = screen.getCursorScreenPoint();
+  takeoverTimer = setInterval(() => {
+    if (!driving) { clearInterval(takeoverTimer); return; }
+    const p = screen.getCursorScreenPoint();
+    const moved = Math.hypot(p.x - last.x, p.y - last.y);
+    last = p;
+    if (moved < 8 || Date.now() - aliceMovedAt < 900) return; // small jitter, or Alice's own click
+    log('you moved the mouse: task stopped');
+    emergencyStop();
+    orb?.webContents.send('orb:tip', 'You took over. Task stopped.');
+  }, 120);
+}
+function beginDriving() { watchForTakeover(); driving = true; syncWake(); input.warm(); showOverlay(); registerShortcuts(); if (win?.isVisible()) win.hide(); orb?.setContentProtection(true); pushOrbState(); }
+function endDriving() { clearInterval(takeoverTimer); driving = false; syncWake(); registerShortcuts(); overlay?.hide(); orb?.setContentProtection(false); pushOrbState(); }
 ipcMain.on('alice:overlay-stop', () => emergencyStop());
 const toScreen = (nx, ny) => {
   const b = screen.getPrimaryDisplay().bounds;
@@ -299,7 +316,9 @@ ipcMain.handle('alice:act', async (e, action) => {
   if (!fromAlice(e)) return { ok: false, text: 'Not allowed.' };
   if (settings.paused) return { ok: false, text: 'Alice is paused.' };
   if (action?.type === 'screenshot' && (settings.privacy || !settings.screenAware)) return { ok: false, text: 'Screen awareness is off (privacy mode or turned off in the orb menu).' };
-  return actions.run(action, {
+  const moves = driving && ['click', 'double_click', 'right_click', 'scroll', 'press', 'type_into', 'key'].includes(action?.type);
+  if (moves) markAliceInput();
+  try { return await actions.run(action, {
     shell, clipboard, input, toScreen, driving: () => driving,
     displays: () => screen.getAllDisplays().map((d) => ({ id: d.id, bounds: d.bounds, workArea: d.workArea })),
     currentWindow: () => lastForeground,
@@ -315,7 +334,7 @@ ipcMain.handle('alice:act', async (e, action) => {
     },
     stepAside: async () => { if (win?.isVisible()) { win.hide(); await new Promise((r) => setTimeout(r, 400)); } },
     comeBack: () => {},
-  });
+  }); } finally { if (moves) markAliceInput(); }
 });
 
 // ---------- updates: Alice keeps herself up to date; no installers to run ----------
