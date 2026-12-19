@@ -26,12 +26,12 @@ real PC, **Built** = built, not yet watched working on the real PC, **Partial**,
 | 18 | PC health / clean-up | **Has** health (tested), **Built** cleanup | "How's my PC doing?" → drive space, memory, heavy apps. |
 | 19 | Email drafting on the web | **Built** (Gmail draft in browser) | "Draft an email to … about …" → draft open in Gmail. |
 | 20 | Sign in to websites | **Won't type passwords** (safety rule). Sites already signed in in your browser work; for a new sign-in she opens the page and you type the password. | "Check my Amazon orders" → works if Amazon is signed in; otherwise she asks you to sign in. |
-| 21 | Your calendar, roster, memories on the PC | **Missing** (they live on the phone; the PC only gets the conversation) | "What's on my calendar today?" on the PC → should match the phone. |
+| 21 | Your calendar, roster, memories on the PC | **Built**: the phone shares today's + tomorrow's calendar and who's working (on swipe-up, and when the app opens, max every 15 min); memories already come with a swipe-up. Server memory only, 12 h, only after a PC has paired. | "What's on my calendar today?" on the PC → should match the phone. |
 | 22 | Speed tiers / usage limits | Not applicable (Alice uses your own server and keys) | — |
 
 ## Next batch (in this order)
 1. ~~Mouse takeover pauses tasks (#8)~~ — built in 1.13.
 2. Overlay that points/circles and shows captions (#11, #12).
 3. Faster seeing: low-res capture every ~0.7 s during tasks, act while you're still talking (#4, #6).
-4. Phone data on the PC through Alice's server: calendar, roster, memories (#21).
+4. ~~Phone data on the PC (#21)~~ — built.
 5. Visible, adjustable cursor movement (#13).

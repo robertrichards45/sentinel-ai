@@ -11,11 +11,12 @@ import { memory } from './memory';
 import { allModes } from './modeStore';
 import { responsePolicy, effectiveStyle } from './responseStyleCore';
 import { selfKnowledge } from './whatsNew';
+import { pushDesktopContext } from './desktopContext';
 
 const DESKTOP_RULES = [
   'You are Alice, now on the user’s computer screen. The user just moved this conversation here from their iPhone by swiping you up; carry on naturally from the conversation so far.',
   'Reply in plain conversational text, unless the computer asks for a specific reply format (Alice for Windows does, so she can work the PC).',
-  'From the computer you can talk, explain, plan, write and research, and (in Alice for Windows) open programs, sites and files and help with what’s on screen. You cannot change the iPhone’s calendar, reminders, contacts, messages, music or settings from here; if asked, say you can do that once they’re back on the phone.',
+  'From the computer you can talk, explain, plan, write and research, and (in Alice for Windows) open programs, sites and files and help with what’s on screen. The computer gets a fresh summary of the iPhone’s calendar (today and tomorrow) and who’s working today, so answer those from it. You cannot change the iPhone’s calendar, reminders, contacts, messages, music or settings from here; if asked, say you can do that once they’re back on the phone.',
   'Your replies are also read aloud, so keep spoken answers natural; use short lists only when they help.',
 ].join('\n');
 
@@ -41,6 +42,7 @@ export async function throwToDesktop(): Promise<{ result: ThrowResult; message: 
   if (s.privacyMode) return { result: 'blocked', message: 'Privacy mode is on, so Alice stays on this iPhone.' };
   if (isolated(s)) return { result: 'blocked', message: 'Isolated conversation is on, so Alice stays on this iPhone.' };
   try {
+    void pushDesktopContext(true); // calendar + who's working, for the computer
     const r = await desktopThrow(desktopHandoff());
     if (r.delivered) { lastThrowAt = Date.now(); onComputer = true; void primeInbox(); return { result: 'sent', message: 'Alice is on your computer now.' }; }
     return { result: 'not-open', message: `Desktop Alice isn’t open on your computer. Open ${desktopPageUrl() || 'Desktop Alice'} there, or pair it in Settings → Desktop Alice.` };
@@ -74,7 +76,7 @@ async function check() {
   schedule();
 }
 function schedule() { if (!timer && Date.now() - lastThrowAt <= WINDOW_MS) timer = setTimeout(() => { void check(); }, 4000); }
-AppState.addEventListener('change', (st) => { if (st === 'active') schedule(); });
+AppState.addEventListener('change', (st) => { if (st === 'active') { schedule(); void pushDesktopContext(); } });
 /** Called when the computer sends Alice back; the screen flies her in and picks the conversation up. */
 export function onBackFromComputer(fn: (b: Back) => void) { listeners.add(fn); schedule(); return () => { listeners.delete(fn); }; }
 /** Keep what was said on the computer in Alice's memory, so she knows what happened there. */

@@ -41,7 +41,7 @@ function setupPage(code, live) {
 main{max-width:520px;padding:32px}h1{font-size:28px;margin:0 0 8px}.btn{display:inline-block;margin:18px 0;padding:14px 22px;border-radius:14px;background:linear-gradient(135deg,#8C5BEA,#B07AFF);color:#fff;text-decoration:none;font-weight:600}
 .dim{color:#A9A3C9;font-size:14px}li{margin:6px 0}</style></head><body><main>${body}</main></body></html>`;
 }
-import { startPairing, pairingResult, claimPairing, throwToDesktop, waitForEvents, desktopStatus, desktopPage, desktopPageVersion, startSetup, setupLive, claimSetup, validSetupCode, verifyDesktopToken, backToPhone, phoneInbox, claimAlice } from './desktop.mjs';
+import { startPairing, pairingResult, claimPairing, throwToDesktop, waitForEvents, desktopStatus, desktopPage, desktopPageVersion, startSetup, setupLive, claimSetup, validSetupCode, setPhoneContext, phoneContext, verifyDesktopToken, backToPhone, phoneInbox, claimAlice } from './desktop.mjs';
 
 const PROVIDERS = { gemini, openai };
 const handleOta = createOta();
@@ -163,6 +163,12 @@ export const server = createServer(async (req, res) => {
       const r = pairingResult(decodeURIComponent(url.pathname.slice('/desktop/pair/'.length)));
       return r.status === 'paired' ? send(res, 200, { token: r.token }) : send(res, 202, { state: r.status });
     }
+    if (url.pathname === '/desktop/context' && req.method === 'GET') {
+      const id = verifyDesktopToken(req.headers.authorization);
+      if (!id) return send(res, 401, { error: 'This computer is not paired.' });
+      const c = phoneContext(id);
+      return send(res, 200, c ? { text: c.text, at: c.at } : { text: '', at: null });
+    }
     if (url.pathname === '/desktop/back' && req.method === 'POST') {
       const id = verifyDesktopToken(req.headers.authorization);
       if (!id) return send(res, 401, { error: 'This computer is not paired.' });
@@ -215,6 +221,11 @@ export const server = createServer(async (req, res) => {
     if (!installId) return send(res, 401, { error: 'Not signed in. Reopen the app.' });
     if (desktopId && !(req.method === 'POST' && ['/v1/respond', '/v1/speak', '/v1/transcribe', '/v1/live'].includes(url.pathname))) return send(res, 403, { error: 'Not available on a paired computer.' });
 
+    if (req.method === 'POST' && url.pathname === '/v1/desktop/context') {
+      if (!take('dctx:' + installId, 400)) return send(res, 429, { error: 'Too many updates today.' });
+      const b = await body(req);
+      return send(res, 200, { stored: setPhoneContext(installId, b.text) });
+    }
     if (req.method === 'POST' && url.pathname === '/v1/desktop/setup') {
       if (!config.secret) return send(res, 503, { error: 'Server is not configured.' });
       if (!take('dsetuplink:' + installId, 20)) return send(res, 429, { error: 'Too many setup links today.' });

@@ -141,6 +141,8 @@ export async function reviewPhotos(system: string, text: string, photos: string[
 export async function fetchInstallUsage(){return parseInstallUsage(await call('/v1/usage',{},10000));}
 /** Desktop Alice (server/src/desktop.mjs): pair a computer, throw the conversation to it, see if it's open. */
 export async function desktopClaim(code:string):Promise<void>{await call('/v1/desktop/claim',{code},15000);}
+/** Share a short summary with the paired computer (kept in server memory only). */
+export async function desktopContext(text:string):Promise<void>{await call('/v1/desktop/context',{text},8000);}
 /** One-time link (1 hour) that installs Alice on a computer and pairs her with this phone automatically. */
 export async function desktopSetupLink():Promise<string>{const r:any=await call('/v1/desktop/setup',{},15000);const base=server();if(!base||typeof r?.path!=='string')throw Error('Could not make a setup link.');return base+r.path;}
 export async function desktopThrow(payload:{system:string;history:ChatMsg[];voice:string;mode:string}):Promise<{delivered:boolean;online:boolean}>{const j=await call('/v1/desktop/throw',payload,15000);return {delivered:!!j.delivered,online:!!j.online};}
