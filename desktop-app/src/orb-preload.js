@@ -8,5 +8,6 @@ contextBridge.exposeInMainWorld('aliceOrb', {
   dragTo: (dx, dy) => ipcRenderer.send('orb:drag', Math.round(dx), Math.round(dy)),
   dragEnd: () => ipcRenderer.send('orb:drag-end'),
   click: () => ipcRenderer.send('orb:click'),
+  flick: (dir) => ipcRenderer.send('orb:flick', dir === 'up' ? 'up' : 'down'),
   menu: () => ipcRenderer.send('orb:menu'),
 });

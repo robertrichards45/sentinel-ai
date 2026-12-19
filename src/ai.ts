@@ -143,6 +143,8 @@ export async function fetchInstallUsage(){return parseInstallUsage(await call('/
 export async function desktopClaim(code:string):Promise<void>{await call('/v1/desktop/claim',{code},15000);}
 export async function desktopThrow(payload:{system:string;history:ChatMsg[];voice:string;mode:string}):Promise<{delivered:boolean;online:boolean}>{const j=await call('/v1/desktop/throw',payload,15000);return {delivered:!!j.delivered,online:!!j.online};}
 export async function desktopInbox(after:number|null):Promise<{events:{id:number;kind:string;history:ChatMsg[]}[];cursor:number}>{const j=await call('/v1/desktop/inbox',{after},10000);return {events:Array.isArray(j.events)?j.events:[],cursor:Number(j.cursor)||0};}
+export async function desktopWhere(timeoutMs=1500):Promise<'phone'|'desktop'>{const j=await call('/v1/desktop/status',{},timeoutMs);return j.active==='desktop'?'desktop':'phone';}
+export async function desktopClaimPhone():Promise<void>{await call('/v1/desktop/active',{device:'phone'},8000);}
 export async function desktopOnline():Promise<boolean>{const j=await call('/v1/desktop/status',{},10000);return !!j.online;}
 export const desktopPageUrl=()=>{const base=server();return base?base+'/desktop':'';};
 

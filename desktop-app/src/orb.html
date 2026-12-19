@@ -22,6 +22,7 @@
     error:     { a:[255,90,106],  l:[255,190,196], b:[140,30,45],  spin:0.05, glow:0.9 },
     privacy:   { a:[120,118,140], l:[180,178,196], b:[60,58,72],   spin:0.02, glow:0.25 },
     paused:    { a:[140,110,200], l:[200,190,230], b:[60,45,110],  spin:0.01, glow:0.3 },
+    away:      { a:[150,120,210], l:[210,200,240], b:[70,50,130],  spin:0.02, glow:0.3, phone:true },
   };
   let state = 'standby', level = 0, target = 0, ang = 0, last = performance.now();
   let col = { ...PAL.standby }, burst = 0, burstDir = 1;
@@ -48,7 +49,7 @@
     for (const s of specks) {
       const a = s.th + ang * s.k * 0.6, ring = Math.sqrt(1 - s.u * s.u), R = s.rad * r * (1 + 0.15 * level);
       const x = Math.cos(a) * ring * R, y = s.u * R, z = Math.sin(a) * ring, near = (z + 1) / 2;
-      const al = (0.1 + 0.4 * near) * (0.7 + 0.5 * Math.max(0, 1 - s.rad)) * (state === 'privacy' || state === 'paused' ? 0.5 : 1);
+      const al = (0.1 + 0.4 * near) * (0.7 + 0.5 * Math.max(0, 1 - s.rad)) * (state === 'privacy' || state === 'paused' || state === 'away' ? 0.5 : 1);
       ctx.fillStyle = rgba(s.k % 2 ? col.l : col.a, al);
       ctx.beginPath(); ctx.arc(c + x, c + y, Math.max(0.5, r * 0.035 * (0.6 + near)), 0, 7); ctx.fill();
     }
@@ -61,11 +62,17 @@
       ctx.beginPath(); ctx.arc(c, c, W * 0.42, ang * 2, ang * 2 + 1.6); ctx.stroke();
       ctx.beginPath(); ctx.arc(c, c, W * 0.42, ang * 2 + 3.14, ang * 2 + 4.0); ctx.stroke();
     }
+    if (P.phone) { // on the phone: a small phone mark, so you know where she is
+      const w = W * 0.16, h = W * 0.26, x = c + W * 0.2, y = c + W * 0.08;
+      ctx.fillStyle = 'rgba(14,12,30,0.85)'; ctx.strokeStyle = rgba(col.l, 0.95); ctx.lineWidth = Math.max(1, W * 0.02);
+      ctx.beginPath(); ctx.roundRect(x, y, w, h, w * 0.25); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = rgba(col.l, 0.95); ctx.beginPath(); ctx.arc(x + w / 2, y + h * 0.82, w * 0.09, 0, 7); ctx.fill();
+    }
     if (P.sat) { // monitoring: a small light circling
       const a = now / 1400; ctx.fillStyle = rgba(col.l, 0.9);
       ctx.beginPath(); ctx.arc(c + Math.cos(a) * W * 0.42, c + Math.sin(a) * W * 0.42, Math.max(1.2, W * 0.03), 0, 7); ctx.fill();
     }
-    const busy = burst > 0 || level > 0.02 || !['standby', 'privacy', 'paused'].includes(state);
+    const busy = burst > 0 || level > 0.02 || !['standby', 'privacy', 'paused', 'away'].includes(state);
     setTimeout(() => requestAnimationFrame(frame), busy ? 0 : 50); // ~20 fps at rest, full speed when active
   }
   requestAnimationFrame(frame);
@@ -77,10 +84,19 @@
   window.aliceOrb.onTip((t) => { tip.textContent = t; tip.style.opacity = t ? 1 : 0; clearTimeout(tipTimer); if (t) tipTimer = setTimeout(() => tip.style.opacity = 0, 4000); });
 
   // Drag to move; a click without moving opens the panel; right-click opens the menu.
-  let down = null, moved = false;
-  cv.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; down = { x: e.screenX, y: e.screenY }; moved = false; cv.setPointerCapture(e.pointerId); window.aliceOrb.dragStart(); });
-  cv.addEventListener('pointermove', (e) => { if (!down) return; const dx = e.screenX - down.x, dy = e.screenY - down.y; if (Math.abs(dx) + Math.abs(dy) > 4) moved = true; if (moved) window.aliceOrb.dragTo(dx, dy); });
-  cv.addEventListener('pointerup', (e) => { if (!down) return; down = null; if (moved) window.aliceOrb.dragEnd(); else window.aliceOrb.click(); });
+  // Flick down = send Alice to the phone; flick up = bring her to the computer; slow drag = move the orb.
+  let down = null, moved = false, trail = [];
+  cv.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; down = { x: e.screenX, y: e.screenY, t: performance.now() }; moved = false; trail = []; cv.setPointerCapture(e.pointerId); window.aliceOrb.dragStart(); });
+  cv.addEventListener('pointermove', (e) => { if (!down) return; const dx = e.screenX - down.x, dy = e.screenY - down.y; trail.push({ dy, t: performance.now() }); trail = trail.filter((p) => performance.now() - p.t < 160); if (Math.abs(dx) + Math.abs(dy) > 4) moved = true; if (moved) window.aliceOrb.dragTo(dx, dy); });
+  cv.addEventListener('pointerup', (e) => {
+    if (!down) return;
+    const dx = e.screenX - down.x, dy = e.screenY - down.y, dt = performance.now() - down.t;
+    const v = trail.length > 1 ? (trail.at(-1).dy - trail[0].dy) / Math.max(1, trail.at(-1).t - trail[0].t) : 0; // px per ms over the last moment
+    down = null;
+    const vertical = Math.abs(dy) > Math.abs(dx) * 1.5;
+    if (moved && vertical && Math.abs(dy) > 45 && (dt < 450 || Math.abs(v) > 0.9)) { window.aliceOrb.flick(dy > 0 ? 'down' : 'up'); return; }
+    if (moved) window.aliceOrb.dragEnd(); else window.aliceOrb.click();
+  });
   cv.addEventListener('contextmenu', (e) => { e.preventDefault(); window.aliceOrb.menu(); });
 })();
 </script></body></html>

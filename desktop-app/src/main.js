@@ -22,19 +22,21 @@ app.setAppUserModelId('com.robert.alice.desktop');
 
 // ---------- settings ----------
 const DEFAULTS = {
-  orbSize: 44, orbOpacity: 1, clickThrough: false, orbHidden: false, autoHideFullScreen: true, pinned: false,
+  orbSize: 44, orbOpacity: 1, clickThrough: false, orbHidden: false, autoHideFullScreen: false, pinned: false,
   privacy: false, paused: false, micMuted: false, screenAware: true, orbSpot: null, startWithWindows: undefined,
-  wakeWord: true, wakePhrase: 'hey alice', wakeConfidence: 0.8,
+  wakeWord: true, wakePhrase: 'hey alice', wakeConfidence: 0.8, settingsVersion: 2,
   shortcuts: { panel: 'Control+Alt+A', talk: 'Control+Alt+Space', stop: 'Control+Alt+X' },
 };
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 let settings = { ...DEFAULTS };
 try { settings = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) }; settings.shortcuts = { ...DEFAULTS.shortcuts, ...(settings.shortcuts || {}) }; } catch {}
+// v2: the orb stays visible unless you choose otherwise (1.3 hid it during full-screen apps by default).
+if (!(settings.settingsVersion >= 2)) settings = { ...settings, autoHideFullScreen: false, orbHidden: false, settingsVersion: 2 };
 const save = (patch) => { settings = { ...settings, ...patch }; try { fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2)); } catch {} };
 
 let win = null, orb = null, overlay = null, tray = null, quitting = false, driving = false, lastEsc = 0;
 let pageState = 'standby', approval = false, lastForeground = null, fullScreenHidden = false;
-let wake = null, wakeStatus = 'off', convoOn = false;
+let wake = null, wakeStatus = 'off', convoOn = false, aliceHere = false, fgMisses = 0;
 
 function icon() {
   const p = path.join(__dirname, '..', 'build', 'icon.png');
@@ -48,6 +50,7 @@ function orbState() {
   if (settings.paused) return 'paused';
   if (approval) return 'approval';
   if (driving) return 'executing';
+  if (!aliceHere && pageState === 'standby') return 'away';
   return pageState;
 }
 function pushOrbState() { orb?.webContents.send('orb:state', { state: orbState() }); tray?.setToolTip(`Alice · ${orbState()}`); }
@@ -60,7 +63,7 @@ function createOrb() {
     alwaysOnTop: true, skipTaskbar: true, focusable: false, show: false, hasShadow: false, backgroundColor: '#00000000',
     webPreferences: { preload: path.join(__dirname, 'orb-preload.js'), contextIsolation: true, sandbox: true, backgroundThrottling: true },
   });
-  orb.setAlwaysOnTop(true, 'floating');
+  orb.setAlwaysOnTop(true, 'screen-saver');
   orb.setOpacity(settings.orbOpacity);
   orb.setIgnoreMouseEvents(!!settings.clickThrough, { forward: true });
   orb.loadFile(path.join(__dirname, 'orb.html'));
@@ -87,6 +90,11 @@ ipcMain.on('orb:drag-end', () => {
   if (win?.isVisible()) positionPanel();
 });
 ipcMain.on('orb:click', () => togglePanel());
+ipcMain.on('orb:flick', (_e, dir) => {
+  if (dragFrom && orb) orb.setBounds(dragFrom); // a flick doesn't move the orb
+  dragFrom = null;
+  tell(dir === 'up' ? 'bring-here' : 'send-to-phone');
+});
 ipcMain.on('orb:menu', () => orbMenu().popup({ window: orb }));
 
 // ---------- the panel (Alice's engine page) ----------
@@ -117,7 +125,8 @@ function showPanel() { if (!win) return; positionPanel(); win.show(); win.focus(
 function togglePanel() { if (win?.isVisible()) win.hide(); else showPanel(); }
 
 // ---------- "Hey Alice" ----------
-function wakeShouldListen() { return settings.wakeWord && !settings.privacy && !settings.paused && !settings.micMuted && !convoOn && !driving; }
+// Only the device Alice is on answers "Hey Alice": the computer listens only while she's here.
+function wakeShouldListen() { return aliceHere && settings.wakeWord && !settings.privacy && !settings.paused && !settings.micMuted && !convoOn && !driving; }
 function syncWake() {
   if (!settings.wakeWord) { wake?.stop(); wake = null; wakeStatus = 'off'; return; }
   if (!wake) wake = startWake({
@@ -156,7 +165,7 @@ function orbMenu() {
     { label: 'Privacy mode', type: 'checkbox', checked: settings.privacy, click: (m) => setPrivacy(m.checked) },
     { type: 'separator' },
     { label: `Stop everything  (${settings.shortcuts.stop.replace('Control', 'Ctrl')})`, click: () => emergencyStop() },
-    { label: 'Send Alice to my phone', click: () => tell('send-to-phone') },
+    aliceHere ? { label: 'Send Alice to my phone  (flick the orb down)', click: () => tell('send-to-phone') } : { label: 'Bring Alice to this computer  (flick the orb up)', click: () => tell('bring-here') },
     { type: 'separator' },
     { label: 'Orb', submenu: [
       { label: 'Size', submenu: [size(32), size(44), size(64)] },
@@ -229,6 +238,7 @@ ipcMain.on('alice:arrived', (e) => { if (fromAlice(e)) { orb?.webContents.send('
 ipcMain.on('alice:sent-away', (e) => { if (fromAlice(e)) { orb?.webContents.send('orb:transfer', 'out'); orb?.webContents.send('orb:tip', 'Sent to phone'); } });
 ipcMain.on('alice:show', (e) => { if (fromAlice(e)) showPanel(); });
 ipcMain.on('alice:convo', (e, on) => { if (fromAlice(e)) { convoOn = !!on; syncWake(); } });
+ipcMain.on('alice:here', (e, on) => { if (fromAlice(e)) { aliceHere = !!on; syncWake(); pushOrbState(); buildTray(); } });
 ipcMain.on('alice:hide', (e) => { if (fromAlice(e)) win?.hide(); });
 ipcMain.on('alice:orb', (e, on) => { if (fromAlice(e)) setOrbVisible(!!on); });
 ipcMain.on('alice:state', (e, s) => { if (fromAlice(e) && typeof s === 'string') { pageState = s; pushOrbState(); } });
@@ -276,6 +286,9 @@ async function watchForeground() {
   try {
     if (!settings.privacy && (settings.screenAware || settings.autoHideFullScreen)) {
       const fg = await input.foreground();
+      // If the window check stops answering (sleep, lock, helper restart), never leave the orb hidden.
+      if (!fg) { if (++fgMisses >= 2 && fullScreenHidden) { fullScreenHidden = false; if (!settings.orbHidden) orb?.showInactive(); } }
+      else fgMisses = 0;
       if (fg) {
         const mine = /^(alice|electron)$/i.test(fg.process);
         if (!mine) lastForeground = fg;
@@ -285,6 +298,13 @@ async function watchForeground() {
     }
   } catch {}
   setTimeout(watchForeground, fullScreenHidden ? 4000 : 2500);
+}
+// Windows can drop "always on top" after other topmost windows, explorer restarts or sleep: re-assert it.
+function keepOrbUp() {
+  if (orb && !settings.orbHidden && !fullScreenHidden) {
+    orb.setAlwaysOnTop(true, 'screen-saver');
+    if (!orb.isVisible()) orb.showInactive();
+  }
 }
 
 app.whenReady().then(() => {
@@ -303,7 +323,9 @@ app.whenReady().then(() => {
   screen.on('display-removed', placeOrb);
   screen.on('display-added', placeOrb);
   screen.on('display-metrics-changed', placeOrb);
-  powerMonitor.on('resume', () => { placeOrb(); tell('resume-from-sleep'); });
+  powerMonitor.on('resume', () => { fullScreenHidden = false; placeOrb(); keepOrbUp(); tell('resume-from-sleep'); });
+  powerMonitor.on('unlock-screen', () => { fullScreenHidden = false; keepOrbUp(); });
+  setInterval(keepOrbUp, 20000);
   // First run (not started by Windows): show the panel so pairing is easy to find.
   if (!hidden) win.once('ready-to-show', () => setTimeout(showPanel, 600));
 });

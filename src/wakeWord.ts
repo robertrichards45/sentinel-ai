@@ -1,3 +1,4 @@
+import { computerHasAlice } from './desktop';
 import { AppState } from 'react-native';
 /**
  * "Hey Alice" wake word, without Siri. Uses Apple's on-device speech recognition (free, private, nothing
@@ -73,7 +74,14 @@ ExpoSpeechRecognitionModule.addListener('result', (ev: any) => {
   lastWake=Date.now();wakePending=true;const token=generation.begin();
   note('wake-word');
   stop();
-  wakeHandoff=setTimeout(()=>{wakeHandoff=null;if(!generation.current(token))return;wakePending=false;if(!enabled||!requested||aliceBusy()||isDeepAsleep())return;wakeUp();wake();},500); // let iOS release the microphone before Alice opens it
+  wakeHandoff=setTimeout(()=>{wakeHandoff=null;if(!generation.current(token))return;
+    // Alice is on the computer: the computer answers, the phone stays quiet and keeps listening.
+    void computerHasAlice().then(there=>{
+      if(!generation.current(token))return;wakePending=false;
+      if(there){note('wake-ignored-on-computer');if(enabled&&!aliceBusy())start();return;}
+      if(!enabled||!requested||aliceBusy()||isDeepAsleep())return;wakeUp();wake();
+    });
+  },500); // let iOS release the microphone before Alice opens it
 });
 // If recognition keeps ending straight away, back off instead of restarting every second (each restart
 // reconfigures the iPhone's audio, which can upset Bluetooth audio devices).

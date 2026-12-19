@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Linking, PanResponder, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { throwToDesktop, onBackFromComputer, rememberComputerTurns } from '../desktop';
+import { throwToDesktop, onBackFromComputer, rememberComputerTurns, takeAliceBack } from '../desktop';
 import { useAudioRecorder } from 'expo-audio';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
@@ -337,7 +337,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
         <View {...throwPan.panHandlers} onTouchStart={()=>{flicking.current=false;setOrbTouch(true);}} onTouchEnd={()=>setOrbTouch(false)} onTouchCancel={()=>setOrbTouch(false)}>
         <Pressable onPressIn={useLive||localRoute ? undefined : () => (listeningRef.current && handsFreeRef.current ? finish() : start())}
           onPressOut={useLive||localRoute ? undefined : () => { if (flicking.current) { void cancel(); return; } stop(); }}
-          onPress={useLive||localRoute ? () => { if (flicking.current) return; tick(); toggleLive(); } : () => speaking && stopSpeaking()}
+          onPress={useLive||localRoute ? () => { if (flicking.current) return; tick(); void takeAliceBack(); toggleLive(); } : () => speaking && stopSpeaking()}
           accessibilityActions={[{name:'throw',label:'Throw Alice to your computer'}]} onAccessibilityAction={e=>{if(e.nativeEvent.actionName==='throw')void throwToDesktop().then(r=>{setThrowNote(r.message);if(r.result==='sent'&&liveOnRef.current)void toggleLiveRef.current();});}}
           accessibilityRole="button" accessibilityLabel={useLive||localRoute ? (liveOn||localOn ? 'End conversation with Alice' : 'Start conversation with Alice') : listening ? 'Listening. Release to send.' : 'Hold to talk to Alice'}>
           <Animated.View style={{transform:[{translateY:throwY},{scaleY:throwStretch},{scale:throwGrow}],opacity:throwFade}}>
@@ -352,7 +352,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
         <Text style={[S.dim, { textAlign: 'center' }]}>{throwNote || standbyHint || glassesNote || (useLive && liveState === 'listening' && liveNote ? liveNote : listening ? `Microphone: ${mic}` : hint)}</Text>
       </View>
 
-      <Btn kind={localOn || liveOn ? 'ghost' : 'accent'} title={localOn||liveOn?'End conversation':listening?'Send recording':speaking?'Stop speaking':'Start talking'} icon={localOn||liveOn||listening||speaking?'stop-circle-outline':'mic'} disabled={busy&&!liveOn&&!listening&&!localOn} onPress={()=>{if(localOn||liveOn)void toggleLive();else if(listening)finish();else if(speaking)stopSpeaking();else if(useLive||localRoute)void toggleLive();else{wakeUp();void listenHandsFree();}}}/>
+      <Btn kind={localOn || liveOn ? 'ghost' : 'accent'} title={localOn||liveOn?'End conversation':listening?'Send recording':speaking?'Stop speaking':'Start talking'} icon={localOn||liveOn||listening||speaking?'stop-circle-outline':'mic'} disabled={busy&&!liveOn&&!listening&&!localOn} onPress={()=>{if(localOn||liveOn)void toggleLive();else if(listening)finish();else if(speaking)stopSpeaking();else{void takeAliceBack();if(useLive||localRoute)void toggleLive();else{wakeUp();void listenHandsFree();}}}}/>
       <Btn kind="ghost" icon="desktop-outline" title="Send to computer" onPress={()=>{void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(()=>{});void throwToDesktop().then(async r=>{setThrowNote(r.message);setTimeout(()=>setThrowNote(null),8000);if(r.result==='sent'){stopSpeaking();if(liveOnRef.current)await toggleLiveRef.current().catch(()=>{});}});}}/>
       {(liveOn || localOn || listening || busy || speaking) && (lastYou || lastAlice) ? (
         <Glass style={{ padding: 12, gap: 5 }}>

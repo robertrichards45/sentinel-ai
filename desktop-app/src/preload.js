@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('aliceHost', {
   sentAway: () => ipcRenderer.send('alice:sent-away'),
   show: () => ipcRenderer.send('alice:show'),
   convo: (on) => ipcRenderer.send('alice:convo', !!on),
+  here: (on) => ipcRenderer.send('alice:here', !!on),
   hide: () => ipcRenderer.send('alice:hide'),
   orb: (on) => ipcRenderer.send('alice:orb', !!on),
   state: (s) => ipcRenderer.send('alice:state', String(s)),
