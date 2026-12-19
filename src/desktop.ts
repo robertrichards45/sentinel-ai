@@ -27,7 +27,9 @@ export function desktopHandoff() {
     mode.prompt, DESKTOP_RULES, responsePolicy(style.style, style.length), selfKnowledge(),
     s.memoryEnabled ? memory.prompt('') : `Current local time: ${new Date().toString()}`,
   ].filter(Boolean).join('\n\n');
-  const history = s.memoryEnabled ? memory.history().slice(-16).map((h) => ({ role: h.role, text: h.text })) : [];
+  // Only the conversation you're in right now (last 20 minutes), so she doesn't pick up old topics on the computer.
+  const since = Date.now() - 20 * 60 * 1000;
+  const history = s.memoryEnabled ? memory.history().filter((h) => (h.t ?? 0) >= since).slice(-16).map((h) => ({ role: h.role, text: h.text })) : [];
   return { system, history, voice: s.voice === 'iphone' ? '' : s.voice, mode: 'general' };
 }
 
