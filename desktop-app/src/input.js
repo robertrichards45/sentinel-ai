@@ -117,10 +117,12 @@ public static class AliceUia {
   {ControlType.RadioButton,"option"},{ControlType.Edit,"text box"},{ControlType.ComboBox,"dropdown"},{ControlType.DataItem,"row"}};
  static string Clean(string t) { if (t == null) return ""; t = t.Replace("|"," ").Replace("\\r"," ").Replace("\\n"," ").Trim(); return t.Length > 70 ? t.Substring(0,70) : t; }
  // Named, visible, enabled controls in the window the user is looking at (1.4 s budget, so big web pages stay quick).
- public static string List() {
+ public static string List() { return ListFor(GetForegroundWindow()); }
+ // Any window, in front or not (background use): its named controls, numbered.
+ public static string ListFor(IntPtr h) {
   last.Clear();
   var outp = new List<string>();
-  IntPtr h = GetForegroundWindow(); if (h == IntPtr.Zero) return "";
+  if (h == IntPtr.Zero) return "";
   AutomationElement root; try { root = AutomationElement.FromHandle(h); } catch { return ""; }
   var walker = TreeWalker.ControlViewWalker; var sw = Stopwatch.StartNew();
   var queue = new Queue<AutomationElement>(); queue.Enqueue(root); int seen = 0;
@@ -137,6 +139,29 @@ public static class AliceUia {
    } catch { }
   }
   return string.Join("\\n", outp);
+ }
+ // Background use: press or fill a control without the mouse, keyboard or bringing the window forward.
+ public static string PressBg(int i) {
+  if (i < 0 || i >= last.Count) return "P|no|That control isn't on the list any more; look again.";
+  var e = last[i];
+  try {
+   object pat;
+   if (e.TryGetCurrentPattern(InvokePattern.Pattern, out pat)) { ((InvokePattern)pat).Invoke(); return "P|ok|pressed"; }
+   if (e.TryGetCurrentPattern(TogglePattern.Pattern, out pat)) { ((TogglePattern)pat).Toggle(); return "P|ok|toggled"; }
+   if (e.TryGetCurrentPattern(SelectionItemPattern.Pattern, out pat)) { ((SelectionItemPattern)pat).Select(); return "P|ok|selected"; }
+   if (e.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out pat)) { ((ExpandCollapsePattern)pat).Expand(); return "P|ok|opened"; }
+   return "P|no|This control only works with a real click, so it needs the screen (an on-screen task).";
+  } catch (Exception x) { return "P|no|" + Clean(x.Message); }
+ }
+ public static string SetText(int i, string b64) {
+  if (i < 0 || i >= last.Count) return "P|no|That control isn't on the list any more; look again.";
+  var e = last[i];
+  try {
+   if (e.Current.IsPassword) return "P|no|That is a password box; the user types it.";
+   object pat;
+   if (e.TryGetCurrentPattern(ValuePattern.Pattern, out pat)) { var v = (ValuePattern)pat; if (v.Current.IsReadOnly) return "P|no|That box is read-only."; v.SetValue(System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(b64))); return "P|ok|filled in"; }
+   return "P|no|This box can't be filled in the background; it needs the screen.";
+  } catch (Exception x) { return "P|no|" + Clean(x.Message); }
  }
  // Use a control from the last list the way a person would: press it, tick it, pick it, open it or put the cursor in it.
  public static string Press(int i) {
@@ -177,6 +202,9 @@ while(($l=[Console]::In.ReadLine()) -ne $null){
   'close' { [AliceIn]::Close([long]$p[1]) }
   'uia'   { [Console]::Out.WriteLine([AliceUia]::List()) }
   'press' { [Console]::Out.WriteLine([AliceUia]::Press([int]$p[1])) }
+  'uiaw'  { [Console]::Out.WriteLine([AliceUia]::ListFor([IntPtr][long]$p[1])) }
+  'pressbg' { [Console]::Out.WriteLine([AliceUia]::PressBg([int]$p[1])) }
+  'settext' { [Console]::Out.WriteLine([AliceUia]::SetText([int]$p[1], $p[2])) }
   'keys'  { $v=@($p[1].Split(',') | ForEach-Object { [byte][int]$_ })
             foreach($k in $v){ $f=0; if($ext -contains $k){$f=1}; [AliceIn]::keybd_event($k,0,$f,[UIntPtr]::Zero) }
             [array]::Reverse($v)
@@ -190,7 +218,7 @@ let glideMs = 150; // cursor speed: 0 = jump, 150 fast, 350 normal, 800 slow
 const glideTo = (x, y) => (glideMs > 0 ? send(`glide ${Math.round(x)} ${Math.round(y)} ${glideMs}`) : Promise.resolve());
 function helper() {
   if (proc && proc.exitCode === null) return proc;
-  const file = path.join(os.tmpdir(), 'alice-input-v5.ps1');
+  const file = path.join(os.tmpdir(), 'alice-input-v6.ps1');
   fs.writeFileSync(file, SCRIPT);
   proc = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
   proc.on('error', () => { proc = null; });
@@ -237,6 +265,9 @@ const hwndArg = (h) => { const s = String(h); if (!/^\d{1,20}$/.test(s)) throw E
 module.exports = {
   parseKeys, parseForeground, parseWindow, parseControl,
   controls: async () => { const d = await send('uia'); return (Array.isArray(d) ? d : []).filter((l) => l.startsWith('E|')).map(parseControl).filter(Boolean); },
+  controlsOf: async (hwnd) => { const d = await send(`uiaw ${hwndArg(hwnd)}`); return (Array.isArray(d) ? d : []).filter((l) => l.startsWith('E|')).map(parseControl).filter(Boolean); },
+  pressBg: async (id) => { const d = await send(`pressbg ${Math.max(0, Math.min(999, int(id)))}`); const [, ok, ...msg] = String(d || 'P|no|No answer from the PC.').split('|'); return { ok: ok === 'ok', how: msg.join('|') }; },
+  setText: async (id, text) => { const d = await send(`settext ${Math.max(0, Math.min(999, int(id)))} ${Buffer.from(String(text).slice(0, 4000), 'utf8').toString('base64')}`); const [, ok, ...msg] = String(d || 'P|no|No answer from the PC.').split('|'); return { ok: ok === 'ok', how: msg.join('|') }; },
   press: async (id) => { const d = await send(`press ${Math.max(0, Math.min(999, int(id)))}`); const [, ok, ...msg] = String(d || 'P|no|No answer from the PC.').split('|'); return { ok: ok === 'ok', how: msg.join('|') }; },
   foreground: async () => parseWindow(await send('fg')),
   windows: async () => { const d = await send('wins'); return (Array.isArray(d) ? d : []).map(parseWindow).filter(Boolean); },

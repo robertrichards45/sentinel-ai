@@ -173,3 +173,21 @@ test('background browser actions go to Alice’s own browser, never the real mou
   assert.deepEqual(seen, ['bg_click', 'bg_type']);
   assert.equal((await run({ type: 'bg_open', url: 'https://example.com' }, {})).ok, false, 'older app says it needs 1.16');
 });
+
+test('code editing: own folders only, unique match, spoken yes, backup kept', () => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const { editFile, writeNewFile } = require('../src/system');
+  const dir = fs.mkdtempSync(path.join(os.homedir(), 'alice-edit-')), f = path.join(dir, 'app.ts');
+  fs.writeFileSync(f, 'const a = 1;\nconst b = 1;\n');
+  assert.equal(editFile(f, 'const a = 1;', 'const a = 2;', false).ok, false, 'needs a yes');
+  assert.match(editFile(f, '= 1;', '= 3;', true).text, /appears 2 times/);
+  assert.equal(editFile(f, 'const a = 1;', 'const a = 2;', true).ok, true);
+  assert.equal(fs.readFileSync(f, 'utf8'), 'const a = 2;\nconst b = 1;\n');
+  assert.equal(fs.readFileSync(f + '.alice-backup', 'utf8'), 'const a = 1;\nconst b = 1;\n');
+  assert.equal(editFile('/etc/hosts', 'x', 'y', true).ok, false, 'outside home');
+  assert.equal(editFile(path.join(dir, '.env'), 'x', 'y', true).ok, false, 'never .env');
+  assert.equal(writeNewFile(path.join(dir, 'notes.md'), '# hi').ok, true);
+  assert.equal(writeNewFile(path.join(dir, 'notes.md'), '# again').ok, false, 'replacing needs a yes');
+  assert.equal(writeNewFile(path.join(dir, 'run.bat'), 'del *', true).ok, false, 'no self-running scripts');
+  fs.rmSync(dir, { recursive: true, force: true });
+});

@@ -187,4 +187,32 @@ async function searchText(query, folder) {
   return { ok: true, text: (r.out || '').trim().slice(0, 6000) || `No matches for "${q}" in ${dir}.` };
 }
 
-module.exports = { findProgram, installProgram, pcHealth, pcCleanup, parseWingetTable, validId, cleanQuery, pcDetails, uninstallProgram, moveToDrive, runCommand, readFileSafe, searchText, SAFE, DANGER };
+// Change or create files in your own folders. Edits need a unique match and your spoken yes; a backup is kept next to the file.
+const PRIVATE = /\\AppData\\|\.ssh|\.aws|\.gnupg|\.env($|\.)|credentials|secrets?\.|\.pem$|\.key$|\.pfx$|id_rsa/i;
+const inHome = (p) => { const r = path.resolve(String(p || '')); return r.toLowerCase().startsWith(os.homedir().toLowerCase() + path.sep) && !PRIVATE.test(r) ? r : null; };
+function editFile(p, find, replace, confirmed) {
+  const r = inHome(p); if (!r) return { ok: false, text: 'I only change files in your own folders, and never keys, passwords or .env files.' };
+  if (!fs.existsSync(r) || fs.statSync(r).isDirectory()) return { ok: false, text: 'No such file.' };
+  if (fs.statSync(r).size > 2 * 1024 * 1024) return { ok: false, text: 'That file is too big to edit here.' };
+  const text = fs.readFileSync(r, 'utf8'), f = String(find ?? '');
+  if (!f) return { ok: false, text: 'What text should change?' };
+  const n = text.split(f).length - 1;
+  if (n === 0) return { ok: false, text: 'That text isn’t in the file (read it again; it may have changed).' };
+  if (n > 1) return { ok: false, text: `That text appears ${n} times; include more around it so it appears once.` };
+  if (confirmed !== true) return { ok: false, text: 'Not changed. Tell the user what will change and in which file, get a spoken yes, then call again with confirmed true.' };
+  fs.copyFileSync(r, r + '.alice-backup');
+  fs.writeFileSync(r, text.replace(f, String(replace ?? '')));
+  return { ok: true, text: `Changed ${path.basename(r)} (backup: ${path.basename(r)}.alice-backup).` };
+}
+function writeNewFile(p, content, confirmed) {
+  const r = inHome(p); if (!r) return { ok: false, text: 'I only write files in your own folders, and never keys, passwords or .env files.' };
+  if (BLOCKED_EXT.test(r)) return { ok: false, text: 'I don’t create programs or scripts that run by themselves (.exe, .bat, .ps1, .vbs…). I can show you the code instead.' };
+  const c = String(content ?? ''); if (c.length > 1024 * 1024) return { ok: false, text: 'That is too much to write at once.' };
+  if (fs.existsSync(r)) { if (confirmed !== true) return { ok: false, text: `${path.basename(r)} already exists. Get a spoken yes to replace it, then call again with confirmed true.` }; fs.copyFileSync(r, r + '.alice-backup'); }
+  fs.mkdirSync(path.dirname(r), { recursive: true });
+  fs.writeFileSync(r, c);
+  return { ok: true, text: `Saved ${r}.` };
+}
+const BLOCKED_EXT = /\.(exe|bat|cmd|com|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|msi|scr|lnk|reg)$/i;
+
+module.exports = { editFile, writeNewFile, findProgram, installProgram, pcHealth, pcCleanup, parseWingetTable, validId, cleanQuery, pcDetails, uninstallProgram, moveToDrive, runCommand, readFileSafe, searchText, SAFE, DANGER };

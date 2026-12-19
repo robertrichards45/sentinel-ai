@@ -14,14 +14,17 @@ export async function desktopContextPack(): Promise<string> {
   const s = getSettings();
   if (s.privacyMode || isolated(s)) return '';
   const now = new Date(), tm = new Date(); tm.setDate(tm.getDate() + 1);
-  const { calendarAnswer } = await import('./agenda');
+  const { calendarAnswer, agendaItems } = await import('./agenda');
   const { runAction } = await import('./actions');
-  const [cal, crew] = await Promise.all([
+  const [cal, crew, rem] = await Promise.all([
     withTimeout(calendarAnswer(localDate(now), localDate(tm), undefined, 0, true).catch(() => ''), 5000, ''),
     withTimeout(runAction({ type: 'names_list' }).catch(() => ''), 6000, ''),
+    withTimeout(agendaItems(7, { calendar: false, reminders: true }, false).then((xs) => xs.slice(0, 15).map((x) => '- ' + x.text).join('\n')).catch(() => ''), 5000, ''),
   ]);
-  if (!cal && !crew) return '';
-  return [`(Updated ${clockTime(now)} on ${now.toDateString()}.)`, cal ? `Calendar, today and tomorrow:\n${cal}` : '', crew ? `Who's working today:\n${crew}` : '']
+  // Preferences the PC should follow too (no secrets, nothing sensitive).
+  const prefs = `Answer length: ${s.responseLength}; personality: ${s.responseStyle}; clock: ${s.clockFormat === '24' ? '24-hour (military)' : '12-hour'}.`;
+  if (!cal && !crew && !rem) return `(Updated ${clockTime(now)} on ${now.toDateString()}.)\nPreferences: ${prefs}`;
+  return [`(Updated ${clockTime(now)} on ${now.toDateString()}.)`, `Preferences: ${prefs}`, cal ? `Calendar, today and tomorrow:\n${cal}` : '', rem ? `Reminders due in the next 7 days:\n${rem}` : '', crew ? `Who's working today:\n${crew}` : '']
     .filter(Boolean).join('\n\n').slice(0, 7800);
 }
 
