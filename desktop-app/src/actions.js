@@ -6,6 +6,8 @@
 //   find_files {query}       search Desktop, Documents, Downloads, Pictures for matching names (returns paths)
 //   open_file {path}         open a found document/photo/etc. in your user folder (not programs or scripts)
 //   media {key}              play_pause, next, previous, volume_up, volume_down, mute
+//   find_program {query} / install_program {id, confirmed}   Microsoft's winget catalog; install only after a spoken yes
+//   pc_health / pc_cleanup {what: temp_files|recycle_bin, confirmed}   read-only check; cleanup only after a spoken yes
 //   type_text {text}         type text into the window you were using (the page asks you first)
 //   screenshot               a picture of your screen, so Alice can tell you what's on it
 //   list_windows             the open windows (app and title)
@@ -195,6 +197,10 @@ async function run(a, host) {
       return hits.length ? { ok: true, text: 'Found:\n' + hits.map((h) => h.path).join('\n'), files: hits.map((h) => h.path) }
         : { ok: true, text: `No files matching "${String(a.query ?? '').slice(0, 80)}" in Desktop, Documents, Downloads or Pictures.`, files: [] };
     }
+    if (type === 'find_program') return require('./system').findProgram(a.query);
+    if (type === 'install_program') return require('./system').installProgram(a.id, a.confirmed);
+    if (type === 'pc_health') return require('./system').pcHealth();
+    if (type === 'pc_cleanup') return require('./system').pcCleanup(a.what, a.confirmed);
     if (type === 'media') {
       const code = MEDIA[a.key];
       if (!code) return { ok: false, text: 'Unknown media key.' };
