@@ -77,7 +77,7 @@ export function FeaturePanel({ children, style }: { children: React.ReactNode; s
   return (
     <View style={[{ borderRadius: 28, borderWidth: 1, borderColor: '#48435D', overflow: 'hidden', padding: 18, gap: 14 }, style]}>
       <LinearGradient pointerEvents="none" colors={['#282840', '#1B1A31', '#151627']}
-        start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
+        start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[StyleSheet.absoluteFill, { borderRadius: 28 }]} />
       {children}
     </View>
   );

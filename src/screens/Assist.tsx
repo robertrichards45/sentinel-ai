@@ -236,24 +236,31 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
   const [throwNote,setThrowNote]=useState<string|null>(null);
   const [orbTouch,setOrbTouch]=useState(false); // the screen doesn't scroll while a finger is on the orb
   const flicking=useRef(false); // an orb flick took over the touch: don't treat it as hold-to-talk
-  const throwY=useRef(new Animated.Value(0)).current, throwFade=useRef(new Animated.Value(1)).current;
+  const throwY=useRef(new Animated.Value(0)).current, throwFade=useRef(new Animated.Value(1)).current, throwStretch=useRef(new Animated.Value(1)).current, throwGrow=useRef(new Animated.Value(1)).current;
+  const dragTick=useRef(0);
   const throwing=useRef(false);
   const liveOnRef=useRef(liveOn);liveOnRef.current=liveOn;
   const toggleLiveRef=useRef(toggleLive);toggleLiveRef.current=toggleLive;
   const throwPan=useRef(PanResponder.create({
     onMoveShouldSetPanResponder:(_,g)=>!throwing.current&&g.dy<-14&&Math.abs(g.dy)>Math.abs(g.dx)*1.2,
     onMoveShouldSetPanResponderCapture:(_,g)=>!throwing.current&&g.dy<-14&&Math.abs(g.dy)>Math.abs(g.dx)*1.2,
-    onPanResponderGrant:()=>{flicking.current=true;},
+    onPanResponderGrant:()=>{flicking.current=true;dragTick.current=0;void Haptics.selectionAsync().catch(()=>{});},
     onPanResponderTerminationRequest:()=>false,
-    onPanResponderMove:(_,g)=>{throwY.setValue(Math.min(0,g.dy));throwFade.setValue(Math.max(0.35,1+g.dy/600));},
+    onPanResponderMove:(_,g)=>{const up=Math.max(0,-g.dy);throwY.setValue(-up);throwFade.setValue(Math.max(0.5,1-up/700));throwGrow.setValue(1+Math.min(0.18,up/600));const step=Math.floor(up/45);if(step>dragTick.current){dragTick.current=step;void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(()=>{});}},
     onPanResponderRelease:(_,g)=>{
-      const back=()=>Animated.parallel([Animated.spring(throwY,{toValue:0,useNativeDriver:true,friction:6}),Animated.timing(throwFade,{toValue:1,duration:250,useNativeDriver:true})]).start();
+      const back=()=>Animated.parallel([Animated.spring(throwY,{toValue:0,useNativeDriver:true,friction:6}),Animated.timing(throwFade,{toValue:1,duration:250,useNativeDriver:true}),Animated.spring(throwGrow,{toValue:1,useNativeDriver:true})]).start();
       if(!(g.dy<-90||(g.dy<-40&&g.vy<-0.6))){back();return;}
       throwing.current=true;
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(()=>{});
-      Animated.parallel([
-        Animated.timing(throwY,{toValue:-Math.max(600,height),duration:380,easing:Easing.in(Easing.cubic),useNativeDriver:true}),
-        Animated.timing(throwFade,{toValue:0,duration:380,useNativeDriver:true}),
+      // Launch: a quick crouch, then she stretches into a streak and shoots off the top.
+      Animated.sequence([
+        Animated.timing(throwGrow,{toValue:0.9,duration:70,useNativeDriver:true}),
+        Animated.parallel([
+          Animated.timing(throwY,{toValue:-Math.max(700,height*1.1),duration:420,easing:Easing.in(Easing.exp),useNativeDriver:true}),
+          Animated.timing(throwStretch,{toValue:2.4,duration:420,easing:Easing.in(Easing.quad),useNativeDriver:true}),
+          Animated.timing(throwGrow,{toValue:0.75,duration:420,useNativeDriver:true}),
+          Animated.timing(throwFade,{toValue:0,duration:420,easing:Easing.in(Easing.quad),useNativeDriver:true}),
+        ]),
       ]).start();
       void throwToDesktop().then(async r=>{
         setThrowNote(r.message);
@@ -262,11 +269,11 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
           stopSpeaking();
           if(liveOnRef.current)await toggleLiveRef.current().catch(()=>{});
         }else void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(()=>{});
-        setTimeout(()=>{throwY.setValue(Math.max(600,height));Animated.parallel([Animated.spring(throwY,{toValue:0,useNativeDriver:true,friction:7}),Animated.timing(throwFade,{toValue:1,duration:400,useNativeDriver:true})]).start(()=>{throwing.current=false;});},r.result==='sent'?1600:500);
+        setTimeout(()=>{throwY.setValue(Math.max(600,height));throwStretch.setValue(1);throwGrow.setValue(1);Animated.parallel([Animated.spring(throwY,{toValue:0,useNativeDriver:true,friction:7}),Animated.timing(throwFade,{toValue:r.result==='sent'?0.45:1,duration:400,useNativeDriver:true})]).start(()=>{throwing.current=false;if(r.result==='sent')setTimeout(()=>Animated.timing(throwFade,{toValue:1,duration:600,useNativeDriver:true}).start(),6000);});},r.result==='sent'?1600:500);
         setTimeout(()=>setThrowNote(null),8000);
       });
     },
-    onPanResponderTerminate:()=>{Animated.spring(throwY,{toValue:0,useNativeDriver:true}).start();throwFade.setValue(1);},
+    onPanResponderTerminate:()=>{Animated.spring(throwY,{toValue:0,useNativeDriver:true}).start();throwFade.setValue(1);throwGrow.setValue(1);throwStretch.setValue(1);},
   })).current;
   const hint = restricted?'Isolated · one question at a time, no saved personal context or assistant actions.':mode.id === 'translator' ? `Speak, and Alice says it in ${s.translateTo}.` : HINT[mode.id] ?? mode.prompt.slice(0, 90);
   const standbyHint = !localOn && !listening && !busy && !liveOn && !speaking
@@ -309,7 +316,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
         })}
       </ScrollView>
 
-      <FeaturePanel>
+      <FeaturePanel style={{ overflow: 'visible', zIndex: 5 }}>
       <View style={{ alignItems: 'center', gap: 6 }}>
         <View {...throwPan.panHandlers} onTouchStart={()=>{flicking.current=false;setOrbTouch(true);}} onTouchEnd={()=>setOrbTouch(false)} onTouchCancel={()=>setOrbTouch(false)}>
         <Pressable onPressIn={useLive||localRoute ? undefined : () => (listeningRef.current && handsFreeRef.current ? finish() : start())}
@@ -317,7 +324,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
           onPress={useLive||localRoute ? () => { if (flicking.current) return; tick(); toggleLive(); } : () => speaking && stopSpeaking()}
           accessibilityActions={[{name:'throw',label:'Throw Alice to your computer'}]} onAccessibilityAction={e=>{if(e.nativeEvent.actionName==='throw')void throwToDesktop().then(r=>{setThrowNote(r.message);if(r.result==='sent'&&liveOnRef.current)void toggleLiveRef.current();});}}
           accessibilityRole="button" accessibilityLabel={useLive||localRoute ? (liveOn||localOn ? 'End conversation with Alice' : 'Start conversation with Alice') : listening ? 'Listening. Release to send.' : 'Hold to talk to Alice'}>
-          <Animated.View style={{transform:[{translateY:throwY}],opacity:throwFade}}>
+          <Animated.View style={{transform:[{translateY:throwY},{scaleY:throwStretch},{scale:throwGrow}],opacity:throwFade}}>
             <Orb size={displayOrb} state={state} />
           </Animated.View>
         </Pressable>
