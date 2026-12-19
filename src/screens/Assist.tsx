@@ -234,17 +234,21 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
   const canSend=!!typed.trim()&&!busy&&!listening&&!localOn&&(!liveOn||liveState!=='connecting');
   // Swipe up on the orb to throw Alice onto the paired computer (src/desktop.ts).
   const [throwNote,setThrowNote]=useState<string|null>(null);
+  const [orbTouch,setOrbTouch]=useState(false); // the screen doesn't scroll while a finger is on the orb
+  const flicking=useRef(false); // an orb flick took over the touch: don't treat it as hold-to-talk
   const throwY=useRef(new Animated.Value(0)).current, throwFade=useRef(new Animated.Value(1)).current;
   const throwing=useRef(false);
   const liveOnRef=useRef(liveOn);liveOnRef.current=liveOn;
   const toggleLiveRef=useRef(toggleLive);toggleLiveRef.current=toggleLive;
   const throwPan=useRef(PanResponder.create({
-    onMoveShouldSetPanResponder:(_,g)=>!throwing.current&&g.dy<-24&&Math.abs(g.dy)>Math.abs(g.dx)*1.5,
-    onMoveShouldSetPanResponderCapture:(_,g)=>!throwing.current&&g.dy<-24&&Math.abs(g.dy)>Math.abs(g.dx)*1.5,
+    onMoveShouldSetPanResponder:(_,g)=>!throwing.current&&g.dy<-14&&Math.abs(g.dy)>Math.abs(g.dx)*1.2,
+    onMoveShouldSetPanResponderCapture:(_,g)=>!throwing.current&&g.dy<-14&&Math.abs(g.dy)>Math.abs(g.dx)*1.2,
+    onPanResponderGrant:()=>{flicking.current=true;},
+    onPanResponderTerminationRequest:()=>false,
     onPanResponderMove:(_,g)=>{throwY.setValue(Math.min(0,g.dy));throwFade.setValue(Math.max(0.35,1+g.dy/600));},
     onPanResponderRelease:(_,g)=>{
       const back=()=>Animated.parallel([Animated.spring(throwY,{toValue:0,useNativeDriver:true,friction:6}),Animated.timing(throwFade,{toValue:1,duration:250,useNativeDriver:true})]).start();
-      if(!(g.dy<-110||(g.dy<-50&&g.vy<-0.8))){back();return;}
+      if(!(g.dy<-90||(g.dy<-40&&g.vy<-0.6))){back();return;}
       throwing.current=true;
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(()=>{});
       Animated.parallel([
@@ -285,7 +289,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
   }
 
   return (
-    <ScrollView style={S.screen} contentContainerStyle={[S.pad, compact && { paddingHorizontal: sidePadding, gap: 12 }]} keyboardShouldPersistTaps="handled">
+    <ScrollView style={S.screen} scrollEnabled={!orbTouch} contentContainerStyle={[S.pad, compact && { paddingHorizontal: sidePadding, gap: 12 }]} keyboardShouldPersistTaps="handled">
       <View style={{ gap: 4 }}><Text accessibilityRole="header" style={S.h1}>Talk to Alice</Text><Text style={S.dim}>{routeLabel} · {mode.name}</Text>{!restricted&&mode.id!=='translator'?<Text accessibilityLiveRegion="polite" style={{color:C.cyan,fontFamily:F.medium,fontSize:13}}>Tone: {s.responseStyle} · {s.responseLength==='auto'?'Adaptive':s.responseLength} answers</Text>:null}</View>
       {restricted?<Text style={S.dim}>Isolated conversation · current question only. Uses online AI; not Privacy mode. Change in Settings.</Text>:null}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: sidePadding, paddingTop: 4 }} style={{ marginHorizontal: -sidePadding }}>
@@ -307,15 +311,17 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
 
       <FeaturePanel>
       <View style={{ alignItems: 'center', gap: 6 }}>
+        <View {...throwPan.panHandlers} onTouchStart={()=>{flicking.current=false;setOrbTouch(true);}} onTouchEnd={()=>setOrbTouch(false)} onTouchCancel={()=>setOrbTouch(false)}>
         <Pressable onPressIn={useLive||localRoute ? undefined : () => (listeningRef.current && handsFreeRef.current ? finish() : start())}
-          onPressOut={useLive||localRoute ? undefined : () => stop()}
-          onPress={useLive||localRoute ? () => { tick(); toggleLive(); } : () => speaking && stopSpeaking()}
+          onPressOut={useLive||localRoute ? undefined : () => { if (flicking.current) { void cancel(); return; } stop(); }}
+          onPress={useLive||localRoute ? () => { if (flicking.current) return; tick(); toggleLive(); } : () => speaking && stopSpeaking()}
           accessibilityActions={[{name:'throw',label:'Throw Alice to your computer'}]} onAccessibilityAction={e=>{if(e.nativeEvent.actionName==='throw')void throwToDesktop().then(r=>{setThrowNote(r.message);if(r.result==='sent'&&liveOnRef.current)void toggleLiveRef.current();});}}
           accessibilityRole="button" accessibilityLabel={useLive||localRoute ? (liveOn||localOn ? 'End conversation with Alice' : 'Start conversation with Alice') : listening ? 'Listening. Release to send.' : 'Hold to talk to Alice'}>
-          <Animated.View {...throwPan.panHandlers} style={{transform:[{translateY:throwY}],opacity:throwFade}}>
+          <Animated.View style={{transform:[{translateY:throwY}],opacity:throwFade}}>
             <Orb size={displayOrb} state={state} />
           </Animated.View>
         </Pressable>
+        </View>
         <View style={{minHeight:32,justifyContent:'center',alignItems:'center',gap:6}}>
           {state==='listening'?<VoiceBars active/>:null}
           <Text accessibilityLiveRegion="polite" style={{fontFamily:F.display,fontSize:fontScale>1.3?19:22,color:C.ink,textAlign:'center'}}>{status}</Text>
@@ -324,6 +330,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
       </View>
 
       <Btn kind={localOn || liveOn ? 'ghost' : 'accent'} title={localOn||liveOn?'End conversation':listening?'Send recording':speaking?'Stop speaking':'Start talking'} icon={localOn||liveOn||listening||speaking?'stop-circle-outline':'mic'} disabled={busy&&!liveOn&&!listening&&!localOn} onPress={()=>{if(localOn||liveOn)void toggleLive();else if(listening)finish();else if(speaking)stopSpeaking();else if(useLive||localRoute)void toggleLive();else{wakeUp();void listenHandsFree();}}}/>
+      <Btn kind="ghost" icon="desktop-outline" title="Send to computer" onPress={()=>{void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(()=>{});void throwToDesktop().then(async r=>{setThrowNote(r.message);setTimeout(()=>setThrowNote(null),8000);if(r.result==='sent'){stopSpeaking();if(liveOnRef.current)await toggleLiveRef.current().catch(()=>{});}});}}/>
       {(liveOn || localOn || listening || busy || speaking) && (lastYou || lastAlice) ? (
         <Glass style={{ padding: 12, gap: 5 }}>
           {lastYou ? <Text style={S.body} numberOfLines={4}>You · {lastYou}</Text> : null}
