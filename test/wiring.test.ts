@@ -44,7 +44,7 @@ check('composer preserves text if live send fails',assist.includes('!live.sendTe
 check('compound tone requests reach live and single-turn paths',live.includes('splitStyleRequest(this.youBuf)')&&live.includes('splitStyleRequest(text)')&&src('assistant.ts').includes('you=compound.request'));
 check('compound tone command does not replace spoken task actions',src('assistant.ts').includes("spokenCompound || spokenTemporary || temporary ? turn.actions.filter(a=>a.type!=='response_style')"));
 check('personality delivery is wired into live and fallback speech',live.includes('personalityDelivery(effective.style)')&&src('voice.ts').includes('personalityDelivery(s.responseStyle)'));
-check('OpenAI interrupts playback at speech onset',live.includes("case 'input_audio_buffer.speech_started':")&&live.includes("this.cutOff(); note('live-barge-in')"));
+check('OpenAI quiets playback at speech onset and stops once the words are the user’s',live.includes("case 'input_audio_buffer.speech_started':")&&live.includes("this.duck(); note('live-barge-in')")&&live.includes("bargeInIsReal(this.partialYou, this.aliceBuf || this.playedText)) this.cutOff()"));
 check('Gemini interrupts on sustained near-field speech',live.includes("this.cutOff();note('live-barge-in')")&&live.includes('this.sendPcm(ws, bargeLead)'));
 const repair=src('selfRepair.ts');
 check('diagnostic watchdog suspends during active diagnostic work',repair.includes('if(!ledgerReady||diagnosticRun)return;')&&repair.includes('diagnosticRun||!ledgerReady?false:action()'));

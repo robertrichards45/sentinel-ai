@@ -30,7 +30,7 @@ import { allModes } from './modeStore';
 import {isAdvisoryMode,ADVISORY_GUARD} from './agentCore';
 import { getSettings,onSettings,contextRevision,updateSettings } from './settings';
 import { memory } from './memory';
-import { floatToPcm16, resampleLinear, frameText, NoiseGate, openaiTools, openaiVoice, ToolCallLedger, currentLiveWork, RealtimeReplies, usableVoiceTranscript, isPlaybackEcho } from './liveCore';
+import { floatToPcm16, resampleLinear, frameText, NoiseGate, openaiTools, openaiVoice, ToolCallLedger, currentLiveWork, RealtimeReplies, usableVoiceTranscript, isPlaybackEcho, bargeInIsReal } from './liveCore';
 import { prepareWakeCue, speakWakeCue } from './wakeCue';
 import type { ConversationSource } from './recallCore';
 import { explicitMemoryFact } from './actionApprovalCore';
@@ -218,6 +218,19 @@ class LiveSession {
   private playbackTimer: ReturnType<typeof setTimeout> | undefined;
   private replyAt = 0;
   private speechStopped: { id: string; at: number } | undefined;
+  private voiceGain: any = null;
+  private duckTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Someone may be talking over Alice. Her own voice leaking back into the mic used to make her stop
+   *  mid-sentence, so she now goes quiet and keeps going; she stops only once the words are clearly not hers. */
+  private duck() {
+    try { if (this.voiceGain) this.voiceGain.gain.value = 0.2; } catch {}
+    if (this.duckTimer) clearTimeout(this.duckTimer);
+    this.duckTimer = setTimeout(() => this.unduck(), 6000);
+  }
+  private unduck() {
+    if (this.duckTimer) { clearTimeout(this.duckTimer); this.duckTimer = null; }
+    try { if (this.voiceGain) this.voiceGain.gain.value = 1; } catch {}
+  }
   private playedText = '';
   private partialYou = '';
   private partialItem: string | undefined;
@@ -292,7 +305,10 @@ class LiveSession {
     this.clearPlaybackBuffer();
     try { this.queue?.stop(); } catch {}
     const q = this.ctx.createBufferQueueSource();
-    q.connect(this.ctx.destination);
+    // Alice's voice goes through a volume control so she can drop to a murmur the moment someone may be talking.
+    try { const g = this.ctx.createGain(); g.gain.value = 1; q.connect(g); g.connect(this.ctx.destination); this.voiceGain = g; }
+    catch { q.connect(this.ctx.destination); this.voiceGain = null; }
+    this.unduck();
     q.onbufferended = () => {
       if (this.queue !== q || this.stopping) return;
       this.pending = Math.max(0, this.pending - 1);
@@ -684,7 +700,7 @@ class LiveSession {
         return;
       case 'input_audio_buffer.speech_started':
         if (this.role==='chat' && this.useMic && this.state==='speaking') {
-          this.cutOff(); note('live-barge-in');
+          this.duck(); note('live-barge-in');
         }
         return;
       case 'input_audio_buffer.speech_stopped':
@@ -694,6 +710,7 @@ class LiveSession {
         if (typeof m.delta === 'string' && typeof m.item_id === 'string' && !this.heardItems.has(m.item_id)) {
           if (this.partialItem !== m.item_id) { this.partialItem = m.item_id; this.partialYou = ''; }
           this.partialYou = (this.partialYou + m.delta).slice(-600);
+          if (this.state === 'speaking' && bargeInIsReal(this.partialYou, this.aliceBuf || this.playedText)) this.cutOff();
           this.caption();
         }
         return;
@@ -708,6 +725,7 @@ class LiveSession {
         this.heardItems.add(id);
         if (this.partialItem === id) { this.partialYou = ''; this.partialItem = undefined; this.caption(); }
         if (!usableVoiceTranscript(m.transcript)) {
+          this.unduck();
           this.ws?.send(JSON.stringify({ type: 'conversation.item.delete', item_id: id }));
           if (this.state === 'listening') this.set('listening', 'I didn’t catch that. Try again.');
           return;
@@ -717,7 +735,8 @@ class LiveSession {
           note('live-transcribed', { ms: Date.now() - stopped.at });
           this.speechStopped = undefined;
         }
-        if ((this.state === 'speaking' || Date.now() - this.spokeAt < 650) && isPlaybackEcho(m.transcript, this.aliceBuf || this.playedText)) {
+        if ((this.state === 'speaking' || Date.now() - this.spokeAt < 650) && (isPlaybackEcho(m.transcript, this.aliceBuf || this.playedText) || (this.state === 'speaking' && !bargeInIsReal(m.transcript, this.aliceBuf || this.playedText, true)))) {
+          this.unduck();
           this.ws?.send(JSON.stringify({ type:'conversation.item.delete', item_id:id }));
           return;
         }

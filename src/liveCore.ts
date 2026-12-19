@@ -74,6 +74,21 @@ export function isPlaybackEcho(input: string, output: string): boolean {
   return heard.length >= 4 && (` ${words(output).join(' ')} `).includes(` ${heard.join(' ')} `);
 }
 
+/** Words heard while Alice is talking: are they really the user's, or her own voice coming back through the mic?
+ *  A short "stop"/"wait" always counts. Otherwise most of the words must be ones Alice did not just say.
+ *  final: the whole utterance is in (a lone word like "okay" then counts as the user's). */
+export function bargeInIsReal(heardText: string, aliceText: string, final = false): boolean {
+  const words = (v: string) => v.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? [];
+  const heard = words(heardText);
+  if (!heard.length) return false;
+  if (/^(stop|wait|hold on|hang on|alice|hey alice|no|pause|shh|quiet|enough)\b/.test(heard.join(' '))) return true;
+  const said = new Set(words(aliceText));
+  const fresh = heard.filter((w) => !said.has(w)).length;
+  if (final) return heard.length < 3 || fresh > 0; // after they stop: only a run made entirely of her words is echo
+  if (heard.length < 3) return false;              // mid-speech: wait for a few words before deciding
+  return fresh / heard.length >= 0.5;
+}
+
 /** One provider response at a time even when speech completions or text sends overlap. */
 export class RealtimeReplies {
   private busy = false;
