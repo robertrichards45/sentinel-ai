@@ -1,0 +1,146 @@
+// Desktop Alice: "throw" Alice from the iPhone onto a computer screen.
+//
+//   GET  /desktop                         the desktop page (one self-contained HTML file)
+//   POST /desktop/pair                    -> {pairId, code, expiresAt}   the page shows the 6-digit code
+//   GET  /desktop/pair/:pairId            -> {token} once the phone has claimed the code, else 202
+//   GET  /desktop/events[?after=<id>]     (desktop token) long-poll: -> {events:[{id, kind:'throw', ...}]}
+//                                         without after: returns at once with {events:[], cursor} to start from
+//   POST /v1/desktop/claim   {code}       (install token) -> {ok:true}
+//   POST /v1/desktop/throw   {system, history, voice, mode}   (install token) -> {delivered, online}
+//   GET  /v1/desktop/status               (install token) -> {online, lastSeen}
+//
+// Desktop tokens are "dsk.<installId>.<hmac>": unforgeable without the server secret, tied to one install,
+// and accepted for that install's AI calls (respond, speak, transcribe), never for pairing or throwing.
+// Pairings, waiting pages and thrown conversations live in memory only (one replica); a redeploy just
+// means the page reconnects. Nothing thrown is logged or kept longer than two minutes.
+import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { config } from './config.mjs';
+
+const PAIR_TTL_MS = 10 * 60 * 1000;
+const EVENT_TTL_MS = 2 * 60 * 1000;
+const POLL_MS = 25 * 1000;
+const ONLINE_MS = 60 * 1000;
+const MAX_HISTORY = 24;
+
+const sign = (id) => createHmac('sha256', config.secret).update('alice-desktop:' + id).digest('base64url');
+export const issueDesktopToken = (installId) => `dsk.${installId}.${sign(installId)}`;
+
+export function verifyDesktopToken(header) {
+  if (!config.secret || typeof header !== 'string' || header.length > 256) return null;
+  const t = header.replace(/^Bearer\s+/i, '');
+  const m = /^dsk\.([A-Za-z0-9_-]{8,64})\.([A-Za-z0-9_-]{43})$/.exec(t);
+  if (!m) return null;
+  const mac = Buffer.from(m[2]), want = Buffer.from(sign(m[1]));
+  return mac.length === want.length && timingSafeEqual(mac, want) ? m[1] : null;
+}
+
+const pairs = new Map();   // pairId -> {code, expiresAt, token?}
+const codes = new Map();   // code -> pairId
+const boxes = new Map();   // installId -> {events: [], waiters: Set<{res, after, timer}>, lastSeen, nextId}
+
+function sweep(now = Date.now()) {
+  for (const [id, p] of pairs) if (p.expiresAt < now) { pairs.delete(id); codes.delete(p.code); }
+  for (const box of boxes.values()) box.events = box.events.filter((e) => e.at + EVENT_TTL_MS > now);
+}
+
+export function startPairing(now = Date.now()) {
+  sweep(now);
+  if (pairs.size > 5000) return null;
+  let code;
+  do code = String(randomInt(0, 1_000_000)).padStart(6, '0'); while (codes.has(code));
+  const pairId = randomBytes(18).toString('base64url');
+  pairs.set(pairId, { code, expiresAt: now + PAIR_TTL_MS });
+  codes.set(code, pairId);
+  return { pairId, code, expiresAt: now + PAIR_TTL_MS };
+}
+
+export function pairingResult(pairId) {
+  sweep();
+  const p = typeof pairId === 'string' ? pairs.get(pairId) : undefined;
+  if (!p) return { status: 'expired' };
+  if (!p.token) return { status: 'waiting' };
+  pairs.delete(pairId); codes.delete(p.code);
+  return { status: 'paired', token: p.token };
+}
+
+export function claimPairing(code, installId) {
+  sweep();
+  const c = typeof code === 'string' ? code.replace(/\D/g, '') : '';
+  const pairId = codes.get(c);
+  const p = pairId ? pairs.get(pairId) : undefined;
+  if (!p || p.token) return false;
+  p.token = issueDesktopToken(installId);
+  return true;
+}
+
+const box = (installId) => {
+  let b = boxes.get(installId);
+  if (!b) { b = { events: [], waiters: new Set(), lastSeen: 0, nextId: 1 }; boxes.set(installId, b); }
+  return b;
+};
+
+export const desktopStatus = (installId, now = Date.now()) => {
+  const b = boxes.get(installId);
+  const lastSeen = b?.lastSeen ?? 0;
+  return { online: !!b && (b.waiters.size > 0 || now - lastSeen < ONLINE_MS), lastSeen: lastSeen || null };
+};
+
+const cleanText = (s, max) => (typeof s === 'string' ? s.slice(0, max) : '');
+
+export function throwToDesktop(installId, body, now = Date.now()) {
+  sweep(now);
+  const b = box(installId);
+  const history = Array.isArray(body?.history) ? body.history.slice(-MAX_HISTORY).map((h) => ({
+    role: h?.role === 'assistant' ? 'assistant' : 'user', text: cleanText(h?.text, 4000),
+  })).filter((h) => h.text) : [];
+  const event = {
+    id: b.nextId++, kind: 'throw', at: now,
+    system: cleanText(body?.system, 20000), history,
+    voice: config.voices.includes(body?.voice) ? body.voice : config.defaultVoice,
+    mode: cleanText(body?.mode, 32) || 'general',
+  };
+  b.events.push(event);
+  b.events = b.events.slice(-5);
+  const delivered = b.waiters.size;
+  for (const w of [...b.waiters]) finish(b, w);
+  return { delivered: delivered > 0, online: desktopStatus(installId, now).online };
+}
+
+function finish(b, w) {
+  b.waiters.delete(w);
+  clearTimeout(w.timer);
+  b.lastSeen = Date.now();
+  if (w.res.writableEnded) return;
+  const events = b.events.filter((e) => e.id > w.after);
+  w.res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  w.res.end(JSON.stringify({ events }));
+}
+
+export function waitForEvents(installId, after, res) {
+  sweep();
+  const b = box(installId);
+  b.lastSeen = Date.now();
+  // A page that just (re)connected (no cursor yet) only wants events from now on, not a stale throw.
+  const since = Number.isSafeInteger(after) && after >= 0 ? after : null;
+  if (since === null) {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ events: [], cursor: b.nextId - 1 }));
+    return;
+  }
+  if (b.events.some((e) => e.id > since)) return finish(b, { res, after: since, timer: null });
+  if (b.waiters.size >= 4) { const oldest = b.waiters.values().next().value; finish(b, oldest); }
+  const w = { res, after: since, timer: null };
+  w.timer = setTimeout(() => finish(b, w), POLL_MS);
+  res.on('close', () => { clearTimeout(w.timer); b.waiters.delete(w); });
+  b.waiters.add(w);
+}
+
+let page = null;
+export function desktopPage() {
+  page ??= readFileSync(new URL('./desktop/page.html', import.meta.url), 'utf8');
+  return page;
+}
+
+/** Test hook. */
+export function resetDesktop() { pairs.clear(); codes.clear(); for (const b of boxes.values()) for (const w of [...b.waiters]) finish(b, w); boxes.clear(); }

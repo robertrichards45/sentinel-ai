@@ -11,6 +11,7 @@
 //   POST /v1/read         {url}                                 -> {title, text}  readable text of a public web page
 //   GET  /v1/status       (token) -> today's usage + routing (no secrets)
 //   GET  /ota/manifest    Expo Updates protocol: newest code update for the phone's runtime (see ota.mjs)
+//   /desktop, /desktop/*, /v1/desktop/*   Desktop Alice: throw Alice from the iPhone onto a computer (see desktop.mjs)
 import { createServer } from 'node:http';
 import {ownerAuthorized} from './ownerDevelopment.mjs';
 import {developmentQueue} from './developmentQueue.mjs';
@@ -23,6 +24,7 @@ import * as openai from './providers/openai.mjs';
 import * as mock from './providers/mock.mjs';
 import { readPage, findPlaces } from './reader.mjs';
 import { createOta } from './ota.mjs';
+import { startPairing, pairingResult, claimPairing, throwToDesktop, waitForEvents, desktopStatus, desktopPage, verifyDesktopToken } from './desktop.mjs';
 
 const PROVIDERS = { gemini, openai };
 const handleOta = createOta();
@@ -96,6 +98,33 @@ export const server = createServer(async (req, res) => {
 
     if (url.pathname.startsWith('/ota/') && await handleOta(req, res, url)) return;
 
+    // Desktop Alice page and pairing (no install token; the page holds its own desktop token).
+    if (req.method === 'GET' && (url.pathname === '/desktop' || url.pathname === '/desktop/')) {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
+        'Content-Security-Policy': "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src data:; img-src data:; connect-src 'self'; frame-ancestors 'none'" });
+      return res.end(desktopPage());
+    }
+    if (req.method === 'GET' && url.pathname === '/desktop/manifest.json') {
+      res.writeHead(200, { 'Content-Type': 'application/manifest+json', 'Cache-Control': 'no-cache' });
+      return res.end(JSON.stringify({ name: 'Alice', short_name: 'Alice', start_url: '/desktop', display: 'standalone', background_color: '#05060F', theme_color: '#05060F' }));
+    }
+    if (url.pathname === '/desktop/pair' && req.method === 'POST') {
+      if (!config.secret) return send(res, 503, { error: 'Server is not configured.' });
+      if (!take('dpair:' + ip, 60)) return send(res, 429, { error: 'Too many pairing codes from this network today.' });
+      const p = startPairing();
+      return p ? send(res, 200, p) : send(res, 503, { error: 'Pairing is busy. Try again shortly.' });
+    }
+    if (url.pathname.startsWith('/desktop/pair/') && req.method === 'GET') {
+      const r = pairingResult(decodeURIComponent(url.pathname.slice('/desktop/pair/'.length)));
+      return r.status === 'paired' ? send(res, 200, { token: r.token }) : send(res, 202, { state: r.status });
+    }
+    if (url.pathname === '/desktop/events' && req.method === 'GET') {
+      const id = verifyDesktopToken(req.headers.authorization);
+      if (!id) return send(res, 401, { error: 'This computer is not paired.' });
+      const after = url.searchParams.get('after');
+      return waitForEvents(id, after === null || after === '' ? null : Number(after), res);
+    }
+
     if (req.method === 'POST' && url.pathname === '/v1/register') {
       if (!config.secret) return send(res, 503, { error: 'Server is not configured (SERVER_SECRET missing).' });
       if (!take('reg:' + ip, config.limits.registrationsPerIpPerDay)) return send(res, 429, { error: 'Too many new installs from this network today.' });
@@ -122,8 +151,23 @@ export const server = createServer(async (req, res) => {
     }
 
     // Everything below needs a valid install token.
-    const installId = verifyToken(req.headers.authorization);
+    // A paired desktop may talk to Alice for its install (respond, speak, transcribe) and nothing else.
+    const phoneId = verifyToken(req.headers.authorization);
+    const desktopId = phoneId ? null : verifyDesktopToken(req.headers.authorization);
+    const installId = phoneId ?? desktopId;
     if (!installId) return send(res, 401, { error: 'Not signed in. Reopen the app.' });
+    if (desktopId && !(req.method === 'POST' && ['/v1/respond', '/v1/speak', '/v1/transcribe'].includes(url.pathname))) return send(res, 403, { error: 'Not available on a paired computer.' });
+
+    if (req.method === 'POST' && url.pathname === '/v1/desktop/claim') {
+      if (!take('dclaim:' + installId, 20)) return send(res, 429, { error: 'Too many pairing attempts today.' });
+      const b = await body(req);
+      return claimPairing(b.code, installId) ? send(res, 200, { ok: true }) : send(res, 404, { error: 'That code didn’t match. Check the code on your computer; codes last 10 minutes.' });
+    }
+    if (req.method === 'POST' && url.pathname === '/v1/desktop/throw') {
+      if (!take('dthrow:' + installId, 300)) return send(res, 429, { error: 'Too many throws today.' });
+      return send(res, 200, throwToDesktop(installId, await body(req)));
+    }
+    if (req.method === 'POST' && url.pathname === '/v1/desktop/status') return send(res, 200, desktopStatus(installId));
 
     if (req.method === 'GET' && url.pathname === '/v1/status') {
       return send(res, 200, { usage: usageSnapshot(), routes: config.routes, models: config.models, search: config.searchModes, voices: config.voices, defaultVoice: config.defaultVoice, providers: Object.keys(PROVIDERS).filter(hasKey) });

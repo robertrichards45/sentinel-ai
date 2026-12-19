@@ -1,0 +1,82 @@
+// Desktop Alice: pairing, throwing a conversation, and what a desktop token may do.
+process.env.MOCK_PROVIDERS = 'true';
+process.env.SERVER_SECRET = 'test-secret-not-for-production-0123456789';
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+const { server } = await import('../src/index.mjs');
+const { issueToken } = await import('../src/auth.mjs');
+const { resetDesktop } = await import('../src/desktop.mjs');
+
+await new Promise((r) => server.listen(0, r));
+const base = `http://127.0.0.1:${server.address().port}`;
+const req = (method, p, b, token) => fetch(base + p, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: b === undefined ? undefined : JSON.stringify(b) });
+const phone = issueToken('desktop-test-install').token;
+const otherPhone = issueToken('someone-else-install').token;
+
+test.after(() => { resetDesktop(); server.close(); });
+
+async function pairDesktop(phoneToken = phone) {
+  const start = await (await req('POST', '/desktop/pair', {})).json();
+  assert.match(start.code, /^\d{6}$/);
+  assert.equal((await req('GET', '/desktop/pair/' + start.pairId)).status, 202);
+  assert.equal((await req('POST', '/v1/desktop/claim', { code: '000000' === start.code ? '111111' : '000000' }, phoneToken)).status, 404);
+  assert.equal((await req('POST', '/v1/desktop/claim', { code: start.code.slice(0, 3) + ' ' + start.code.slice(3) }, phoneToken)).status, 200);
+  const done = await req('GET', '/desktop/pair/' + start.pairId);
+  assert.equal(done.status, 200);
+  const { token } = await done.json();
+  assert.match(token, /^dsk\./);
+  assert.equal((await req('GET', '/desktop/pair/' + start.pairId)).status, 202, 'a token is handed out once');
+  assert.equal((await req('POST', '/v1/desktop/claim', { code: start.code }, phoneToken)).status, 404, 'a code works once');
+  return token;
+}
+
+test('the desktop page is served with a strict policy', async () => {
+  const r = await fetch(base + '/desktop');
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('content-type'), /text\/html/);
+  assert.match(r.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+  assert.match(await r.text(), /Swipe up on Alice/);
+});
+
+test('pairing gives the page a desktop token for that install only', async () => {
+  const desk = await pairDesktop();
+  assert.equal((await req('POST', '/v1/respond', { mode: 'general', system: 'x', text: 'hello' }, desk)).status, 200);
+  assert.equal((await req('POST', '/v1/desktop/throw', {}, desk)).status, 403, 'a computer cannot throw');
+  assert.equal((await req('POST', '/v1/desktop/claim', { code: '123456' }, desk)).status, 403, 'a computer cannot pair others');
+  assert.equal((await req('POST', '/v1/usage', {}, desk)).status, 403);
+  assert.equal((await req('GET', '/desktop/events?after=0', undefined, phone)).status, 401, 'a phone token is not a desktop token');
+  assert.equal((await req('GET', '/desktop/events?after=0', undefined, 'dsk.desktop-test-install.' + 'A'.repeat(43))).status, 401);
+});
+
+test('a throw reaches the waiting computer with the conversation, and only that install’s computer', async () => {
+  const desk = await pairDesktop();
+  const otherDesk = await pairDesktop(otherPhone);
+  const first = await (await req('GET', '/desktop/events', undefined, desk)).json();
+  assert.deepEqual(first.events, []);
+  assert.equal(first.cursor, 0);
+  const otherFirst = await (await req('GET', '/desktop/events', undefined, otherDesk)).json();
+  const waiting = req('GET', '/desktop/events?after=' + first.cursor, undefined, desk).then((r) => r.json());
+  const otherWaiting = req('GET', '/desktop/events?after=' + otherFirst.cursor, undefined, otherDesk);
+  await new Promise((r) => setTimeout(r, 50));
+  const status = await (await req('POST', '/v1/desktop/status', {}, phone)).json();
+  assert.equal(status.online, true);
+  const thrown = await (await req('POST', '/v1/desktop/throw', { system: 'You are Alice.', voice: 'not-a-voice', history: [{ role: 'user', text: 'plan my week' }, { role: 'assistant', text: 'Sure.' }, { role: 'x', text: '' }] }, phone)).json();
+  assert.equal(thrown.delivered, true);
+  const got = await waiting;
+  assert.equal(got.events.length, 1);
+  const e = got.events[0];
+  assert.equal(e.kind, 'throw');
+  assert.equal(e.system, 'You are Alice.');
+  assert.deepEqual(e.history, [{ role: 'user', text: 'plan my week' }, { role: 'assistant', text: 'Sure.' }]);
+  assert.notEqual(e.voice, 'not-a-voice');
+  const raced = await Promise.race([otherWaiting.then(() => 'answered'), new Promise((r) => setTimeout(() => r('still waiting'), 150))]);
+  assert.equal(raced, 'still waiting', 'the other install’s computer got nothing');
+});
+
+test('a throw with no computer open says so', async () => {
+  const lonely = issueToken('nobody-home-install').token;
+  const r = await (await req('POST', '/v1/desktop/throw', { history: [] }, lonely)).json();
+  assert.equal(r.delivered, false);
+  assert.equal(r.online, false);
+});

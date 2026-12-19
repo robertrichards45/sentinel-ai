@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#05060F">
+<title>Alice</title>
+<link rel="manifest" href="/desktop/manifest.json">
+<style>
+  :root { --ink:#EDE7FF; --sub:#9A93B8; --accent:#B07AFF; --light:#EBD4FF; --bg:#05060F; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); font:15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; overflow:hidden; }
+  body::before { content:""; position:fixed; inset:-20%; background:
+    radial-gradient(40% 35% at 15% 15%, rgba(98,65,174,.35), transparent 70%),
+    radial-gradient(35% 30% at 95% 55%, rgba(40,72,93,.3), transparent 70%); pointer-events:none; }
+  main { position:relative; height:100%; display:flex; flex-direction:column; align-items:center; padding:24px; gap:14px; }
+  #stage { position:relative; flex:0 0 auto; width:min(46vh, 80vw); aspect-ratio:1; margin-top:2vh; }
+  #orb { width:100%; height:100%; display:block; }
+  #stage.arrive { animation: arrive 900ms cubic-bezier(.2,.9,.25,1.15) both; }
+  #stage.away { opacity:.35; filter:saturate(.6); transform:scale(.82); transition:all .6s ease; }
+  @keyframes arrive {
+    0% { transform: translateY(70vh) scale(.25) rotate(-25deg); opacity:0; filter: blur(14px) brightness(2.2); }
+    60% { opacity:1; filter: blur(0) brightness(1.4); }
+    100% { transform: none; opacity:1; filter:none; }
+  }
+  .flash { position:fixed; inset:0; pointer-events:none; background: radial-gradient(circle at 50% 40%, rgba(176,122,255,.35), transparent 55%); opacity:0; }
+  .flash.on { animation: flash 900ms ease-out; }
+  @keyframes flash { 0%{opacity:0} 25%{opacity:1} 100%{opacity:0} }
+  #status { color:var(--sub); text-align:center; min-height:1.4em; letter-spacing:.02em; }
+  #code { font: 600 56px/1 ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing:.18em; color:var(--light); text-shadow:0 0 24px rgba(176,122,255,.6); }
+  .card { width:min(760px, 100%); background:rgba(255,255,255,.05); border:1px solid rgba(235,212,255,.12); border-radius:20px; backdrop-filter: blur(18px); padding:14px 16px; }
+  #log { flex:1 1 auto; overflow-y:auto; display:flex; flex-direction:column; gap:10px; min-height:0; }
+  .msg { max-width:85%; padding:10px 14px; border-radius:16px; white-space:pre-wrap; word-wrap:break-word; }
+  .you { align-self:flex-end; background:rgba(176,122,255,.22); }
+  .alice { align-self:flex-start; background:rgba(255,255,255,.07); }
+  .note { align-self:center; color:var(--sub); font-size:13px; }
+  form { display:flex; gap:8px; width:min(760px,100%); }
+  input[type=text] { flex:1; background:rgba(255,255,255,.06); color:var(--ink); border:1px solid rgba(235,212,255,.18); border-radius:14px; padding:12px 14px; font:inherit; outline:none; }
+  input[type=text]:focus { border-color: var(--accent); }
+  button { background:linear-gradient(135deg,#8C5BEA,#B07AFF); color:white; border:0; border-radius:14px; padding:0 16px; font:600 14px system-ui, sans-serif; cursor:pointer; min-height:44px; }
+  button.ghost { background:rgba(255,255,255,.08); color:var(--ink); }
+  button:disabled { opacity:.5; cursor:default; }
+  button.live { box-shadow:0 0 0 2px #F273CF, 0 0 18px rgba(242,115,207,.6); }
+  .hidden { display:none !important; }
+  .steps { color:var(--sub); text-align:center; max-width:520px; }
+  .steps b { color:var(--ink); }
+  .row { display:flex; gap:8px; justify-content:center; flex-wrap:wrap; }
+</style>
+</head>
+<body>
+<div class="flash" id="flash"></div>
+<main>
+  <div id="stage" class="away"><canvas id="orb"></canvas></div>
+  <div id="status">Starting…</div>
+
+  <section id="pairing" class="hidden" aria-live="polite" style="display:flex;flex-direction:column;align-items:center;gap:12px">
+    <div id="code">······</div>
+    <div class="steps">On your iPhone open <b>Alice → Settings → Desktop Alice</b> and enter this code. It works for 10 minutes.</div>
+  </section>
+
+  <section id="chat" class="card hidden" style="flex:1 1 auto;display:flex;flex-direction:column;gap:10px;min-height:0">
+    <div id="log" aria-live="polite"></div>
+  </section>
+  <form id="ask" class="hidden" autocomplete="off">
+    <input id="text" type="text" placeholder="Talk to Alice…" aria-label="Message to Alice">
+    <button type="button" id="mic" class="ghost" title="Speak">🎙</button>
+    <button type="button" id="mute" class="ghost" title="Voice on or off">🔊</button>
+    <button type="submit" id="send">Send</button>
+  </form>
+  <div class="row hidden" id="tools">
+    <button type="button" class="ghost" id="unpair">Unpair this computer</button>
+  </div>
+</main>
+<script>
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const KEY = 'alice.desktop.token';
+  const store = {
+    get: () => { try { return localStorage.getItem(KEY); } catch { return null; } },
+    set: (v) => { try { localStorage.setItem(KEY, v); } catch {} },
+    del: () => { try { localStorage.removeItem(KEY); } catch {} },
+  };
+  let token = store.get();
+  let session = null;            // {system, history, voice}
+  let cursor = null, polling = false, busy = false, voiceOn = true, state = 'idle';
+
+  // ---------- Orb: Alice's lit core inside turning rings (same colours as the phone) ----------
+  const COLORS = {
+    idle:      { body:[84,48,176],  light:[235,212,255], accent:[176,122,255], loop:60000 },
+    listening: { body:[99,48,184],  light:[255,207,250], accent:[245,115,207], loop:24000 },
+    thinking:  { body:[61,56,178],  light:[199,224,255], accent:[92,148,255],  loop:15000 },
+    speaking:  { body:[92,54,184],  light:[250,232,255], accent:[179,163,255], loop:36000 },
+  };
+  const cv = $('orb'), ctx = cv.getContext('2d');
+  const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+  let t0 = performance.now(), phase = 0, lastT = t0;
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function draw(now) {
+    const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+    if (cv.width !== w * dpr) { cv.width = w * dpr; cv.height = h * dpr; }
+    const C = COLORS[state];
+    if (!reduce) phase = (phase + (now - lastT) / C.loop) % 1;
+    lastT = now;
+    const breathe = 0.5 + 0.5 * Math.sin(now / (state === 'listening' ? 140 : state === 'speaking' ? 180 : 430));
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    const c = w / 2, r = w / 3 * (1 + 0.02 * breathe);
+    // glow
+    let g = ctx.createRadialGradient(c, c, r * 0.2, c, c, r * 1.45);
+    g.addColorStop(0, rgba(C.accent, 0.22)); g.addColorStop(1, rgba(C.accent, 0));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(c, c, r * 1.45, 0, 7); ctx.fill();
+    // core
+    const core = r * 0.6;
+    g = ctx.createRadialGradient(c - core * 0.3, c - core * 0.4, 0, c, c, core * 1.1);
+    g.addColorStop(0, rgba(C.light, 1)); g.addColorStop(0.45, rgba(C.accent, 1)); g.addColorStop(1, rgba(C.body.map(v => v * 0.35), 1));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(c, c, core, 0, 7); ctx.fill();
+    const stroke = (col, a, wf, cap = 'butt') => { ctx.strokeStyle = rgba(col, a); ctx.lineWidth = Math.max(0.75, r * wf); ctx.lineCap = cap; ctx.stroke(); };
+    // guides
+    ctx.beginPath(); ctx.arc(c, c, r * 0.88, 0, 7); ctx.moveTo(c + r * 0.72, c); ctx.arc(c, c, r * 0.72, 0, 7); stroke(C.light, 0.28, 0.008);
+    const spin = (k) => phase * Math.PI * 2 * k;
+    // outer dial
+    ctx.save(); ctx.translate(c, c); ctx.rotate(spin(1)); ctx.translate(-c, -c);
+    const ro = r * 1.16;
+    ctx.beginPath(); ctx.arc(c, c, ro, 0, 7); stroke(C.light, 0.35, 0.008);
+    ctx.beginPath();
+    for (let i = 0; i < 72; i++) { const a = i / 72 * Math.PI * 2, len = i % 6 === 0 ? r * 0.09 : r * 0.04;
+      ctx.moveTo(c + Math.cos(a) * ro, c + Math.sin(a) * ro); ctx.lineTo(c + Math.cos(a) * (ro - len), c + Math.sin(a) * (ro - len)); }
+    stroke(C.light, 0.6, 0.012, 'round'); ctx.restore();
+    // segments
+    ctx.save(); ctx.translate(c, c); ctx.rotate(spin(-3)); ctx.translate(-c, -c);
+    const seg = () => { ctx.beginPath(); for (const [a, b] of [[-20, 78], [82, 34], [138, 104], [268, 56]]) { const s = a * Math.PI / 180; ctx.moveTo(c + Math.cos(s) * r * 0.99, c + Math.sin(s) * r * 0.99); ctx.arc(c, c, r * 0.99, s, (a + b) * Math.PI / 180); } };
+    seg(); ctx.shadowColor = rgba(C.accent, 0.8); ctx.shadowBlur = r * 0.08; stroke(C.accent, 0.55 + 0.45 * breathe, 0.045); ctx.shadowBlur = 0; ctx.restore();
+    // dashes
+    ctx.save(); ctx.translate(c, c); ctx.rotate(spin(5)); ctx.translate(-c, -c);
+    ctx.beginPath();
+    for (let i = 0; i < 40; i++) if (i % 10 !== 9) { const s = i * 9 * Math.PI / 180; ctx.moveTo(c + Math.cos(s) * r * 0.8, c + Math.sin(s) * r * 0.8); ctx.arc(c, c, r * 0.8, s, s + 5 * Math.PI / 180); }
+    stroke(C.light, 1, 0.022, 'round'); ctx.restore();
+    requestAnimationFrame(draw);
+  }
+  requestAnimationFrame(draw);
+  const setState = (s) => { state = s; };
+
+  // ---------- helpers ----------
+  const show = (id, on) => $(id).classList.toggle('hidden', !on);
+  const status = (t) => { $('status').textContent = t; };
+  const add = (cls, text) => { const d = document.createElement('div'); d.className = 'msg ' + cls; d.textContent = text; $('log').appendChild(d); $('log').scrollTop = 1e9; return d; };
+  async function api(path, opts = {}) {
+    const r = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(opts.headers || {}) } });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 401) { const e = new Error('unpaired'); e.unpaired = true; throw e; }
+    if (!r.ok && r.status !== 202) throw new Error(j.error || ('Request failed (' + r.status + ')'));
+    return { status: r.status, ...j };
+  }
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  // ---------- sound ----------
+  let audioCtx = null;
+  function whoosh() {
+    try {
+      audioCtx ??= new AudioContext();
+      const t = audioCtx.currentTime, o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = 'sine'; o.frequency.setValueAtTime(180, t); o.frequency.exponentialRampToValueAtTime(880, t + 0.5);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.18, t + 0.12); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.7);
+      o.connect(g).connect(audioCtx.destination); o.start(t); o.stop(t + 0.75);
+    } catch {}
+  }
+  let speaking = null;
+  async function say(text) {
+    if (!voiceOn || !text || !session) return;
+    try {
+      setState('speaking');
+      const j = await api('/v1/speak', { method: 'POST', body: JSON.stringify({ text: text.slice(0, 2500), voice: session.voice }) });
+      speaking?.pause();
+      const a = new Audio('data:' + j.mime + ';base64,' + j.audioBase64);
+      speaking = a;
+      await new Promise((res) => { a.onended = res; a.onerror = res; a.play().catch(res); });
+    } catch { /* voice is a bonus; the text is on screen */ }
+    finally { if (state === 'speaking') setState('idle'); }
+  }
+
+  // ---------- pairing ----------
+  async function pair() {
+    show('pairing', true); show('chat', false); show('ask', false); show('tools', false);
+    $('stage').className = 'away';
+    status('Pair this computer with Alice on your iPhone');
+    for (;;) {
+      let p;
+      try { p = await api('/desktop/pair', { method: 'POST', body: '{}' }); }
+      catch (e) { status('Can’t reach Alice’s server. Retrying…'); await sleep(5000); continue; }
+      $('code').textContent = p.code.slice(0, 3) + ' ' + p.code.slice(3);
+      while (Date.now() < p.expiresAt) {
+        await sleep(2000);
+        let r; try { r = await api('/desktop/pair/' + encodeURIComponent(p.pairId)); } catch { continue; }
+        if (r.status === 200 && r.token) { token = r.token; store.set(token); return; }
+        if (r.state === 'expired') break;
+      }
+    }
+  }
+
+  // ---------- waiting for a throw ----------
+  function waiting() {
+    show('pairing', false); show('tools', true);
+    if (!session) { show('chat', false); show('ask', false); $('stage').className = 'away';
+      status('Ready. Swipe up on Alice’s orb on your iPhone to throw her here.'); }
+  }
+  async function poll() {
+    if (polling) return; polling = true;
+    let fails = 0;
+    while (token) {
+      try {
+        const r = await api('/desktop/events' + (cursor === null ? '' : '?after=' + cursor));
+        fails = 0;
+        if (typeof r.cursor === 'number') cursor = r.cursor;
+        for (const e of r.events || []) { cursor = Math.max(cursor, e.id); if (e.kind === 'throw') arrive(e); }
+      } catch (e) {
+        if (e.unpaired) { token = null; store.del(); polling = false; await pair(); waiting(); return poll(); }
+        fails++; status('Reconnecting to Alice…'); await sleep(Math.min(30000, 1500 * fails));
+        if (!session) waiting();
+      }
+    }
+    polling = false;
+  }
+
+  function arrive(e) {
+    session = { system: e.system, history: e.history || [], voice: e.voice };
+    $('log').innerHTML = '';
+    const recent = session.history.slice(-4);
+    if (recent.length) { add('note', 'Picked up from your iPhone'); for (const h of recent) add(h.role === 'assistant' ? 'alice' : 'you', h.text); }
+    show('chat', true); show('ask', true);
+    const st = $('stage'); st.className = ''; void st.offsetWidth; st.className = 'arrive';
+    const f = $('flash'); f.className = 'flash'; void f.offsetWidth; f.className = 'flash on';
+    whoosh();
+    status('Alice is here');
+    window.focus();
+    const hello = recent.length ? 'I’m here. Let’s keep going.' : 'I’m here. What can I do for you?';
+    add('alice', hello);
+    session.history.push({ role: 'assistant', text: hello });
+    setTimeout(() => say(hello), 650);
+    $('text').focus();
+  }
+
+  // ---------- conversation ----------
+  async function ask(text) {
+    text = text.trim();
+    if (!text || busy || !session) return;
+    busy = true; $('send').disabled = true;
+    add('you', text);
+    const pending = add('alice', '…');
+    setState('thinking'); status('Thinking…');
+    try {
+      const j = await api('/v1/respond', { method: 'POST', body: JSON.stringify({
+        mode: 'general', system: session.system, history: session.history.slice(-20), text,
+        tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      }) });
+      const reply = plain(j.text);
+      pending.textContent = reply;
+      session.history.push({ role: 'user', text }, { role: 'assistant', text: reply });
+      status('Alice is here');
+      setState('idle');
+      await say(reply);
+    } catch (e) {
+      if (e.unpaired) { pending.textContent = 'This computer is no longer paired.'; token = null; store.del(); location.reload(); return; }
+      pending.textContent = 'Sorry, I couldn’t answer that: ' + e.message;
+      setState('idle'); status('Alice is here');
+    } finally { busy = false; $('send').disabled = false; }
+  }
+  // Answers are plain text here, but tolerate a JSON {reply} if a prompt slips through.
+  function plain(t) {
+    if (typeof t !== 'string') return '';
+    const s = t.trim();
+    if (s.startsWith('{')) { try { const j = JSON.parse(s); if (typeof j.reply === 'string') return j.reply; if (typeof j.text === 'string') return j.text; } catch {} }
+    return s;
+  }
+  $('ask').addEventListener('submit', (ev) => { ev.preventDefault(); const v = $('text').value; $('text').value = ''; ask(v); });
+  $('mute').addEventListener('click', () => { voiceOn = !voiceOn; $('mute').textContent = voiceOn ? '🔊' : '🔇'; if (!voiceOn) speaking?.pause(); });
+
+  // Speech to text with the browser's own recogniser (Edge and Chrome).
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) $('mic').classList.add('hidden');
+  let rec = null;
+  $('mic').addEventListener('click', () => {
+    if (rec) { rec.stop(); return; }
+    rec = new SR(); rec.lang = navigator.language || 'en-US'; rec.interimResults = true; rec.continuous = false;
+    speaking?.pause();
+    $('mic').classList.add('live'); setState('listening'); status('Listening…');
+    let finalText = '';
+    rec.onresult = (e) => { let interim = ''; for (const r of e.results) { if (r.isFinal) finalText = r[0].transcript; else interim += r[0].transcript; } $('text').value = finalText || interim; };
+    rec.onend = () => { $('mic').classList.remove('live'); rec = null; if (state === 'listening') setState('idle'); status('Alice is here'); const v = $('text').value; $('text').value = ''; if (v.trim()) ask(v); };
+    rec.onerror = () => {};
+    rec.start();
+  });
+
+  $('unpair').addEventListener('click', () => { if (!confirm('Unpair this computer? You can pair it again with a new code.')) return; token = null; store.del(); location.reload(); });
+
+  // ---------- start ----------
+  (async () => {
+    if (!token) await pair();
+    waiting();
+    poll();
+  })();
+})();
+</script>
+</body>
+</html>
