@@ -212,6 +212,12 @@ async function run(a, host) {
       await host.pointer(p);
       return { ok: true, text: type === 'point' ? `Showing ${p.label || 'the spot'} on screen.` : 'Caption shown.' };
     }
+    if (type === 'cursor_speed') {
+      const sp = String(a.speed ?? '').toLowerCase();
+      if (!host.input.setCursorSpeed?.(sp)) return { ok: false, text: 'Speeds: instant, fast, normal or slow.' };
+      host.saveCursorSpeed?.(sp);
+      return { ok: true, text: `Mouse speed set to ${sp}.` };
+    }
     if (type === 'find_program') return require('./system').findProgram(a.query);
     if (type === 'install_program') return require('./system').installProgram(a.id, a.confirmed);
     if (type === 'pc_health') return require('./system').pcHealth();
