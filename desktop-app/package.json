@@ -1,0 +1,33 @@
+{
+  "name": "alice-desktop",
+  "productName": "Alice",
+  "version": "1.0.0",
+  "description": "Alice for Windows: catches Alice when you throw her from your iPhone, and can work your PC.",
+  "main": "src/main.js",
+  "private": true,
+  "author": "Robert Richards",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "dist": "electron-builder --win nsis --publish never"
+  },
+  "build": {
+    "appId": "com.robert.alice.desktop",
+    "productName": "Alice",
+    "files": ["src/**/*", "build/icon.png"],
+    "win": { "target": "nsis", "icon": "build/icon.png" },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Alice",
+      "artifactName": "Alice-Setup-${version}.exe"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  }
+}

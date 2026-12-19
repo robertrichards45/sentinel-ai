@@ -48,3 +48,7 @@ dist-check/
 
 # Public certificate that verifies over-the-air updates (the private key lives only in GitHub secrets)
 !ota/certificate.pem
+
+# Alice for Windows build output
+/desktop-app/node_modules
+/desktop-app/dist
