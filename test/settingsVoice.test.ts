@@ -22,3 +22,11 @@ test('the clock setting changes how times are written', () => {
   setClockFormat('24'); assert.equal(clockTime(new Date(2026, 0, 5, 0, 30)), '00:30');
   setClockFormat('');
 });
+
+test('the live tool lists every setting Alice can change', async () => {
+  const { readFileSync } = await import('node:fs');
+  const live = readFileSync(new URL('../src/live.ts', import.meta.url), 'utf8');
+  const { VOICE_SETTING_NAMES } = await import('../src/settingsVoiceCore');
+  const line = live.split('\n').find((l) => l.includes("name: 'change_setting'")) ?? '';
+  for (const n of VOICE_SETTING_NAMES) assert.ok(line.includes(n), n);
+});

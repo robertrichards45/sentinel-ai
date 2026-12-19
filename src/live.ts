@@ -36,7 +36,6 @@ import type { ConversationSource } from './recallCore';
 import { explicitMemoryFact } from './actionApprovalCore';
 import { explicitNamesList } from './rosterCore';
 import { VOICE_STYLES, setLiveSpeaker } from './voice';
-import { VOICE_SETTING_NAMES } from './settingsVoiceCore';
 
 export type LiveState = 'off' | 'connecting' | 'listening' | 'thinking' | 'speaking' | 'error';
 export type LiveLine = { who: 'you' | 'alice' | 'done'; text: string; t: number };
@@ -83,7 +82,7 @@ const TOOLS = [
   { name: 'names_save', description: 'Save names for a regular work shift, RSVP list, or any group. Names alone are enough for the default My shift list. Use the named group or event as label when provided. Date is optional and only for a date-specific list. Ask only for missing names or which list if the intent is unclear. Use append for explicit additions.', parameters: { type:'OBJECT', properties:{
     names:{type:'ARRAY',items:{type:'STRING'}}, label:{type:'STRING'}, date:{type:'STRING'}, append:{type:'BOOLEAN'},
   }, required:['names'] } },
-  { name: 'change_setting', description: `Change one of Alice's own settings when the user asks (e.g. "use military time", "talk faster", "turn off Hey Alice"). setting is one of: ${VOICE_SETTING_NAMES.join(', ')}. value is what they asked for, e.g. "24" for the clock, "off", "short", "faster". Other settings: tell them where to find them in Settings.`, parameters: { type:'OBJECT', properties:{
+  { name: 'change_setting', description: 'Change one of Alice’s own settings when the user asks (e.g. "use military time", "talk faster", "turn off Hey Alice"). setting is one of: clock, answer_length, personality, speaking_speed, recap_hour, translate_to, hey_alice, live_conversation, daily_heads_up, welcome_back, evening_recap, noise_filter, hide_camera_preview, memory, privacy_mode. value is what they asked for, e.g. "24" for the clock, "off", "short", "faster". Other settings: tell them where to find them in Settings.', parameters: { type:'OBJECT', properties:{
     setting:{type:'STRING'}, value:{type:'STRING'},
   }, required:['setting','value'] } },
   { name: 'names_list', description: 'Look up who will be at work, who is on the shift, who RSVP’d, or who is in a saved group. ALWAYS call this before answering who is working or on shift; never answer that from memory. For work questions (default My shift, today unless specified) it returns the saved lineup, the work roster, the regular crew AND that day’s calendar together: answer from all of it in one complete reply. Use the group or event name as label for other lists. Distinguish a dated lineup from the regular crew.', parameters: { type:'OBJECT', properties:{
