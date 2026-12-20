@@ -1,7 +1,7 @@
 /** System check: every tool Alice's live voice can call, and every action the typed/offline paths can produce,
  *  is validated (intents.ts) and handled (actions.ts); every capability example is reachable. */
 import { readFileSync } from 'fs';
-const src = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
+const src = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const live = src('live.ts'), intents = src('intents.ts'), actions = src('actions.ts'), offline = src('offlineCore.ts');
 const tools = [...live.matchAll(/\{\s*name:\s*'([a-z_0-9]+)'/g)].map((m) => m[1]);
 const iCases = new Set([...intents.matchAll(/case '([a-z_0-9]+)'/g)].map((m) => m[1]));

@@ -54,6 +54,12 @@
   body.host #status { font-size:13px; }
   body.host .card { padding:10px 12px; border-radius:16px; }
   body.host #code { font-size:40px; }
+  #nav { display:flex; gap:4px; width:min(760px,100%); flex-wrap:wrap; justify-content:center; }
+  #nav button { min-height:30px; padding:0 10px; font-size:12px; border-radius:10px; }
+  #nav button.active { background:linear-gradient(135deg,#8C5BEA,#B07AFF); color:#fff; }
+  #panelView { flex:1 1 auto; overflow-y:auto; display:flex; flex-direction:column; gap:8px; min-height:0; font-size:13px; }
+  .kv { display:flex; justify-content:space-between; gap:8px; padding:6px 8px; border-radius:10px; background:rgba(255,255,255,.05); }
+  .pill { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; background:rgba(176,122,255,.2); color:var(--light); }
 </style>
 </head>
 <body>
@@ -63,6 +69,14 @@
   <div id="head"><b>ALICE</b><span class="sp"></span><button type="button" class="ghost" id="toPhone" title="Send Alice to your phone">📱 Phone</button><button type="button" class="ghost" id="stopAll" title="Stop everything">■ Stop</button><button type="button" class="ghost" id="closeP" title="Hide">✕</button></div>
   <div id="stage" class="away"></div>
   <div id="status">Starting…</div>
+  <div id="nav" class="hidden">
+    <button type="button" class="ghost active" data-tab="talk">Talk</button>
+    <button type="button" class="ghost" data-tab="approvals">Approvals</button>
+    <button type="button" class="ghost" data-tab="usage">AI Usage</button>
+    <button type="button" class="ghost" data-tab="gov">Governance</button>
+    <button type="button" class="ghost" data-tab="sync">Sync</button>
+    <button type="button" class="ghost" data-tab="diag">Diagnostics</button>
+  </div>
   <div id="soundHint" class="hidden steps">Click anywhere in this window so Alice can talk out loud.</div>
 
   <section id="pairing" class="hidden" aria-live="polite" style="display:flex;flex-direction:column;align-items:center;gap:12px">
@@ -73,6 +87,7 @@
   <section id="chat" class="card hidden" style="flex:1 1 auto;display:flex;flex-direction:column;gap:10px;min-height:0">
     <div id="tasks" aria-label="Tasks" style="display:none"></div>
     <div id="log" aria-live="polite"></div>
+    <div id="panelView" class="hidden"></div>
   </section>
   <form id="ask" class="hidden" autocomplete="off">
     <input id="text" type="text" placeholder="Talk to Alice…" aria-label="Message to Alice">
@@ -325,7 +340,7 @@
 
   // ---------- waiting for a throw ----------
   function waiting() {
-    show('pairing', false); show('tools', true);
+    show('pairing', false); show('tools', true); show('nav', true);
     if (!session) { show('chat', true); show('ask', true); $('stage').className = 'away';
       status(host ? 'Ready. Throw Alice here from your iPhone, or just talk to her.' : 'Ready. Swipe up on Alice’s orb on your iPhone to throw her here.'); }
   }
@@ -351,6 +366,18 @@
             add('alice', 'From your iPhone: ' + String(e.goal || '').slice(0, 200)); trace('task from the phone: ' + r.slice(0, 60));
           }
           else if (e.kind === 'active' && e.device === 'phone') { setHere(false); endConversation('Alice is on your phone now. Flick the orb up to bring her here.'); }
+          else if (e.kind === 'command' && e.cmdId) {
+            let res = { cmdId: e.cmdId, ok: false, text: 'Not supported.' };
+            try {
+              if (e.command === 'emergency_stop') { haltEverything(); res = { cmdId: e.cmdId, ok: true, text: 'All desktop tasks and voice stopped.' }; }
+              else if (e.command === 'status') { res = { cmdId: e.cmdId, ok: true, text: describeTasks() }; }
+              else if (e.command === 'screenshot' && host) {
+                const shot = await host.act({ type: 'screenshot' });
+                res = { cmdId: e.cmdId, ok: !!shot?.ok, text: shot?.text || 'Failed', imageBase64: shot?.imageBase64 };
+              }
+            } catch (err) { res = { cmdId: e.cmdId, ok: false, text: String(err?.message || err).slice(0, 200) }; }
+            api('/desktop/command-result', { method: 'POST', body: JSON.stringify(res) }).catch(() => {});
+          }
         }
       } catch (e) {
         if (e.unpaired) { token = null; store.del(); polling = false; await pair(); waiting(); return poll(); }
@@ -1198,6 +1225,101 @@ Rules: never type passwords or one-time codes; if a sign-in is needed, fail with
   $('mic').addEventListener('click', () => { if (convo.on) endConversation(); else startConversation(); });
 
   $('unpair').addEventListener('click', () => { if (!confirm('Unpair this computer? You can pair it again with a new code.')) return; token = null; store.del(); location.reload(); });
+
+  // ---------- compact panel navigation views ----------
+  let activeTab = 'talk';
+  async function renderTab(tab) {
+    activeTab = tab;
+    document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+    const isTalk = tab === 'talk';
+    show('log', isTalk); show('ask', isTalk);
+    $('tasks').style.display = isTalk && $('tasks').children.length ? '' : 'none';
+    show('panelView', !isTalk);
+    if (isTalk) return;
+    const pv = $('panelView');
+    pv.innerHTML = '<div class="note">Loading…</div>';
+    try {
+      if (tab === 'approvals') {
+        const g = host ? await host.governance() : null;
+        const list = g?.approvals || [];
+        pv.innerHTML = list.length ? '' : '<div class="note">No approval requests.</div>';
+        for (const a of list.slice(0, 15)) {
+          const box = document.createElement('div'); box.className = 'card';
+          const hdr = document.createElement('div'); hdr.className = 'kv';
+          hdr.innerHTML = `<b>${a.action.replace(/</g,'&lt;')}</b><span class="pill">${a.status}</span>`;
+          const meta = document.createElement('div'); meta.style.color = 'var(--sub)';
+          meta.textContent = `${a.app || 'System'} · ${a.impact} · ${a.reason}`;
+          box.append(hdr, meta);
+          if (a.status === 'pending' && host) {
+            const row = document.createElement('div'); row.className = 'row'; row.style.marginTop = '6px';
+            [['approved_once','Approve once'],['approved_policy','Always allow'],['denied','Deny']].forEach(([dec, lbl]) => {
+              const btn = document.createElement('button'); btn.type = 'button'; btn.className = dec === 'denied' ? 'ghost' : '';
+              btn.textContent = lbl; btn.onclick = async () => { await host.governanceResolve(a.id, dec); renderTab('approvals'); };
+              row.appendChild(btn);
+            });
+            box.appendChild(row);
+          }
+          pv.appendChild(box);
+        }
+      } else if (tab === 'usage') {
+        const b = await api('/v1/budget');
+        pv.innerHTML = `
+          <div class="kv"><span>Today</span><b>$${b.daily.usd.toFixed(4)} (${b.daily.calls} calls)</b></div>
+          <div class="kv"><span>This week</span><b>$${b.weekly.usd.toFixed(4)} (${b.weekly.calls} calls)</b></div>
+          <div class="kv"><span>This month</span><b>$${b.monthly.usd.toFixed(4)} (${b.monthly.calls} calls)</b></div>
+          <div class="kv"><span>Emergency Stop</span><b>${b.limits.emergencyStop ? 'ACTIVE' : 'Off'}</b></div>
+          <div class="note">By Provider (month): ${Object.entries(b.byProvider || {}).map(([k,v]) => `${k}: $${v.usd.toFixed(4)} (${v.calls})`).join(' · ') || 'none'}</div>
+          <div class="note">By Project (month): ${Object.entries(b.byProject || {}).map(([k,v]) => `${k}: $${v.usd.toFixed(4)}`).join(' · ') || 'none'}</div>`;
+      } else if (tab === 'gov') {
+        const g = host ? await host.governance() : null;
+        if (!g) { pv.innerHTML = '<div class="note">Governance controls require Alice for Windows.</div>'; return; }
+        pv.innerHTML = `
+          <div class="kv"><span>Autonomy Level</span><span class="pill">Level ${g.autonomy}</span></div>
+          <div class="row" id="autRow"></div>
+          <div class="kv"><span>Privacy Modes</span><span></span></div>
+          <div class="row" id="privRow"></div>
+          <div class="kv"><span>Recent Audit (${g.audit.length})</span><span></span></div>`;
+        const autRow = pv.querySelector('#autRow');
+        [1,2,3,4,5].forEach((lvl) => {
+          const btn = document.createElement('button'); btn.type = 'button'; btn.className = g.autonomy === lvl ? '' : 'ghost';
+          btn.textContent = String(lvl); btn.onclick = async () => { await host.governanceUpdate({ autonomy: lvl }); renderTab('gov'); };
+          autRow.appendChild(btn);
+        });
+        const privRow = pv.querySelector('#privRow');
+        [['fullPrivacy','Full Privacy'],['localOnly','Local Only'],['dnd','DND'],['meeting','Meeting'],['gaming','Gaming'],['presentation','Presentation']].forEach(([k, lbl]) => {
+          const btn = document.createElement('button'); btn.type = 'button'; btn.className = g.privacy[k] ? '' : 'ghost';
+          btn.textContent = lbl; btn.onclick = async () => { await host.governanceUpdate({ privacy: { [k]: !g.privacy[k] } }); renderTab('gov'); };
+          privRow.appendChild(btn);
+        });
+        for (const au of (g.audit || []).slice(0, 10)) {
+          const row = document.createElement('div'); row.className = 'kv';
+          row.innerHTML = `<span>[${au.category}] ${au.action.replace(/</g,'&lt;')}</span><span class="pill">${au.outcome}</span>`;
+          pv.appendChild(row);
+        }
+      } else if (tab === 'sync') {
+        const s = await api('/v1/sync');
+        const b = s.buckets || {};
+        pv.innerHTML = `
+          <div class="kv"><span>Sync Revision</span><b>#${s.revision || 0}</b></div>
+          <div class="kv"><span>Synced Memory Facts</span><b>${(b.memory || []).length}</b></div>
+          <div class="kv"><span>Synced Notes</span><b>${(b.notes || []).length}</b></div>
+          <div class="kv"><span>Synced Assignments</span><b>${(b.assignments || []).length}</b></div>
+          <div class="kv"><span>Synced Projects</span><b>${(b.projects || []).length}</b></div>`;
+      } else if (tab === 'diag') {
+        const h = await fetch('/health').then((r) => r.json()).catch(() => ({ ok: false }));
+        const st = host ? await host.settings().catch(() => null) : null;
+        pv.innerHTML = `
+          <div class="kv"><span>Server Health</span><span class="pill">${h.ok ? 'OK' : 'Error'}</span></div>
+          <div class="kv"><span>Providers</span><b>${(h.providers || []).join(', ') || 'none'}</b></div>
+          <div class="kv"><span>Wake Word</span><b>${st?.wakeWord ? 'Ready (' + st.wakePhrase + ')' : 'Off / Unavailable'}</b></div>
+          <div class="kv"><span>Mic Muted</span><b>${st?.micMuted ? 'Yes' : 'No'}</b></div>
+          <div class="kv"><span>Screen Aware</span><b>${st?.screenAware ? 'Yes' : 'No'}</b></div>`;
+      }
+    } catch (err) {
+      pv.innerHTML = `<div class="note">${String(err?.message || err)}</div>`;
+    }
+  }
+  document.querySelectorAll('#nav button').forEach((b) => b.addEventListener('click', () => renderTab(b.dataset.tab)));
 
   // ---------- start ----------
   (async () => {

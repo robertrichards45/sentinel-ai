@@ -45,12 +45,15 @@ export function verifyDesktopToken(header) {
   const t = header.replace(/^Bearer\s+/i, '');
   const m = /^dsk\.([A-Za-z0-9_-]{8,64})\.([A-Za-z0-9_-]{43})$/.exec(t);
   if (!m) return null;
+  if (revokedInstalls.has(m[1])) return null;
   const mac = Buffer.from(m[2]), want = Buffer.from(sign(m[1]));
   return mac.length === want.length && timingSafeEqual(mac, want) ? m[1] : null;
 }
 
 const pairs = new Map();   // pairId -> {code, expiresAt, token?}
 const desktopTaskLists = new Map(); // installId -> {tasks, at}  memory only
+const revokedInstalls = new Map(); // installId -> revokedAt (blocks old desktop tokens until re-paired)
+const remoteCmdResults = new Map(); // installId -> Map<cmdId, {at, ok, text, imageBase64?}>
 const contexts = new Map(); // installId -> {text, at}  phone summary for the computer (memory only)
 const CONTEXT_TTL_MS = 12 * 60 * 60 * 1000;
 const setups = new Map();  // setup code -> {installId, expiresAt, claimed}
@@ -99,6 +102,7 @@ export function claimSetup(code, now = Date.now()) {
   const s = validSetupCode(code) ? setups.get(code) : undefined;
   if (!s || s.claimed) return null;
   s.claimed = true;
+  revokedInstalls.delete(s.installId);
   setWhere(s.installId, 'desktop', now);
   return issueDesktopToken(s.installId);
 }
@@ -118,6 +122,7 @@ export function claimPairing(code, installId) {
   const pairId = codes.get(c);
   const p = pairId ? pairs.get(pairId) : undefined;
   if (!p || p.token) return false;
+  revokedInstalls.delete(installId);
   p.token = issueDesktopToken(installId);
   return true;
 }
@@ -268,5 +273,62 @@ export function desktopPage() {
 /** Lets an open desktop page notice a newer version and reload itself while idle. */
 export function desktopPageVersion() { desktopPage(); return pageVersion; }
 
+export function listDesktopDevices(installId, now = Date.now()) {
+  const b = boxes.get(installId);
+  if (!b || revokedInstalls.has(installId)) return [];
+  const online = b.waiters.size > 0 || now - (b.lastSeen || 0) < ONLINE_MS;
+  return [{ id: 'desktop-primary', name: 'Windows Desktop', platform: 'windows', online, lastSeen: b.lastSeen || null, active: aliceIsOn(installId) === 'desktop' }];
+}
+
+export function revokeDesktopDevice(installId, now = Date.now()) {
+  revokedInstalls.set(installId, now);
+  setWhere(installId, 'phone', now);
+  const b = boxes.get(installId);
+  if (b) {
+    for (const w of [...b.waiters]) finish(b, w);
+    boxes.delete(installId);
+  }
+  return { ok: true, revokedAt: now };
+}
+
+const ALLOWED_REMOTE_CMDS = new Set(['screenshot', 'emergency_stop', 'status']);
+export function sendRemoteCommand(installId, command, now = Date.now()) {
+  sweep(now);
+  const cmd = cleanText(command, 40).trim();
+  if (!ALLOWED_REMOTE_CMDS.has(cmd)) return { ok: false, error: 'Unsupported remote command.' };
+  if (!boxes.has(installId)) return { ok: false, error: 'No computer is paired yet.' };
+  const b = box(installId);
+  const cmdId = randomBytes(8).toString('hex');
+  b.events.push({ id: b.nextId++, kind: 'command', cmdId, command: cmd, at: now });
+  b.events = b.events.slice(-10);
+  const delivered = b.waiters.size;
+  for (const w of [...b.waiters]) finish(b, w);
+  return { ok: true, cmdId, delivered: delivered > 0, online: desktopStatus(installId, now).online };
+}
+
+export function postRemoteCommandResult(installId, body, now = Date.now()) {
+  const cmdId = cleanText(body?.cmdId, 40).trim();
+  if (!cmdId) return { ok: false };
+  let map = remoteCmdResults.get(installId);
+  if (!map) { map = new Map(); remoteCmdResults.set(installId, map); }
+  map.set(cmdId, {
+    cmdId,
+    at: now,
+    ok: !!body?.ok,
+    text: cleanText(body?.text, 2000),
+    imageBase64: typeof body?.imageBase64 === 'string' && body.imageBase64.length <= 2_000_000 ? body.imageBase64 : undefined,
+  });
+  if (map.size > 20) {
+    const oldest = map.keys().next().value;
+    map.delete(oldest);
+  }
+  return { ok: true };
+}
+
+export function getRemoteCommandResult(installId, cmdId) {
+  const map = remoteCmdResults.get(installId);
+  return map?.get(String(cmdId || '')) ?? null;
+}
+
 /** Test hook. */
-export function resetDesktop() { desktopTaskLists.clear(); contexts.clear(); setups.clear(); where.clear(); phoneBoxes.clear(); pairs.clear(); codes.clear(); for (const b of boxes.values()) for (const w of [...b.waiters]) finish(b, w); boxes.clear(); }
+export function resetDesktop() { desktopTaskLists.clear(); revokedInstalls.clear(); remoteCmdResults.clear(); contexts.clear(); setups.clear(); where.clear(); phoneBoxes.clear(); pairs.clear(); codes.clear(); for (const b of boxes.values()) for (const w of [...b.waiters]) finish(b, w); boxes.clear(); }

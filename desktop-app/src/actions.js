@@ -253,8 +253,16 @@ async function run(a, host) {
       return { ok: true, text: 'Typed it into the window you were using.' };
     }
     if (type === 'screenshot') {
-      const jpeg = await host.screenshot();
+      const jpeg = await host.screenshot(a.display);
       return jpeg ? { ok: true, text: 'Took a picture of the screen.', imageBase64: jpeg } : { ok: false, text: 'Couldn’t capture the screen.' };
+    }
+    if (type === 'media_key') {
+      const MAP = { play_pause: 0xB3, next: 0xB0, prev: 0xB1, mute: 0xAD, vol_down: 0xAE, vol_up: 0xAF };
+      const vk = MAP[String(a.op || '').toLowerCase()];
+      if (!vk) return { ok: false, text: 'Unknown media key. Use play_pause, next, prev, mute, vol_up, vol_down.' };
+      if (!host.input?.key) return { ok: false, text: 'Media key input not available.' };
+      await host.input.key([vk]);
+      return { ok: true, text: `Media ${a.op} sent.` };
     }
     if (type === 'list_windows') {
       const wins = (await host.input.windows()).filter((w) => !/^(alice|electron)$/i.test(w.process));

@@ -21,7 +21,11 @@ import { config, costUsd } from './config.mjs';
 import { issueToken, verifyToken, take,takeTogether, usageSnapshot,recordAnswerUsage,installUsage } from './auth.mjs';
 import * as gemini from './providers/gemini.mjs';
 import * as openai from './providers/openai.mjs';
+import * as anthropic from './providers/anthropic.mjs';
+import * as ollama from './providers/ollama.mjs';
 import * as mock from './providers/mock.mjs';
+import { createBudgetStore } from './budgetStore.mjs';
+import { createSyncStore } from './sync.mjs';
 import { readPage, findPlaces } from './reader.mjs';
 import { createOta } from './ota.mjs';
 
@@ -41,12 +45,14 @@ function setupPage(code, live) {
 main{max-width:520px;padding:32px}h1{font-size:28px;margin:0 0 8px}.btn{display:inline-block;margin:18px 0;padding:14px 22px;border-radius:14px;background:linear-gradient(135deg,#8C5BEA,#B07AFF);color:#fff;text-decoration:none;font-weight:600}
 .dim{color:#A9A3C9;font-size:14px}li{margin:6px 0}</style></head><body><main>${body}</main></body></html>`;
 }
-import { startPairing, pairingResult, claimPairing, throwToDesktop, waitForEvents, desktopStatus, desktopPage, desktopPageVersion, startSetup, setupLive, claimSetup, validSetupCode, setPhoneContext, phoneContext, sendTaskToDesktop, setDesktopTasks, desktopTasks, verifyDesktopToken, backToPhone, phoneInbox, claimAlice } from './desktop.mjs';
+import { startPairing, pairingResult, claimPairing, throwToDesktop, waitForEvents, desktopStatus, desktopPage, desktopPageVersion, startSetup, setupLive, claimSetup, validSetupCode, setPhoneContext, phoneContext, sendTaskToDesktop, setDesktopTasks, desktopTasks, verifyDesktopToken, backToPhone, phoneInbox, claimAlice, listDesktopDevices, revokeDesktopDevice, sendRemoteCommand, postRemoteCommandResult, getRemoteCommandResult } from './desktop.mjs';
 
-const PROVIDERS = { gemini, openai };
+const PROVIDERS = { gemini, openai, anthropic, ollama };
+const budget = createBudgetStore(config.budgetFile);
+const syncStore = createSyncStore(config.syncFile);
 const handleOta = createOta();
 const providerFor = (name) => (config.mock ? mock : PROVIDERS[name]);
-const hasKey = (name) => config.mock || !!config.keys[name];
+const hasKey = (name) => config.mock || (name === 'ollama' ? config.ollamaEnabled : !!config.keys[name]);
 
 /**
  * An out-of-credit or over-quota provider shouldn't silence Alice: if the other provider has a key, the same
@@ -194,6 +200,11 @@ export const server = createServer(async (req, res) => {
       const after = url.searchParams.get('after');
       return waitForEvents(id, after === null || after === '' ? null : Number(after), res);
     }
+    if (url.pathname === '/desktop/command-result' && req.method === 'POST') {
+      const id = verifyDesktopToken(req.headers.authorization);
+      if (!id) return send(res, 401, { error: 'This computer is not paired.' });
+      return send(res, 200, postRemoteCommandResult(id, await body(req)));
+    }
 
     if (req.method === 'POST' && url.pathname === '/v1/register') {
       if (!config.secret) return send(res, 503, { error: 'Server is not configured (SERVER_SECRET missing).' });
@@ -226,7 +237,7 @@ export const server = createServer(async (req, res) => {
     const desktopId = phoneId ? null : verifyDesktopToken(req.headers.authorization);
     const installId = phoneId ?? desktopId;
     if (!installId) return send(res, 401, { error: 'Not signed in. Reopen the app.' });
-    if (desktopId && !(req.method === 'POST' && ['/v1/respond', '/v1/speak', '/v1/transcribe', '/v1/live'].includes(url.pathname))) return send(res, 403, { error: 'Not available on a paired computer.' });
+    if (desktopId && !((req.method === 'POST' && ['/v1/respond', '/v1/speak', '/v1/transcribe', '/v1/live', '/v1/sync'].includes(url.pathname)) || (req.method === 'GET' && ['/v1/sync', '/v1/budget'].includes(url.pathname)))) return send(res, 403, { error: 'Not available on a paired computer.' });
 
     if (req.method === 'POST' && url.pathname === '/v1/desktop/task') {
       if (!take('dtask:' + installId, 60)) return send(res, 429, { error: 'Too many computer jobs today.' });
@@ -259,6 +270,37 @@ export const server = createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/v1/desktop/active') {
       if (!take('dactive:' + installId, 2000)) return send(res, 429, { error: 'Too many changes today.' });
       return send(res, 200, claimAlice(installId, (await body(req)).device === 'desktop' ? 'desktop' : 'phone'));
+    }
+    if (req.method === 'GET' && url.pathname === '/v1/desktop/devices') {
+      return send(res, 200, { devices: listDesktopDevices(installId) });
+    }
+    if (req.method === 'POST' && url.pathname === '/v1/desktop/revoke') {
+      return send(res, 200, revokeDesktopDevice(installId));
+    }
+    if (req.method === 'POST' && url.pathname === '/v1/desktop/command') {
+      if (!take('dcmd:' + installId, 120)) return send(res, 429, { error: 'Too many remote commands today.' });
+      const b = await body(req);
+      const r = sendRemoteCommand(installId, b.command);
+      return r.ok ? send(res, 200, r) : send(res, 400, { error: r.error });
+    }
+    if (req.method === 'GET' && url.pathname === '/v1/desktop/command-result') {
+      const cmdId = url.searchParams.get('cmdId');
+      const r = getRemoteCommandResult(installId, cmdId);
+      return r ? send(res, 200, { ready: true, ...r }) : send(res, 200, { ready: false });
+    }
+    if (req.method === 'GET' && url.pathname === '/v1/sync') {
+      const since = Number(url.searchParams.get('since') ?? 0);
+      return send(res, 200, syncStore.pull(installId, Number.isFinite(since) ? since : 0));
+    }
+    if (req.method === 'POST' && url.pathname === '/v1/sync') {
+      if (!take('sync:' + installId, 600)) return send(res, 429, { error: 'Sync limit reached for today.' });
+      return send(res, 200, syncStore.push(installId, await body(req), desktopId ? 'desktop' : 'phone'));
+    }
+    if (req.method === 'GET' && url.pathname === '/v1/budget') {
+      return send(res, 200, budget.summarize(installId));
+    }
+    if (req.method === 'POST' && url.pathname === '/v1/budget') {
+      return send(res, 200, budget.setLimits(installId, await body(req)));
     }
     if (req.method === 'POST' && url.pathname === '/v1/desktop/inbox') {
       if (!take('dinbox:' + installId, 30000)) return send(res, 429, { error: 'Too many checks today.' });
@@ -350,6 +392,10 @@ export const server = createServer(async (req, res) => {
       return send(res, 200, { text: r.text, provider: used, model: r.model, ms: Date.now() - t0 });
     }
 
+    if (url.pathname === '/v1/respond') {
+      const gate = budget.checkAllowed(installId, clean(b.project, 60) || 'general');
+      if (!gate.ok) return send(res, 429, { error: gate.reason });
+    }
     const mode = clean(b.mode, 32) || 'general';
     const photos = b.photos;
     if (mode === 'photo_review' || photos !== undefined) {
@@ -384,6 +430,16 @@ export const server = createServer(async (req, res) => {
     const model = config.models[used][rt.tier];
     const estimate=costUsd(model,r.usage);
     recordAnswerUsage(installId,rt.tier,estimate);
+    budget.record(installId, {
+      provider: used,
+      model,
+      device: desktopId ? 'desktop' : clean(b.device, 40) || 'phone',
+      agent: clean(b.agent, 40) || mode,
+      project: clean(b.project, 60) || 'general',
+      inTokens: r.usage?.in ?? 0,
+      outTokens: r.usage?.out ?? 0,
+      costUsd: estimate,
+    });
     return send(res, 200, { text: r.text, heard, provider: used, model, tier: rt.tier, ms: Date.now() - t0, usage: r.usage, costUsd: estimate, sources: r.sources, ...(photos ? { photosReviewed: photos.length } : {}) });
   } catch (e) {
     const status = e.status && e.status >= 400 && e.status < 600 ? (e.status === 401 || e.status === 403 ? 502 : e.status) : 500;

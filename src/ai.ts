@@ -61,7 +61,7 @@ async function credential(origin:string,rev:number,rejected?:string):Promise<str
   }finally{clearTimeout(timer);activeRequests.delete(ctl);}
  });
 }
-async function call(path:string,body:unknown,timeoutMs=60000):Promise<any>{
+async function call(path:string,body:unknown,timeoutMs=60000,method:'POST'|'GET'='POST'):Promise<any>{
  if(getSettings().privacyMode)throw new AIError('Privacy mode is on. AI network requests are disabled.');
  if(isolated(getSettings())&&path!=='/v1/usage'&&!(path==='/v1/respond'&&(body as {mode?:string})?.mode==='isolated'))throw new AIError('Personal assistant network operations are paused during isolated conversation.');
  const origin=server();if(!origin)throw new AIError('Configure a valid HTTPS server origin in Settings.');
@@ -72,7 +72,7 @@ async function call(path:string,body:unknown,timeoutMs=60000):Promise<any>{
    const token=await credential(origin,rev,rejected);assertOnline(rev,origin);
    const ctl=new AbortController();activeRequests.add(ctl);const timer=setTimeout(()=>ctl.abort(),timeoutMs);
    try{
-    const r=await fetch(origin+path,{method:'POST',signal:ctl.signal,redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body)});
+    const r=await fetch(origin+path,{method,signal:ctl.signal,redirect:'error',headers:{...(method==='POST'?{'Content-Type':'application/json'}:{}),Authorization:'Bearer '+token},...(method==='POST'?{body:JSON.stringify(body)}:{})});
     const j=await r.json().catch(()=>({}));assertOnline(rev,origin);
     if(r.status===401&&attempt===0){rejected=token;continue;}
     if(!r.ok)throw new AIError(typeof j.error==='string'?j.error.slice(0,300):'Alice server request failed ('+r.status+').',r.status);
@@ -155,6 +155,14 @@ export async function desktopWhere(timeoutMs=1500):Promise<'phone'|'desktop'>{co
 export async function desktopClaimPhone():Promise<void>{await call('/v1/desktop/active',{device:'phone'},8000);}
 export async function desktopOnline():Promise<boolean>{const j=await call('/v1/desktop/status',{},10000);return !!j.online;}
 export const desktopPageUrl=()=>{const base=server();return base?base+'/desktop':'';};
+export async function desktopDevices():Promise<{id:string;name:string;platform:string;online:boolean;lastSeen:number|null;active:boolean}[]>{const j:any=await call('/v1/desktop/devices',{},10000,'GET');return Array.isArray(j.devices)?j.devices:[];}
+export async function desktopRevoke():Promise<void>{await call('/v1/desktop/revoke',{},10000);}
+export async function desktopRemoteCommand(command:'screenshot'|'emergency_stop'|'status'):Promise<{ok:boolean;cmdId:string;delivered:boolean;online:boolean}>{return await call('/v1/desktop/command',{command},10000);}
+export async function desktopRemoteCommandResult(cmdId:string):Promise<{ready:boolean;ok?:boolean;text?:string;imageBase64?:string}>{return await call('/v1/desktop/command-result?cmdId='+encodeURIComponent(cmdId),{},10000,'GET');}
+export async function syncPull(since=0){return await call('/v1/sync?since='+encodeURIComponent(String(since)),{},15000,'GET');}
+export async function syncPush(payload:Record<string,unknown>){return await call('/v1/sync',payload,15000);}
+export async function budgetSummary(){return await call('/v1/budget',{},10000,'GET');}
+export async function budgetUpdate(patch:Record<string,unknown>){return await call('/v1/budget',patch,10000);}
 
 /** Settings screen: is the server reachable, which AI is active? */
 export async function serverStatus(): Promise<{ ok: boolean; providers: string[]; detail: string }> {

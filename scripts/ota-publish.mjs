@@ -10,7 +10,7 @@
 // (the current setting, see docs/OTA_UPDATES.md) signature and keyid are null.
 import {createHash,createPrivateKey,createPublicKey,sign,verify,X509Certificate} from 'node:crypto';
 import {copyFileSync,existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
-import {join,resolve} from 'node:path';
+import {join,resolve,sep} from 'node:path';
 
 const [exportDir,configPath,outDir]=process.argv.slice(2);
 if(!exportDir||!configPath||!outDir)throw Error('usage: ota-publish.mjs <export-dir> <expo-config.json> <out-dir>');
@@ -45,7 +45,7 @@ const createdAt=new Date().toISOString();
 
 function asset(rel,ext,launch){
  const file=resolve(exportDir,rel);
- if(!file.startsWith(resolve(exportDir)+'/')||!existsSync(file))throw Error('Missing exported file '+rel);
+ if(!file.startsWith(resolve(exportDir)+sep)||!existsSync(file))throw Error('Missing exported file '+rel);
  const data=readFileSync(file);
  const hex=createHash('sha256').update(data).digest('hex');
  // key must be the MD5 that Metro put in the bundle's asset registry; expo-asset looks local files up by it.

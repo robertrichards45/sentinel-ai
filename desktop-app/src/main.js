@@ -10,6 +10,7 @@ const fs = require('node:fs');
 const actions = require('./actions');
 const input = require('./input');
 const place = require('./placement');
+const { createGovernance } = require('./governance');
 const { startWake } = require('./wake');
 const { autoUpdater } = require('electron-updater');
 
@@ -31,6 +32,7 @@ const DEFAULTS = {
 };
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 let settings = { ...DEFAULTS };
+const gov = createGovernance(path.join(app.getPath('userData'), 'governance.json'));
 
 // ---------- a small log (Alice folder\alice.log) so problems like "she keeps turning off" can be traced ----------
 // Only events and errors: never what's said, typed or on screen.
@@ -350,8 +352,31 @@ ipcMain.on('alice:state', (e, s) => { if (fromAlice(e) && typeof s === 'string')
 ipcMain.on('alice:level', (e, v) => { if (fromAlice(e)) orb?.webContents.send('orb:level', Math.max(0, Math.min(1, Number(v) || 0))); });
 ipcMain.on('alice:approval', (e, on) => { if (!fromAlice(e)) return; approval = !!on; pushOrbState(); if (approval) showPanel(); });
 ipcMain.on('alice:notify', (e, t) => { if (fromAlice(e)) { orb?.webContents.send('orb:tip', String(t?.title || '').slice(0, 40)); if (!win?.isVisible()) notify(String(t?.title || 'Alice'), String(t?.body || '')); } });
-ipcMain.handle('alice:settings', (e) => fromAlice(e) ? { privacy: settings.privacy, paused: settings.paused, micMuted: settings.micMuted, screenAware: settings.screenAware, shortcuts: settings.shortcuts, wakeWord: settings.wakeWord && wakeStatus !== 'unavailable', wakePhrase: settings.wakePhrase } : null);
-ipcMain.handle('alice:context', (e) => (fromAlice(e) && settings.screenAware && !settings.privacy && lastForeground) ? { app: lastForeground.process, title: lastForeground.title } : null);
+ipcMain.handle('alice:settings', (e) => fromAlice(e) ? { privacy: settings.privacy, paused: settings.paused, micMuted: settings.micMuted, screenAware: settings.screenAware, shortcuts: settings.shortcuts, wakeWord: settings.wakeWord && wakeStatus !== 'unavailable', wakePhrase: settings.wakePhrase, governance: gov.snapshot() } : null);
+ipcMain.handle('alice:governance', (e) => fromAlice(e) ? gov.snapshot() : null);
+ipcMain.handle('alice:governance-update', (e, patch) => {
+  if (!fromAlice(e)) return null;
+  const snap = gov.update(patch || {});
+  save({
+    privacy: !!snap.privacy.fullPrivacy,
+    screenAware: !snap.privacy.screenDisabled,
+    micMuted: !!snap.privacy.micDisabled,
+    autoHideFullScreen: !!snap.privacy.gaming,
+  });
+  tell('privacy', settings.privacy);
+  tell('screen', settings.screenAware);
+  tell('mic', settings.micMuted);
+  pushOrbState();
+  return snap;
+});
+ipcMain.handle('alice:governance-resolve', (e, payload) => fromAlice(e) ? gov.resolveApproval(payload?.id, payload?.decision) : null);
+ipcMain.handle('alice:context', (e) => {
+  if (!fromAlice(e) || !settings.screenAware || settings.privacy || !lastForeground) return null;
+  if (gov.isExcluded(lastForeground.process) || gov.isExcluded(lastForeground.title)) {
+    return { app: lastForeground.process, title: '[Excluded for privacy]', excluded: true };
+  }
+  return { app: lastForeground.process, title: lastForeground.title };
+});
 ipcMain.handle('alice:drive', (e, op) => {
   if (!fromAlice(e)) return false;
   if (op?.op === 'begin') beginDriving();
@@ -365,9 +390,13 @@ ipcMain.handle('alice:act', async (e, action) => {
   if (!fromAlice(e)) return { ok: false, text: 'Not allowed.' };
   if (settings.paused) return { ok: false, text: 'Alice is paused.' };
   if (action?.type === 'screenshot' && (settings.privacy || !settings.screenAware)) return { ok: false, text: 'Screen awareness is off (privacy mode or turned off in the orb menu).' };
+  if (action?.type === 'screenshot' && lastForeground && (gov.isExcluded(lastForeground.process) || gov.isExcluded(lastForeground.title))) {
+    gov.recordAudit({ category: 'computer', action: 'screenshot', reason: 'Sensitive app excluded: ' + lastForeground.process, outcome: 'blocked' });
+    return { ok: false, text: `Screen capture paused for excluded sensitive app (${lastForeground.process}).` };
+  }
   const moves = driving && ['click', 'double_click', 'right_click', 'scroll', 'press', 'type_into', 'key'].includes(action?.type);
   if (moves) { markAliceInput(); aliceActing++; }
-  try { return await actions.run(action, {
+  try { const result = await actions.run(action, {
     shell, clipboard, input, toScreen, driving: () => driving,
     displays: () => screen.getAllDisplays().map((d) => ({ id: d.id, bounds: d.bounds, workArea: d.workArea })),
     pointer: (p) => showPointer(p),
@@ -376,19 +405,27 @@ ipcMain.handle('alice:act', async (e, action) => {
     saveCursorSpeed: (sp) => save({ cursorSpeed: sp }),
     toLocal: (nx, ny) => { const b = screen.getPrimaryDisplay().bounds; return [(Math.max(0, Math.min(1000, Number(nx))) / 1000) * b.width, (Math.max(0, Math.min(1000, Number(ny))) / 1000) * b.height]; },
     currentWindow: () => lastForeground,
-    screenshot: async () => {
+    screenshot: async (displayIndex) => {
       const wasVisible = win?.isVisible();
       if (wasVisible) { win.setOpacity(0); await new Promise((r) => setTimeout(r, 120)); }
       try {
-        const d = screen.getPrimaryDisplay();
+        const all = screen.getAllDisplays();
+        const idx = Number.isInteger(Number(displayIndex)) && Number(displayIndex) >= 0 && Number(displayIndex) < all.length ? Number(displayIndex) : 0;
+        const d = all[idx] || screen.getPrimaryDisplay();
         const scale = Math.min(1, 1366 / d.size.width); // smaller picture: faster to send and to read, still sharp enough to click
-        const [src] = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: Math.round(d.size.width * scale), height: Math.round(d.size.height * scale) } });
+        const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: Math.round(d.size.width * scale), height: Math.round(d.size.height * scale) } });
+        const src = sources.find((s) => String(s.display_id) === String(d.id)) || sources[idx] || sources[0];
         return src ? src.thumbnail.toJPEG(66).toString('base64') : null;
       } finally { if (wasVisible) win.setOpacity(1); }
     },
     stepAside: async () => { if (win?.isVisible()) { win.hide(); await new Promise((r) => setTimeout(r, 400)); } },
     comeBack: () => {},
-  }); } finally { if (moves) { aliceActing--; markAliceInput(); } }
+  });
+  if (action?.type && !['screenshot', 'list_windows', 'controls'].includes(action.type)) {
+    gov.recordAudit({ category: 'computer', action: `${action.type}${action.name ? ' ' + action.name : ''}`, reason: 'Desktop tool execution', outcome: result?.ok === false ? 'failed' : 'success' });
+  }
+  return result;
+  } finally { if (moves) { aliceActing--; markAliceInput(); } }
 });
 
 // ---------- updates: Alice keeps herself up to date; no installers to run ----------
