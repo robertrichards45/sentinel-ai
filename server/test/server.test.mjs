@@ -19,7 +19,22 @@ test('health reports providers without secrets', async () => {
   const j = await (await fetch(base + '/health')).json();
   assert.equal(j.ok, true);
   assert.equal(j.photoReview, true);
+  assert.ok(Array.isArray(j.integrations));
   assert.ok(!JSON.stringify(j).includes('test-secret'));
+});
+
+test('integration dashboard is authenticated, bounded, and supports manual provider selection', async () => {
+  const { issueToken } = await import('../src/auth.mjs');
+  const integrationToken = issueToken('integration-test').token;
+  assert.equal((await fetch(base + '/v1/integrations')).status, 401);
+  const before = await (await fetch(base + '/v1/integrations', { headers: { Authorization: `Bearer ${integrationToken}` } })).json();
+  assert.equal(before.selectedProvider, null);
+  assert.ok(before.services.some((s) => s.id === 'mcp-http'));
+  const selected = await (await post('/v1/integrations/select', { provider: 'openai' }, integrationToken)).json();
+  assert.equal(selected.ok, true);
+  const after = await (await fetch(base + '/v1/integrations', { headers: { Authorization: `Bearer ${integrationToken}` } })).json();
+  assert.equal(after.selectedProvider, 'openai');
+  assert.equal(JSON.stringify(after).includes('test-secret-not-for-production'), false);
 });
 
 test('photo review forwards a bounded photo set to the provider', async () => {

@@ -141,6 +141,10 @@ export async function reviewPhotos(system: string, text: string, photos: string[
 }
 
 export async function fetchInstallUsage(){return parseInstallUsage(await call('/v1/usage',{},10000));}
+export type IntegrationService = {id:string;provider:string|null;method:string;status:string;note:string};
+export type IntegrationSnapshot = {services:IntegrationService[];providers:{name:string;configured:boolean;status:string;consecutiveFailures:number;lastFailureAt:string|null;lastSuccessAt:string|null;lastCategory:string|null;cooldownUntil:string|null}[];selectedProvider:string|null;activeProvider:string;failoverHistory:{at:string;from:string;to:string;category:string;operation:string}[]};
+export async function fetchIntegrations():Promise<IntegrationSnapshot>{return await call('/v1/integrations',undefined,15000,'GET');}
+export async function selectIntegration(provider:string):Promise<{ok:boolean;selectedProvider:string|null}>{return await call('/v1/integrations/select',{provider},15000);}
 /** Desktop Alice (server/src/desktop.mjs): pair a computer, throw the conversation to it, see if it's open. */
 export async function desktopClaim(code:string):Promise<void>{await call('/v1/desktop/claim',{code},15000);}
 /** Hand a job to Alice on the paired computer (background only). */
