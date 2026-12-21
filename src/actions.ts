@@ -37,7 +37,7 @@ import { readJson, writeJson } from './storage';
 import { agendaText, calendarAnswer } from './agenda';
 import { changeCalendarEvent } from './calendarEvents';
 import {calendarWrite} from './calendarWriteQueue';
-import { evaluateCalendarConflicts } from './calendarConflictCore';
+import { planEventSlots, evaluateSlots, conflictReport, type EventSlot } from './eventPlanCore';
 import { assignments } from './assignments';
 import { roster } from './roster';
 import { whoIsWorkingBrief } from './whoIsWorkingCore';
@@ -252,30 +252,45 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
       return `Reminder set${a.due ? ' for ' + fmt(a.due) + ". Your phone will alert you then" : ''}.`;
     }
     case 'event': {
-      const start = new Date(a.start), end = new Date(start.getTime() + a.durationMin * 60000);
-      if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start) return "I didn't catch a valid date and duration for that.";
+      // Plans 1..N entries: a normal event, one continuous multi-day entry (up to 14 days), or one entry per day.
+      let slots: EventSlot[];
+      try { slots = planEventSlots({ start: a.start, end: a.end, durationMin: a.durationMin, daily: a.daily }); }
+      catch (e: any) { return String(e?.message || "I didn't catch a valid date and duration for that."); }
+      const start = slots[0].start, end = slots[slots.length - 1].end, multi = slots.length > 1;
       const p = await Calendar.requestCalendarPermissions();
       if (p.status !== 'granted') return 'I need Calendar permission to do that.';
-      // Check for exact duplicates or same-employee conflicts; permitted overlaps (e.g. different employees on leave) are allowed.
+      // True conflicts (exact duplicates, same-person duplicate leave) block only the day they hit; permitted overlaps
+      // (other people's leave, shifts, all-day items, training) are allowed and mentioned once.
       let overlapNote = '';
+      let clear: EventSlot[] = slots;
       const conflictNotice=async():Promise<string|null>=>{
-      try {
-        const cals = await Calendar.getCalendars('event' as any);
-        if (!cals.length) return 'No calendar is accessible. I did not add the event.';
-        const evalRes = evaluateCalendarConflicts(await Calendar.listEvents(cals, start, end) as any, start, end, a.title);
-        if (evalRes.blockers.some((c) => c.reason === 'duplicate')) return 'An event with that title and time is already on your calendar. I did not add a duplicate.';
-        if (evalRes.blockers.some((c) => c.reason === 'same_person_leave_conflict')) return `That employee already has a conflicting leave/shift entry (${evalRes.blockers[0].title}).`;
-        if (evalRes.warnings.length) overlapNote = ' Note: ' + evalRes.warnings[0];
-        return null;
-      } catch { return 'I could not check your calendar for conflicts, so I did not add the event. Try again.'; }
+        let evs: any[];
+        try {
+          const cals = await Calendar.getCalendars('event' as any);
+          if (!cals.length) return 'No calendar is accessible. I did not add the event.';
+          evs = await Calendar.listEvents(cals, start, end) as any;
+        } catch { return 'I could not read your calendar to check for conflicts, so I did not add the event. Try again.'; }
+        let evals;
+        try { evals = evaluateSlots(evs, slots, a.title); }
+        catch (e: any) { note('event-conflict-check-failed', { n: Array.isArray(evs) ? evs.length : -1, err: String(e?.message ?? e).slice(0, 80) }); return 'Your calendar returned an entry I could not read, so I did not add the event. Try again in a moment.'; }
+        const report = conflictReport(evals, a.title);
+        const warn = evals.flatMap((e) => e.result.warnings);
+        overlapNote = warn.length ? ' Note: ' + warn[0] + (warn.length > 1 ? ` (+${warn.length - 1} more overlap${warn.length > 2 ? 's' : ''}, all allowed).` : '') : '';
+        if (!report) { clear = slots; return null; }
+        if (multi && report.clearSlots.length && a.daily) { clear = report.clearSlots; overlapNote = ` Skipped ${report.blocked.map((b) => b.day).join(', ')} (already scheduled).` + overlapNote; return null; }
+        note('event-conflict', { days: report.blocked.length, of: slots.length });
+        return report.message;
       };
       const initialConflict=await conflictNotice();if(initialConflict)return initialConflict;
-      const guard=await confirm('Add calendar event?', `${a.title}\n${start.toLocaleString()} (${a.durationMin} min)${a.place?'\nLocation: '+a.place:''}`,ctx);if(!guard) return 'Event cancelled.';
+      const span = multi
+        ? `${clear.length} daily entries, ${clockDateTime(clear[0].start, { weekday: 'short', month: 'short', day: 'numeric' })} – ${clockDateTime(clear[clear.length - 1].start, { weekday: 'short', month: 'short', day: 'numeric' })}, ${clear[0].start.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}–${clear[0].end.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} each day`
+        : `${start.toLocaleString()} – ${end.toLocaleString()}`;
+      const guard=await confirm(multi ? 'Add calendar entries?' : 'Add calendar event?', `${a.title}\n${span}${a.place?'\nLocation: '+a.place:''}${overlapNote?'\n'+overlapNote.trim():''}`,ctx);if(!guard) return 'Event cancelled.';
       if(!guard())return 'Event cancelled.';
       const cal = await writableCalendar();
       // With a place: estimate the drive and add a "time to leave" alert (10 minutes of slack, no live traffic).
       let leaveNote = '';
-      const alarms: any[] = [{ relativeOffset: -1440 }, { relativeOffset: -60 }, { relativeOffset: -15 }];
+      const alarms: any[] = multi ? [{ relativeOffset: -60 }] : [{ relativeOffset: -1440 }, { relativeOffset: -60 }, { relativeOffset: -15 }];
       if (a.place&&guard()) {
         const where = await resolvePlace(a.place).catch(() => null);
         const mins = where ? await driveMinutes(where) : null;
@@ -284,18 +299,28 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
           leaveNote = ` It's about a ${mins}-minute drive from here, so I'll tell you to leave ${mins + 10} minutes before.`;
         }
       }
-      if (isNaN(start.getTime())) return "I didn't catch the date and time for that.";
       const lateConflict=await conflictNotice();if(lateConflict)return lateConflict;
       if(!guard())return 'Event cancelled before the write.';
-      const ev: any = await cal.createEvent({ title: a.title, startDate: start, endDate: end, alarms, ...(a.place ? { location: a.place } : {}) } as any);
-      // Verify saved event by reading back from calendar provider
+      const made: any[] = [];
+      try {
+        for (const sl of clear) made.push(await cal.createEvent({ title: a.title, startDate: sl.start, endDate: sl.end, alarms, ...(a.place ? { location: a.place } : {}) } as any));
+      } catch {
+        // All or nothing: never leave half a range week on the calendar.
+        await Promise.all(made.map((ev) => ev?.delete?.().catch(() => {})));
+        return `I couldn't save ${a.title} to ${cal.title ?? 'your calendar'}, so nothing was added. Try again.`;
+      }
+      // Verify saved events by reading back from calendar provider
       const verifyList = await Calendar.listEvents([cal], start, end).catch(() => []);
-      const verified = Array.isArray(verifyList) && verifyList.some((x: any) => (x.id && ev?.id && x.id === ev.id) || String(x.title ?? '').trim() === a.title.trim());
+      const ids = new Set((Array.isArray(verifyList) ? verifyList : []).map((x: any) => x.id).filter(Boolean));
+      const verified = made.every((ev) => ev?.id && ids.has(ev.id)) || (Array.isArray(verifyList) && verifyList.filter((x: any) => String(x.title ?? '').trim() === a.title.trim()).length >= made.length);
       if (!verified) return `I attempted to add ${a.title}, but could not verify it in ${cal.title ?? 'your calendar'}. Check your calendar and try again.`;
-      lastMade = { what: `${a.title} on your calendar`, remove: () => ev.delete() };
-      note('event-added', { cal: String(cal.title ?? '').slice(0, 30) });
-      if (getSettings().memoryEnabled) memory.note(`Has "${a.title}" on ${clockDateTime(start, { weekday: 'long', month: 'short', day: 'numeric' })}`).catch(() => {});
-      return `Added ${a.title} on ${clockDateTime(start, { weekday: 'long', month: 'short', day: 'numeric' })}. I'll remind you the day before, an hour before and 15 minutes before.${leaveNote}${overlapNote}${UNDO}`;
+      lastMade = { what: `${a.title} on your calendar`, remove: () => Promise.all(made.map((ev) => ev.delete())) };
+      note('event-added', { cal: String(cal.title ?? '').slice(0, 30), n: made.length });
+      const when = clockDateTime(start, { weekday: 'long', month: 'short', day: 'numeric' });
+      if (getSettings().memoryEnabled) memory.note(`Has "${a.title}" ${multi ? `${made.length} days from` : 'on'} ${when}`).catch(() => {});
+      if (multi) return `Added ${a.title} on ${made.length} days starting ${when}, ${clear[0].start.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} to ${clear[0].end.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} each day. I'll remind you an hour before each.${leaveNote}${overlapNote}${UNDO}`;
+      const long = end.getTime() - start.getTime() > 24 * 3600000;
+      return `Added ${a.title} ${long ? `from ${when} to ${clockDateTime(end, { weekday: 'long', month: 'short', day: 'numeric' })}` : `on ${when}`}. I'll remind you the day before, an hour before and 15 minutes before.${leaveNote}${overlapNote}${UNDO}`;
     }
     case 'email': {
       if (!(await MailComposer.isAvailableAsync())) return 'Mail is not set up on this iPhone.';
