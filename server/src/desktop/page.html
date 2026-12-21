@@ -71,6 +71,10 @@
   <div id="status">Starting…</div>
   <div id="nav" class="hidden">
     <button type="button" class="ghost active" data-tab="talk">Talk</button>
+    <button type="button" class="ghost" data-tab="calendar">Calendar</button>
+    <button type="button" class="ghost" data-tab="roster">Roster</button>
+    <button type="button" class="ghost" data-tab="files">Files</button>
+    <button type="button" class="ghost" data-tab="forms">Forms</button>
     <button type="button" class="ghost" data-tab="approvals">Approvals</button>
     <button type="button" class="ghost" data-tab="usage">AI Usage</button>
     <button type="button" class="ghost" data-tab="gov">Governance</button>
@@ -1239,7 +1243,122 @@ Rules: never type passwords or one-time codes; if a sign-in is needed, fail with
     const pv = $('panelView');
     pv.innerHTML = '<div class="note">Loading…</div>';
     try {
-      if (tab === 'approvals') {
+      if (tab === 'calendar') {
+        const calKey = 'alice.desktop.calendar';
+        let events = []; try { events = JSON.parse(localStorage.getItem(calKey) || '[]'); } catch {}
+        let viewMode = localStorage.getItem('alice.cal.view') || 'agenda';
+        let milTime = localStorage.getItem('alice.cal.24h') === '1';
+        const fmtT = (iso) => {
+          const d = new Date(iso);
+          return Number.isNaN(d.getTime()) ? iso : d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: !milTime });
+        };
+        pv.innerHTML = `
+          <div class="row" style="justify-content:space-between;align-items:center">
+            <b>Alice Calendar (Default)</b>
+            <div class="row">
+              ${['day','week','month','agenda'].map((v) => `<button type="button" class="${viewMode===v?'':'ghost'}" data-cv="${v}">${v[0].toUpperCase()+v.slice(1)}</button>`).join('')}
+              <button type="button" class="ghost" id="cal24">${milTime?'24h':'12h'}</button>
+            </div>
+          </div>
+          <div class="row">
+            <input id="evTitle" type="text" placeholder="New event title…" style="flex:1;min-width:120px">
+            <input id="evWhen" type="text" placeholder="YYYY-MM-DD HH:MM" style="width:140px">
+            <button type="button" id="evAdd">Add</button>
+          </div>
+          <div id="calList" style="display:flex;flex-direction:column;gap:6px"></div>`;
+        pv.querySelectorAll('[data-cv]').forEach((b) => b.onclick = () => { localStorage.setItem('alice.cal.view', b.dataset.cv); renderTab('calendar'); });
+        pv.querySelector('#cal24').onclick = () => { localStorage.setItem('alice.cal.24h', milTime ? '0' : '1'); renderTab('calendar'); };
+        pv.querySelector('#evAdd').onclick = () => {
+          const title = pv.querySelector('#evTitle').value.trim();
+          const when = pv.querySelector('#evWhen').value.trim() || new Date().toISOString().slice(0, 16).replace('T', ' ');
+          if (!title) return;
+          events.push({ id: 'ev-' + Date.now(), title, startIso: when.replace(' ', 'T'), cal: 'Personal' });
+          localStorage.setItem(calKey, JSON.stringify(events.slice(-200)));
+          renderTab('calendar');
+        };
+        const cl = pv.querySelector('#calList');
+        cl.innerHTML = events.length ? '' : `<div class="note">No local events yet (${viewMode} view). Direct iCloud CalDAV sync ready when configured.</div>`;
+        for (const ev of events.slice(-20).reverse()) {
+          const row = document.createElement('div'); row.className = 'kv';
+          row.innerHTML = `<span><b>${ev.title.replace(/</g,'&lt;')}</b> · ${fmtT(ev.startIso)}</span><span class="pill">${ev.cal || 'Personal'}</span>`;
+          cl.appendChild(row);
+        }
+      } else if (tab === 'roster') {
+        const rKey = 'alice.desktop.roster';
+        let roster = { rotation: 'day', members: [{ id: 'p1', rank: 'Lt.', name: 'Richards', assignment: 'Watch Commander' }] };
+        try { const saved = JSON.parse(localStorage.getItem(rKey) || 'null'); if (saved?.members) roster = saved; } catch {}
+        pv.innerHTML = `
+          <div class="card">
+            <div style="font-weight:700;color:var(--light)">Marine Corps Police Department · MCLB Albany</div>
+            <div class="kv"><span>Shift Roster: <b>Lieutenant Richards</b></span><button type="button" class="ghost" id="rotBtn">Rotation: ${roster.rotation.toUpperCase()}</button></div>
+          </div>
+          <div class="row">
+            <input id="rRank" type="text" placeholder="Rank" style="width:70px">
+            <input id="rName" type="text" placeholder="Officer surname (e.g. Fultz)" style="flex:1">
+            <input id="rAssign" type="text" placeholder="Assignment" style="width:110px">
+            <button type="button" id="rAdd">Add</button>
+          </div>
+          <div id="rList" style="display:flex;flex-direction:column;gap:6px"></div>`;
+        pv.querySelector('#rotBtn').onclick = () => { roster.rotation = roster.rotation === 'day' ? 'night' : 'day'; localStorage.setItem(rKey, JSON.stringify(roster)); renderTab('roster'); };
+        pv.querySelector('#rAdd').onclick = () => {
+          const rank = pv.querySelector('#rRank').value.trim() || 'Ofc.';
+          const name = pv.querySelector('#rName').value.trim();
+          const assignment = pv.querySelector('#rAssign').value.trim() || 'Patrol';
+          if (!name) return;
+          roster.members.push({ id: 'p-' + Date.now(), rank, name, assignment });
+          localStorage.setItem(rKey, JSON.stringify(roster));
+          renderTab('roster');
+        };
+        const rl = pv.querySelector('#rList');
+        for (const m of roster.members) {
+          const row = document.createElement('div'); row.className = 'kv';
+          row.innerHTML = `<span><b>${m.rank.replace(/</g,'&lt;')} ${m.name.replace(/</g,'&lt;')}</b></span><span class="pill">${m.assignment.replace(/</g,'&lt;')}</span>`;
+          rl.appendChild(row);
+        }
+      } else if (tab === 'files') {
+        if (!host?.filesRoots) { pv.innerHTML = '<div class="note">Remote File Explorer requires Alice for Windows.</div>'; return; }
+        const roots = await host.filesRoots();
+        window.__aliceFileDir = window.__aliceFileDir || roots[0]?.path || '';
+        const res = await host.filesList(window.__aliceFileDir, { sortBy: 'modified' });
+        pv.innerHTML = `
+          <div class="row" style="justify-content:flex-start">${roots.map((r) => `<button type="button" class="${window.__aliceFileDir.startsWith(r.path)?'':'ghost'}" data-root="${r.path.replace(/"/g,'&quot;')}">${r.name}</button>`).join('')}</div>
+          <div class="kv"><span>${(res?.path || '').replace(/</g,'&lt;')}</span><span class="pill">${(res?.items || []).length} items</span></div>
+          <div id="fList" style="display:flex;flex-direction:column;gap:4px"></div>`;
+        pv.querySelectorAll('[data-root]').forEach((b) => b.onclick = () => { window.__aliceFileDir = b.dataset.root; renderTab('files'); });
+        const fl = pv.querySelector('#fList');
+        for (const it of (res?.items || []).slice(0, 40)) {
+          const row = document.createElement('div'); row.className = 'kv'; row.style.cursor = 'pointer';
+          row.innerHTML = `<span>${it.isDir ? '📁' : '📄'} ${it.name.replace(/</g,'&lt;')}</span><span class="pill">${it.isDir ? 'Folder' : Math.max(1, Math.round(it.size / 1024)) + ' KB'}</span>`;
+          row.onclick = async () => {
+            if (it.isDir) { window.__aliceFileDir = it.path; renderTab('files'); }
+            else {
+              const sha = await host.filesHash(it.path).catch(() => '');
+              add('note', `File: ${it.name} (SHA-256: ${sha.slice(0, 16)}…)`);
+              renderTab('talk');
+            }
+          };
+          fl.appendChild(row);
+        }
+      } else if (tab === 'forms') {
+        const fKey = 'alice.desktop.forms';
+        let forms = [{ id: 'tpl-detained', title: 'Detained Subject Form', category: 'Official', status: 'Template', fields: [{ id: 'officer', label: 'Reporting Officer', val: 'Lt. Richards' }, { id: 'subject', label: 'Detained Subject Full Name', val: '' }, { id: 'reason', label: 'Reason for Detention', val: '' }] }];
+        try { const saved = JSON.parse(localStorage.getItem(fKey) || 'null'); if (Array.isArray(saved) && saved.length) forms = saved; } catch {}
+        const f = forms[0];
+        pv.innerHTML = `
+          <div class="kv"><span><b>${f.title.replace(/</g,'&lt;')}</b></span><span class="pill">${f.category} · ${f.status}</span></div>
+          <div id="frmFields" style="display:flex;flex-direction:column;gap:6px"></div>
+          <div class="note">Original template preserved. Official forms require human review before finalization.</div>`;
+        const ff = pv.querySelector('#frmFields');
+        f.fields.forEach((fld, idx) => {
+          const row = document.createElement('div'); row.className = 'kv'; row.style.alignItems = 'center';
+          const inp = document.createElement('input'); inp.type = 'text'; inp.value = fld.val || ''; inp.placeholder = 'Skipped / Incomplete';
+          inp.style.width = '55%';
+          inp.onchange = () => { f.fields[idx].val = inp.value; f.status = 'Draft'; localStorage.setItem(fKey, JSON.stringify(forms)); };
+          const lbl = document.createElement('span'); lbl.textContent = fld.label;
+          row.append(lbl, inp);
+          ff.appendChild(row);
+        });
+      } else if (tab === 'approvals') {
         const g = host ? await host.governance() : null;
         const list = g?.approvals || [];
         pv.innerHTML = list.length ? '' : '<div class="note">No approval requests.</div>';
