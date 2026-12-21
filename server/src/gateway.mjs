@@ -22,6 +22,16 @@ export function recordDiag(device, e) {
   if (ring.length > MAX) ring.splice(0, ring.length - MAX);
 }
 
+/** Read the already-uploaded, sanitized diagnostics for one paired install. */
+export function desktopDiagnostics(device, hours = 24, limit = 200) {
+  const safeHours = Math.min(168, Math.max(1, Number(hours) || 24));
+  const safeLimit = Math.min(500, Math.max(1, Number(limit) || 200));
+  const since = Date.now() - safeHours * 3600_000;
+  const entries = ring.filter((e) => e.device === device && e.at >= since).slice(-safeLimit)
+    .map(({ at, t, k, d }) => ({ at, t, k, ...(d ? { d } : {}) }));
+  return { hours: safeHours, total: entries.length, oldest: entries[0] ? new Date(entries[0].at).toISOString() : null, entries };
+}
+
 let keyHashes = null;
 function hashes() {
   if (keyHashes) return keyHashes;

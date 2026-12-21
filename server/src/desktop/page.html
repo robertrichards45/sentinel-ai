@@ -1508,12 +1508,16 @@ Rules: never type passwords or one-time codes; if a sign-in is needed, fail with
       } else if (tab === 'diag') {
         const h = await fetch('/health').then((r) => r.json()).catch(() => ({ ok: false }));
         const st = host ? await host.settings().catch(() => null) : null;
+        const pd = await api('/desktop/diagnostics?hours=24&limit=80').catch(() => ({ total: 0, entries: [] }));
+        const rows = (pd.entries || []).slice(-12).reverse().map((e) => `<div class="kv"><span>${new Date(e.at).toLocaleString()} · ${String(e.k).replace(/</g,'&lt;')}</span><span class="pill">${e.d ? Object.entries(e.d).map(([k,v]) => `${k}=${String(v).replace(/</g,'&lt;')}`).join(' · ') : ''}</span></div>`).join('');
         pv.innerHTML = `
           <div class="kv"><span>Server Health</span><span class="pill">${h.ok ? 'OK' : 'Error'}</span></div>
           <div class="kv"><span>Providers</span><b>${(h.providers || []).join(', ') || 'none'}</b></div>
           <div class="kv"><span>Wake Word</span><b>${st?.wakeWord ? 'Ready (' + st.wakePhrase + ')' : 'Off / Unavailable'}</b></div>
           <div class="kv"><span>Mic Muted</span><b>${st?.micMuted ? 'Yes' : 'No'}</b></div>
-          <div class="kv"><span>Screen Aware</span><b>${st?.screenAware ? 'Yes' : 'No'}</b></div>`;
+          <div class="kv"><span>Screen Aware</span><b>${st?.screenAware ? 'Yes' : 'No'}</b></div>
+          <div class="kv"><span>Phone diagnostics (last 24h)</span><b>${pd.total || 0}</b></div>
+          ${rows || '<div class="note">No phone diagnostics have been uploaded. Enable limited diagnostics on the iPhone to share new sanitized events.</div>'}`;
       }
     } catch (err) {
       pv.innerHTML = `<div class="note">${String(err?.message || err)}</div>`;
