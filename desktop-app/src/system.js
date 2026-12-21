@@ -152,6 +152,28 @@ async function moveToDrive(paths, drive, confirmed) {
   return { ok: true, text: 'Moved:\n' + done.join('\n') };
 }
 
+// ---------- Windows settings ----------
+async function pcSetting(setting, value) {
+  const v = String(value ?? '').toLowerCase().trim();
+  if (setting === 'theme') {
+    const light = /light/.test(v) ? 1 : /dark/.test(v) ? 0 : null;
+    if (light === null) return { ok: false, text: 'Light or dark?' };
+    const key = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize';
+    const r = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Set-ItemProperty -Path '${key}' -Name AppsUseLightTheme -Value ${light} -Type DWord; Set-ItemProperty -Path '${key}' -Name SystemUsesLightTheme -Value ${light} -Type DWord`], 20000);
+    return r.code === 0 ? { ok: true, text: `Windows is in ${light ? 'light' : 'dark'} mode.` } : { ok: false, text: 'Windows didn’t accept the theme change.' };
+  }
+  if (setting === 'volume' || setting === 'mute') {
+    // Media keys move volume in 2% steps; mute toggles.
+    const vk = setting === 'mute' ? '0xAD' : null;
+    const target = setting === 'volume' ? Math.max(0, Math.min(100, Math.round(Number(v.replace('%', ''))))) : null;
+    if (setting === 'volume' && !Number.isFinite(target)) return { ok: false, text: 'Volume from 0 to 100?' };
+    const ps = vk ? `$w=New-Object -ComObject WScript.Shell;$w.SendKeys([char]173)` : `$w=New-Object -ComObject WScript.Shell;1..50|%{$w.SendKeys([char]174)};1..${Math.round(target / 2)}|%{$w.SendKeys([char]175)}`;
+    const r = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], 20000);
+    return r.code === 0 ? { ok: true, text: setting === 'mute' ? 'Toggled mute.' : `Volume set to about ${target}%.` } : { ok: false, text: 'Couldn’t change the volume.' };
+  }
+  return { ok: false, text: 'I can set theme, volume or mute here; for other settings I use a command.' };
+}
+
 // ---------- commands (developer work) ----------
 // Commands run straight away; permanent deletes and system-level changes need the user's spoken yes (confirmed true).
 const SAFE = [/^git (status|log|diff|branch|remote -v|show)( |$)/i, /^gh (run list|run view|pr list|pr view|pr diff|pr checks|issue list|repo view|workflow list)( |$)/i,
@@ -211,4 +233,4 @@ function writeNewFile(p, content, confirmed) {
 }
 const BLOCKED_EXT = /\.(exe|bat|cmd|com|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|msi|scr|lnk|reg)$/i;
 
-module.exports = { editFile, writeNewFile, findProgram, installProgram, pcHealth, pcCleanup, parseWingetTable, validId, cleanQuery, pcDetails, uninstallProgram, moveToDrive, runCommand, readFileSafe, searchText, SAFE, DANGER };
+module.exports = { pcSetting, editFile, writeNewFile, findProgram, installProgram, pcHealth, pcCleanup, parseWingetTable, validId, cleanQuery, pcDetails, uninstallProgram, moveToDrive, runCommand, readFileSafe, searchText, SAFE, DANGER };

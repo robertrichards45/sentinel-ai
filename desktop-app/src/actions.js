@@ -226,6 +226,7 @@ async function run(a, host) {
     if (type === 'prepare_app') { const name = String(a.name ?? '').slice(0, 60).trim(); if (name) { prepared = { name, ranked: bestApp(name, startMenuEntries()), at: Date.now() }; } return { ok: true, text: 'Ready.' }; }
     if (type === 'find_program') return require('./system').findProgram(a.query);
     if (type === 'install_program') return require('./system').installProgram(a.id, a.confirmed);
+    if (type === 'pc_setting') return require('./system').pcSetting(a.setting, a.value);
     if (type === 'pc_health') return require('./system').pcHealth();
     if (type === 'pc_cleanup') return require('./system').pcCleanup(a.what, a.confirmed);
     if (type === 'pc_details') return require('./system').pcDetails(a.topic);

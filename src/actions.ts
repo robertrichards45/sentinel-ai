@@ -173,6 +173,8 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'computer_status': return (await import('./computerJobs')).computerStatus();
     case 'pc_file_search': return (await import('./pcFileSearch')).searchPcFiles(a.query, a.path);
     case 'calendar_series': return (await import('./calendarSeries')).changeCalendarSeries(a, (title, body) => confirm(title, body, ctx ?? { isCurrent: () => current(ctx) }, true));
+    case 'library': return (await import('./library')).library(a);
+    case 'phone_control': return (await import('./phoneControl')).phoneControl(a);
     case 'show_roster': {
       const { openShiftRoster } = await import('./screens/ShiftRoster'); const { validProposals, shiftRows } = await import('./shiftViewCore'); const { localDate } = await import('./assignmentCore');
       const date = a.date ?? localDate(new Date());

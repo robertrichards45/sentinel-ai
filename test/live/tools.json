@@ -560,7 +560,7 @@
  },
  {
   "name": "repwright_status",
-  "description": "Read imported RepWright summary and scheduled workouts. Local export only, not live sync.",
+  "description": "Read imported BeyondRep summary and scheduled workouts. BeyondRep is the official product name; RepWright is a legacy technical alias. Always call it BeyondRep in speech and user-facing replies. Local export only, not live sync.",
   "parameters": {
    "type": "OBJECT",
    "properties": {}
@@ -704,21 +704,71 @@
   }
  },
  {
- {
-  "name": "pc_file_search",
-  "description": "Search authorized folders and supported document contents on the user's paired Windows PC for a filename or text (e.g. \"find a file containing Fultz on my PC\").",
+  "name": "library",
+  "description": "Alice's Library: the user's files on the phone in folders (Forms, Work, Home, Personal, Inbox and any they create). open/find: pull up a file from a loose description in query (searches names, folders and words inside documents) and show it full screen; list: show a folder; save: store the file they just gave you (source attachment), files they pick (pick) or a file from their PC (pc + query) — filed automatically unless folder is given; create_folder (folder, e.g. \"Work/Range\"); move (query + folder); rename (query + name); organize (sorts the Inbox or a folder into the right folders); import_folder (copy a phone folder they pick into the Library and file everything); organize_phone_folder (sort a phone folder they pick into subfolders by type, byYear optional); undo (puts the last moves back).",
   "parameters": {
    "type": "OBJECT",
    "properties": {
+    "action": {
+     "type": "STRING",
+     "enum": [
+      "save",
+      "find",
+      "open",
+      "list",
+      "create_folder",
+      "move",
+      "rename",
+      "organize",
+      "import_folder",
+      "organize_phone_folder",
+      "undo"
+     ]
+    },
+    "source": {
+     "type": "STRING",
+     "enum": [
+      "attachment",
+      "pick",
+      "pc"
+     ]
+    },
     "query": {
      "type": "STRING"
     },
-    "path": {
+    "folder": {
+     "type": "STRING"
+    },
+    "name": {
+     "type": "STRING"
+    },
+    "byYear": {
+     "type": "BOOLEAN"
+    }
+   },
+   "required": [
+    "action"
+   ]
+  }
+ },
+ {
+  "name": "phone_control",
+  "description": "Change an iPhone setting by voice: setting appearance (value light/dark/toggle), wifi, bluetooth, low_power, airplane, cellular, silent, flashlight, night_shift, true_tone, hotspot, always_on, orientation_lock (on/off/toggle), brightness or volume (0-100), focus (a Focus name, or off), wallpaper. Put the user's words in request. Things iOS forbids for all apps (uninstalling apps, reading other apps' data, passcode) get an explanation and an alternative.",
+  "parameters": {
+   "type": "OBJECT",
+   "properties": {
+    "setting": {
+     "type": "STRING"
+    },
+    "value": {
+     "type": "STRING"
+    },
+    "request": {
      "type": "STRING"
     }
    },
    "required": [
-    "query"
+    "setting"
    ]
   }
  },
@@ -768,7 +818,7 @@
  },
  {
   "name": "fill_form",
-  "description": "Fill out a real form (fillable PDF or Word) for the user. start: source attachment (the file they just gave you), pick (choose from Files) or pc (find it on their PC by description in query); Alice fills what she knows and returns questions. Ask the user those questions, then call answer with their reply as text (repeat), skip to leave one blank, review to read it back, finish to show the completed form in full to print or send (saveTo pc to also save it on the computer). Never guess an answer the user did not give.",
+  "description": "Fill out a real form (fillable PDF or Word) for the user. start: source library (a form they stored in Alice's Library, found by description in query — try this first for \"my leave form\" etc.), attachment (the file they just gave you), pick (choose from Files) or pc (find it on their PC by description in query); Alice fills what she knows and returns questions. Ask the user those questions, then call answer with their reply as text (repeat), skip to leave one blank, review to read it back, finish to show the completed form in full to print or send (saveTo pc to also save it on the computer). Never guess an answer the user did not give.",
   "parameters": {
    "type": "OBJECT",
    "properties": {
@@ -787,7 +837,8 @@
      "enum": [
       "attachment",
       "pick",
-      "pc"
+      "pc",
+      "library"
      ]
     },
     "query": {
@@ -814,12 +865,20 @@
  },
  {
   "name": "develop",
-  "description": "A new feature or change to Alice herself (her own app only), in the user's words with all details: \"add a widget for my shifts\", \"make your voice slower by default\", \"build a night-shift checklist\". Claude builds it by default; Alice's own repair workflow on GitHub does it if Claude hasn't within a few hours. It ships as an update.",
+  "description": "Queue a new feature or change to Alice herself through the preferred authorized repair provider. Preserve the user's details. provider is optional: auto, codex or claude; do not claim a provider is connected unless status confirms it.",
   "parameters": {
    "type": "OBJECT",
    "properties": {
     "request": {
      "type": "STRING"
+    },
+    "provider": {
+     "type": "STRING",
+     "enum": [
+      "auto",
+      "codex",
+      "claude"
+     ]
     }
    },
    "required": [
@@ -837,6 +896,26 @@
      "type": "STRING"
     }
    }
+  }
+ },
+ {
+  "name": "repair_provider",
+  "description": "Change the preferred repair provider for future structured repair requests. provider can be auto, codex or claude. Read connection status before claiming the provider is available.",
+  "parameters": {
+   "type": "OBJECT",
+   "properties": {
+    "provider": {
+     "type": "STRING",
+     "enum": [
+      "auto",
+      "codex",
+      "claude"
+     ]
+    }
+   },
+   "required": [
+    "provider"
+   ]
   }
  },
  {
@@ -883,6 +962,24 @@
   "parameters": {
    "type": "OBJECT",
    "properties": {}
+  }
+ },
+ {
+  "name": "pc_file_search",
+  "description": "Search authorized folders and supported document contents on the user's paired Windows PC for a filename or text (e.g. \"find a file containing Fultz on my PC\").",
+  "parameters": {
+   "type": "OBJECT",
+   "properties": {
+    "query": {
+     "type": "STRING"
+    },
+    "path": {
+     "type": "STRING"
+    }
+   },
+   "required": [
+    "query"
+   ]
   }
  },
  {
@@ -1227,12 +1324,20 @@
  },
  {
   "name": "report_problem",
-  "description": "Send a problem to Claude to fix, in the user's words with the details they gave, when they say something went wrong or ask you to fix something in yourself (\"log that\", \"that didn't work\", \"have Claude fix this\", \"fix your calendar bug\"). Claude fixes the code and the fix arrives as an update; \"what's new\" will say what was fixed.",
+  "description": "Create a structured repair request when the user reports a problem or asks for a repair. Include the relevant details in text. provider is optional: auto, codex or claude. Use the integration status and retained report status for availability and results; never invent a successful repair.",
   "parameters": {
    "type": "OBJECT",
    "properties": {
     "text": {
      "type": "STRING"
+    },
+    "provider": {
+     "type": "STRING",
+     "enum": [
+      "auto",
+      "codex",
+      "claude"
+     ]
     }
    },
    "required": [

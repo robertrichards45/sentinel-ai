@@ -28,6 +28,13 @@ office-use-only, "for official use", and boxes for other people unless the form 
 facts.`;
 
 async function loadSource(source: string, query?: string): Promise<{ name: string; bytes: Uint8Array; pcPath?: string } | string> {
+  if (source === 'library') {
+    const { libraryItems } = await import('./library'); const { search } = await import('./libraryCore');
+    const all = (await libraryItems()).filter((i) => /\.(pdf|docx)$/i.test(i.name));
+    const hit = search(all, query ?? '', 'Forms')[0] ?? search(all, query ?? '')[0];
+    if (!hit) return `I couldn't find a form like "${query}" in your Library. Save it there once and I'll find it next time.`;
+    return { name: hit.name, bytes: await new File(hit.path).bytes() };
+  }
   if (source === 'pc') {
     if (!query?.trim()) return 'Which form on your PC? Describe it.';
     const found = await pcAsk('search', { query }, 20000);
@@ -67,7 +74,7 @@ async function apply(s: Session, values: Record<string, unknown>) {
   return res;
 }
 
-export async function fillForm(a: { action: 'start' | 'answer' | 'skip' | 'review' | 'finish'; source?: 'attachment' | 'pick' | 'pc'; query?: string; text?: string; saveTo?: 'phone' | 'pc'; folder?: string }): Promise<string> {
+export async function fillForm(a: { action: 'start' | 'answer' | 'skip' | 'review' | 'finish'; source?: 'attachment' | 'pick' | 'pc' | 'library'; query?: string; text?: string; saveTo?: 'phone' | 'pc'; folder?: string }): Promise<string> {
   try {
     if (a.action === 'start') {
       const src = await loadSource(a.source ?? 'attachment', a.query);
@@ -100,8 +107,8 @@ export async function fillForm(a: { action: 'start' | 'answer' | 'skip' | 'revie
     // finish: build the file, save it, show it in full (print / send / save from the share sheet)
     const res = s.kind === 'pdf' ? await fillPdf(s.original, s.slots, s.values) : fillDocx(s.original, s.values);
     const outName = s.name.replace(/(\.[a-z]+)$/i, ' (filled)$1');
-    const dir = new Directory(Paths.document, 'Forms'); if (!dir.exists) dir.create({ intermediates: true });
-    const f = new File(dir, outName.replace(/[\\/:*?"<>|]/g, '_')); f.create({ overwrite: true }); f.write(res.bytes);
+    const { storeInLibrary } = await import('./library');
+    const f = (await storeInLibrary(outName, res.bytes, 'Forms/Completed')).file;
     let pcNote = '';
     if (a.saveTo === 'pc' || (s.fromPcPath && a.saveTo !== 'phone')) {
       const roots = (await pcAsk('roots', {}, 15000)).roots || [];
@@ -111,6 +118,6 @@ export async function fillForm(a: { action: 'start' | 'answer' | 'skip' | 'revie
     Sharing.shareAsync(f.uri, { dialogTitle: outName }).catch(() => {});
     const open = pending(s).length, signs = s.slots.filter((x) => x.kind === 'signature').length;
     session = null;
-    return `Done: ${outName}. It's open in full so you can check it, print it or send it, and saved in Files, Alice, Forms.${pcNote}${open ? ` ${open} box${open > 1 ? 'es are' : ' is'} still blank.` : ''}${signs ? ' Signature boxes are left for you to sign.' : ''}`;
+    return `Done: ${outName}. It's open in full so you can check it, print it or send it, and saved in your Library under Forms, Completed.${pcNote}${open ? ` ${open} box${open > 1 ? 'es are' : ' is'} still blank.` : ''}${signs ? ' Signature boxes are left for you to sign.' : ''}`;
   } catch (e: any) { return String(e?.message || e).slice(0, 300); }
 }

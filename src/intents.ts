@@ -31,8 +31,10 @@ export type Action =
   | { type: 'computer_status' }
   | { type: 'pc_file_search'; query: string; path?: string }
   | { type: 'pc_file'; query?: string; path?: string; choice?: number }
+  | { type: 'library'; action: 'save' | 'find' | 'open' | 'list' | 'create_folder' | 'move' | 'rename' | 'organize' | 'import_folder' | 'organize_phone_folder' | 'undo'; source?: 'attachment' | 'pick' | 'pc'; query?: string; folder?: string; name?: string; byYear?: boolean }
+  | { type: 'phone_control'; setting: string; value?: string; request?: string }
   | { type: 'show_roster'; date?: string; roster?: string; proposals?: unknown }
-  | { type: 'fill_form'; action: 'start' | 'answer' | 'skip' | 'review' | 'finish'; source?: 'attachment' | 'pick' | 'pc'; query?: string; text?: string; saveTo?: 'phone' | 'pc'; folder?: string }
+  | { type: 'fill_form'; action: 'start' | 'answer' | 'skip' | 'review' | 'finish'; source?: 'attachment' | 'pick' | 'pc' | 'library'; query?: string; text?: string; saveTo?: 'phone' | 'pc'; folder?: string }
   | { type: 'develop'; request: string; provider?: RepairProvider }
   | { type: 'report_status'; id?: string }
   | { type: 'repair_provider'; provider: RepairProvider }
@@ -146,13 +148,20 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
       if (!title || !from || !day.test(from) || (through && !day.test(through)) || !op) return null;
       return { type: 'calendar_series', title, from, op, ...(through ? { through } : {}), ...(Number.isInteger(n) && n !== 0 ? { shiftDays: n } : {}), ...(newStart && day.test(newStart) ? { newStart } : {}) };
     }
+    case 'library': {
+      const acts = ['save','find','open','list','create_folder','move','rename','organize','import_folder','organize_phone_folder','undo'];
+      const action = acts.includes(a.action) ? a.action : 'find', source = ['attachment','pick','pc'].includes(a.source) ? a.source : undefined;
+      const query = str(a.query, 200), folder = str(a.folder, 80), name = str(a.name, 120);
+      return { type: 'library', action, ...(source ? { source } : {}), ...(query ? { query } : {}), ...(folder ? { folder } : {}), ...(name ? { name } : {}), ...(a.byYear === true ? { byYear: true } : {}) };
+    }
+    case 'phone_control': { const setting = str(a.setting, 60); if (!setting) return null; const value = str(String(a.value ?? ''), 60), request = str(a.request, 300); return { type: 'phone_control', setting, ...(value ? { value } : {}), ...(request ? { request } : {}) }; }
     case 'show_roster': {
       const date = str(a.date, 10), rosterName = str(a.roster, 120);
       return { type: 'show_roster', ...(date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? { date } : {}), ...(rosterName ? { roster: rosterName } : {}), ...(Array.isArray(a.proposals) ? { proposals: a.proposals.slice(0, 30) } : {}) };
     }
     case 'fill_form': {
       const action = ['start','answer','skip','review','finish'].includes(a.action) ? a.action : 'start';
-      const source = ['attachment','pick','pc'].includes(a.source) ? a.source : undefined, query = str(a.query, 200), text = str(a.text, 2000), folder = str(a.folder, 300);
+      const source = ['attachment','pick','pc','library'].includes(a.source) ? a.source : undefined, query = str(a.query, 200), text = str(a.text, 2000), folder = str(a.folder, 300);
       const saveTo = a.saveTo === 'pc' || a.saveTo === 'phone' ? a.saveTo : undefined;
       return { type: 'fill_form', action, ...(source ? { source } : {}), ...(query ? { query } : {}), ...(text ? { text } : {}), ...(saveTo ? { saveTo } : {}), ...(folder ? { folder } : {}) };
     }
@@ -371,6 +380,8 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"computer_status"}   "what is my computer doing?", "is my computer done?"
 {"type":"pc_file_search","query":"Fultz","path":"optional folder"}   search authorized folders and file contents on the user's paired Windows PC ("find the file containing Fultz on my PC", "search my computer for…").
 {"type":"calendar_series","title":"Richards rifle range","from":"2027-01-04","through":"2027-01-08","op":"move","shiftDays":7}   move or cancel every day of a multi-day assignment at once (op remove to cancel; newStart YYYY-MM-DD instead of shiftDays)
+{"type":"library","action":"find|open|save|list|create_folder|move|rename|organize|import_folder|organize_phone_folder|undo","query":"...","folder":"Work"}   Alice's Library of files on the phone (Forms, Work, Home, Personal, Inbox + custom folders)
+{"type":"phone_control","setting":"appearance|wifi|bluetooth|low_power|airplane|cellular|silent|flashlight|night_shift|true_tone|hotspot|brightness|volume|focus|wallpaper","value":"dark|on|off|40|work"}   iPhone settings
 {"type":"show_roster","date":"YYYY-MM-DD","proposals":[{"op":"add|update|remove","person":"...","role":"...","assignment":"..."}]}   "show me my shift roster" opens the roster window; proposals = changes for Robert to approve there
 {"type":"fill_form","action":"start","source":"attachment|pick|pc","query":"leave request form"}   "fill this form out for me"; then action "answer" with text for each reply, "skip", "review", "finish" (shows it in full to print/send; saveTo pc)
 {"type":"develop","request":"add a button that ..."}   new feature or change to Alice herself ("Alice, add …", "build yourself …"); Claude builds it, or Alice's own repair workflow if Claude hasn't

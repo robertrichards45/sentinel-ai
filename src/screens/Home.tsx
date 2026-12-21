@@ -1,6 +1,6 @@
 import { micExplainsBusy } from '../micState';
 import React from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View, Alert } from 'react-native';
 import { requestListen, requestAsk } from '../triggers';
 import { glasses } from '../ble';
 import { activeGlasses, bluetoothAudioName } from '../glasses/connector';
@@ -13,6 +13,8 @@ import { TodayCard } from './TodayCard';
 import { AssignmentCard } from './AssignmentCard';
 import { RosterCard } from './RosterCard';
 import { openShiftRoster } from './ShiftRoster';
+import { openLibrary } from './Library';
+import { PHONE_SHORTCUT_STEPS } from '../phoneShortcutGuide';
 import { NamesCard } from './NamesCard';
 import { WatchtowerCard } from './WatchtowerCard';
 import {PageWatchCard} from './PageWatchCard';
@@ -157,6 +159,8 @@ export default function Home({ go, section, onSection, talkBeside = false, compa
         <AssignmentCard />
         <NamesCard />
         <Btn title="Shift roster" icon="people-outline" onPress={() => openShiftRoster()} />
+        <Btn title="Library" icon="folder-open-outline" kind="ghost" onPress={() => openLibrary()} />
+        <Btn title="Phone controls setup" icon="phone-portrait-outline" kind="ghost" onPress={() => Alert.alert('iPhone settings by voice', PHONE_SHORTCUT_STEPS)} />
         <RosterCard />
       </View>
       <View style={{ display: section === 'tools' ? 'flex' : 'none', gap: 16 }}>
