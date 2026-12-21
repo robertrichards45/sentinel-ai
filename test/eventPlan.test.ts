@@ -46,7 +46,7 @@ test('a real conflict returns a structured report naming the day, the item and t
   assert.ok(r.alternatives.some((x) => /without a conflict/.test(x)));
 });
 
-import { seriesShiftDays, repeatRule } from '../src/eventPlanCore';
+import { seriesShiftDays } from '../src/eventPlanCore';
 import { PERMANENT_ACTION_RE } from '../src/actionPolicyCore';
 test('series move: next week = 7 days, or to a new start date; repeat rules', () => {
   const first = new Date(2027, 0, 4, 5, 30);
@@ -54,9 +54,6 @@ test('series move: next week = 7 days, or to a new start date; repeat rules', ()
   assert.equal(seriesShiftDays(first, { newStart: '2027-01-18' }), 14);
   assert.equal(seriesShiftDays(first, { newStart: '2027-01-04' }), null);
   assert.equal(seriesShiftDays(first, {}), null);
-  assert.deepEqual(repeatRule('biweekly'), { frequency: 'weekly', interval: 2 });
-  assert.equal(repeatRule('weekly', '2027-03-01').endDate!.getDate(), 1);
-  assert.throws(() => repeatRule('weekly', 'someday'));
 });
 test('approval policy: only removals and recording ask', () => {
   for (const t of ['Remove 5 calendar entries?', 'Remove this calendar event?', 'Remove this remembered fact?', 'Start meeting recording?']) assert.ok(PERMANENT_ACTION_RE.test(t), t);

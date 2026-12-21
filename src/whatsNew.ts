@@ -16,7 +16,8 @@ import {checkCodeUpdate,otaStatusText} from './otaUpdates';
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
   { version: '0.25.7', date: '2026-12-10', items: [
     'Multi-day assignments: one entry up to 30 days, or the same hours every day (like a rifle range week). Conflicts now say exactly what clashes and offer options.',
-    'Move or cancel a whole multi-day assignment at once, and make repeating events (weekly, every other week, monthly).',
+    'Move or cancel a whole multi-day assignment at once.',
+    'Repeating events and reminders on any schedule: every day, every 2 weeks, every 3 or 6 months, Mon/Wed/Fri, the 15th, the last day of the month, the second Tuesday, ending on a date or after a number of times.',
     'I act right away and only ask before permanent things, like removing events or memory.',
     'Grab any file from your PC by voice from anywhere, or send a photo or file from your phone to your PC.',
     'Say "have Claude fix this" and the problem goes to Claude; I tell you here when the fix arrives.',

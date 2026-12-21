@@ -106,12 +106,3 @@ export function seriesShiftDays(firstStart: Date, opts: { shiftDays?: number; ne
   return days !== 0 && Math.abs(days) <= 366 ? days : null;
 }
 export const shiftDate = (d: Date, days: number) => { const x = new Date(d); x.setDate(x.getDate() + days); return x; };
-
-export type Repeat = 'daily' | 'weekly' | 'biweekly' | 'monthly' | 'yearly';
-/** Recurrence for expo-calendar; until is a YYYY-MM-DD or ISO date (inclusive), otherwise it repeats with no end. */
-export function repeatRule(repeat: Repeat, until?: string): { frequency: 'daily' | 'weekly' | 'monthly' | 'yearly'; interval: number; endDate?: Date } {
-  const end = until ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(until) ? until + 'T23:59:59' : until) : undefined;
-  if (end && !Number.isFinite(end.getTime())) throw Error('I didn’t catch when the repeating event should stop.');
-  const base = repeat === 'biweekly' ? { frequency: 'weekly' as const, interval: 2 } : { frequency: repeat, interval: 1 };
-  return end ? { ...base, endDate: end } : base;
-}

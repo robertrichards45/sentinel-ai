@@ -31,7 +31,7 @@
  },
  {
   "name": "reminder",
-  "description": "Create an iPhone reminder. due is ISO 8601 with the user UTC offset.",
+  "description": "Create an iPhone reminder. due is ISO 8601 with the user UTC offset. Repeating reminders, any pattern (every day, every 2 weeks, every 3 or 6 months, on chosen weekdays, the last day of the month, second Tuesday): give due plus the repeat fields.",
   "parameters": {
    "type": "OBJECT",
    "properties": {
@@ -40,6 +40,45 @@
     },
     "due": {
      "type": "STRING"
+    },
+    "repeat": {
+     "type": "STRING",
+     "description": "shorthand: daily, weekdays, weekly, biweekly, monthly, quarterly, semiannually, yearly"
+    },
+    "repeatEvery": {
+     "type": "NUMBER",
+     "description": "every N units, e.g. 3 with month = every 3 months"
+    },
+    "repeatUnit": {
+     "type": "STRING",
+     "enum": [
+      "day",
+      "week",
+      "month",
+      "year"
+     ]
+    },
+    "repeatWeekdays": {
+     "type": "ARRAY",
+     "items": {
+      "type": "STRING"
+     },
+     "description": "mon..sun"
+    },
+    "repeatMonthDay": {
+     "type": "NUMBER",
+     "description": "1-31, -1 = last day"
+    },
+    "repeatNth": {
+     "type": "NUMBER",
+     "description": "with one weekday: 1-4 or -1 for last (e.g. second Tuesday)"
+    },
+    "repeatUntil": {
+     "type": "STRING",
+     "description": "YYYY-MM-DD"
+    },
+    "repeatCount": {
+     "type": "NUMBER"
     }
    },
    "required": [
@@ -49,7 +88,7 @@
  },
  {
   "name": "event",
-  "description": "Propose an iPhone Calendar event only when explicitly requested. start: ISO 8601 with the local UTC offset, worked out from today's date. place (optional): where it is; adds a time-to-leave alert. Multi-day: give end (ISO) for one entry up to 30 days, or end plus daily=true for the same hours each day (e.g. range week 05:30–18:00 Mon–Fri). Repeating (every Tuesday, every other week, monthly): repeat plus optional repeatUntil (YYYY-MM-DD). If the result lists conflicts, read them and the options to the user. Read back the title, day and time from the result.",
+  "description": "Propose an iPhone Calendar event only when explicitly requested. start: ISO 8601 with the local UTC offset, worked out from today's date. place (optional): where it is; adds a time-to-leave alert. Multi-day: give end (ISO) for one entry up to 30 days, or end plus daily=true for the same hours each day (e.g. range week 05:30–18:00 Mon–Fri). Repeating, any pattern (every 3 months, every 6 months, Mon/Wed/Fri, the 15th, second Tuesday, last Friday): repeat shorthand or repeatEvery+repeatUnit with optional weekdays/month day/nth and repeatUntil or repeatCount. If the result lists conflicts, read them and the options to the user. Read back the title, day and time from the result.",
   "parameters": {
    "type": "OBJECT",
    "properties": {
@@ -70,16 +109,42 @@
     },
     "repeat": {
      "type": "STRING",
+     "description": "shorthand: daily, weekdays, weekly, biweekly, monthly, quarterly, semiannually, yearly"
+    },
+    "repeatEvery": {
+     "type": "NUMBER",
+     "description": "every N units, e.g. 3 with month = every 3 months"
+    },
+    "repeatUnit": {
+     "type": "STRING",
      "enum": [
-      "daily",
-      "weekly",
-      "biweekly",
-      "monthly",
-      "yearly"
+      "day",
+      "week",
+      "month",
+      "year"
      ]
     },
+    "repeatWeekdays": {
+     "type": "ARRAY",
+     "items": {
+      "type": "STRING"
+     },
+     "description": "mon..sun"
+    },
+    "repeatMonthDay": {
+     "type": "NUMBER",
+     "description": "1-31, -1 = last day"
+    },
+    "repeatNth": {
+     "type": "NUMBER",
+     "description": "with one weekday: 1-4 or -1 for last (e.g. second Tuesday)"
+    },
     "repeatUntil": {
-     "type": "STRING"
+     "type": "STRING",
+     "description": "YYYY-MM-DD"
+    },
+    "repeatCount": {
+     "type": "NUMBER"
     },
     "place": {
      "type": "STRING"

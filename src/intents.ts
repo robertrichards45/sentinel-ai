@@ -1,3 +1,4 @@
+import { specFrom, type RepeatSpec } from './recurrenceCore';
 import {validStyle,validLength,type ResponseStyle,type ResponseLength} from './responseStyleCore';
 /**
  * Structured actions the assistant may request. The model returns JSON; this file
@@ -31,8 +32,8 @@ export type Action =
   | { type: 'remember'; fact: string }
   | { type: 'forget'; match: string }
   | { type: 'note'; text: string }
-  | { type: 'reminder'; title: string; due?: string }
-  | { type: 'event'; title: string; start: string; durationMin: number; place?: string; end?: string; daily?: boolean; repeat?: 'daily' | 'weekly' | 'biweekly' | 'monthly' | 'yearly'; repeatUntil?: string }
+  | { type: 'reminder'; title: string; due?: string; repeatSpec?: RepeatSpec }
+  | { type: 'event'; title: string; start: string; durationMin: number; place?: string; end?: string; daily?: boolean; repeatSpec?: RepeatSpec }
   | { type: 'calendar_series'; title: string; from: string; through?: string; op: 'move' | 'remove'; shiftDays?: number; newStart?: string }
   | { type: 'place_reminder'; title: string; place: string; when: 'arrive' | 'leave' }
   | { type: 'what_you_know' }
@@ -240,8 +241,8 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
     case 'reminder': {
       const title = str(a.title, 200);
       if (!title) return null;
-      const due = iso(a.due);
-      return due ? { type: 'reminder', title, due } : { type: 'reminder', title };
+      const due = iso(a.due), repeatSpec = specFrom(a);
+      return due ? { type: 'reminder', title, due, ...(repeatSpec ? { repeatSpec } : {}) } : { type: 'reminder', title };
     }
     case 'event': {
       const title = str(a.title, 200), start = iso(a.start);
@@ -250,8 +251,8 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
       const place = str(a.place, 200), end = a.end === undefined ? null : iso(a.end), daily = a.daily === true;
       if (a.end !== undefined && !end) return null;
       // Multi-day assignments (range week, TAD) may run up to 30 days; daily=true means one entry per day.
-      const repeat = ['daily', 'weekly', 'biweekly', 'monthly', 'yearly'].includes(a.repeat) ? a.repeat : undefined, repeatUntil = str(a.repeatUntil, 40);
-      return { type: 'event', title, start, durationMin: Number.isFinite(d) && d > 0 && d <= 43200 ? Math.round(d) : 60, ...(place ? { place } : {}), ...(end ? { end } : {}), ...(daily ? { daily: true } : {}), ...(repeat ? { repeat } : {}), ...(repeat && repeatUntil ? { repeatUntil } : {}) };
+      const repeatSpec = specFrom(a);
+      return { type: 'event', title, start, durationMin: Number.isFinite(d) && d > 0 && d <= 43200 ? Math.round(d) : 60, ...(place ? { place } : {}), ...(end ? { end } : {}), ...(daily ? { daily: true } : {}), ...(repeatSpec ? { repeatSpec } : {}) };
     }
     case 'email': {
       const subject = str(a.subject, 200), body = str(a.body, 5000), to = str(a.to, 200);
@@ -373,7 +374,7 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"scan_doc"}   "scan this document / letter / receipt" (multi-page PDF + text in Files)
 {"type":"photo_file","target":"calendar"}   "take a picture of this and add it to my calendar / notes / reminders"; target auto if not said; fromLibrary true for "use a photo I already took"
 {"type":"note","text":"..."}
-{"type":"reminder","title":"...","due":"2026-11-26T09:00:00-05:00"}
+{"type":"reminder","title":"...","due":"2026-11-26T09:00:00-05:00"}   repeating reminders/events: "repeatUnit":"day|week|month|year","repeatEvery":3 (every 3 months), optional "repeatWeekdays":["mon","fri"], "repeatMonthDay":15 (-1 = last day), "repeatNth":2 with one weekday (second Tuesday; -1 = last), "repeatUntil":"YYYY-MM-DD" or "repeatCount":10; or shorthand "repeat":"daily|weekdays|weekly|biweekly|monthly|quarterly|semiannually|yearly"
 {"type":"event","place":"optional address or place name; adds a time-to-leave alert","title":"...","start":"...","durationMin":60}
    multi-day: add "end" (ISO) for one continuous entry up to 30 days, or "end" plus "daily":true for the same clock window each day (e.g. rifle range Mon–Fri 05:30–18:00 → start Mon 05:30, end Fri 18:00, daily true)
 {"type":"email","to":"optional","subject":"...","body":"..."}   (opens a draft; the user sends it)

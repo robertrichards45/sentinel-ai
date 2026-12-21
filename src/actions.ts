@@ -37,7 +37,8 @@ import { readJson, writeJson } from './storage';
 import { agendaText, calendarAnswer } from './agenda';
 import { changeCalendarEvent } from './calendarEvents';
 import {calendarWrite} from './calendarWriteQueue';
-import { planEventSlots, evaluateSlots, conflictReport, repeatRule, type EventSlot } from './eventPlanCore';
+import { planEventSlots, evaluateSlots, conflictReport, type EventSlot } from './eventPlanCore';
+import { buildRule, describeRule } from './recurrenceCore';
 import { assignments } from './assignments';
 import { roster } from './roster';
 import { whoIsWorkingBrief } from './whoIsWorkingCore';
@@ -246,25 +247,27 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
       await memory.note(a.text,undefined,approved);
       return 'Note saved.';
     case 'reminder': {
-      const guard=await confirm('Create reminder?', `${a.title}\n${fmt(a.due)}`,ctx);if(!guard) return 'Reminder cancelled.';
+      let rrule: ReturnType<typeof buildRule> | null = null;
+      if (a.repeatSpec && a.due) { try { rrule = buildRule(a.repeatSpec, new Date(a.due)); } catch (e: any) { return String(e?.message); } }
+      const guard=await confirm('Create reminder?', `${a.title}\n${fmt(a.due)}${rrule?'\nRepeats '+describeRule(rrule):''}`,ctx);if(!guard) return 'Reminder cancelled.';
       const p = await Calendar.requestRemindersPermissions();
       if (p.status !== 'granted') return 'I need Reminders permission to do that.';
       const lists = await Calendar.getCalendars('reminder' as any);
       const list = lists.find((c: any) => c.allowsModifications===true);
       if (!list) return 'No writable reminders list found on this iPhone.';
       if(!guard())return 'Reminder cancelled before the write.';
-      const rm: any = await list.createReminder({ title: a.title, ...(a.due ? { dueDate: new Date(a.due), alarms: [{ relativeOffset: 0 }] } : {}) } as any);
+      const rm: any = await list.createReminder({ title: a.title, ...(a.due ? { startDate: new Date(a.due), dueDate: new Date(a.due), alarms: [{ relativeOffset: 0 }] } : {}), ...(rrule ? { recurrenceRule: rrule } : {}) } as any);
       lastMade = { what: `the reminder to ${a.title}`, remove: () => rm.delete() };
       if (getSettings().memoryEnabled && a.due) memory.note(`Reminder: "${a.title}" at ${fmt(a.due)}`).catch(() => {});
-      return `Reminder set${a.due ? ' for ' + fmt(a.due) + ". Your phone will alert you then" : ''}.`;
+      return `Reminder set${a.due ? ' for ' + fmt(a.due) + ". Your phone will alert you then" : ''}.${rrule ? ' It repeats ' + describeRule(rrule) + '.' : ''}`;
     }
     case 'event': {
       // Plans 1..N entries: a normal event, one continuous multi-day entry (up to 14 days), or one entry per day.
       let slots: EventSlot[];
       try { slots = planEventSlots({ start: a.start, end: a.end, durationMin: a.durationMin, daily: a.daily }); }
       catch (e: any) { return String(e?.message || "I didn't catch a valid date and duration for that."); }
-      let rule: ReturnType<typeof repeatRule> | null = null;
-      if (a.repeat) { if (a.daily) return 'Use either daily entries or a repeating event, not both.'; try { rule = repeatRule(a.repeat, a.repeatUntil); } catch (e: any) { return String(e?.message); } }
+      let rule: ReturnType<typeof buildRule> | null = null;
+      if (a.repeatSpec) { if (a.daily) return 'Use either daily entries or a repeating event, not both.'; try { rule = buildRule(a.repeatSpec, slots[0].start); } catch (e: any) { return String(e?.message); } }
       const start = slots[0].start, end = slots[slots.length - 1].end, multi = slots.length > 1;
       const p = await Calendar.requestCalendarPermissions();
       if (p.status !== 'granted') return 'I need Calendar permission to do that.';
@@ -294,7 +297,7 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
       const span = multi
         ? `${clear.length} daily entries, ${clockDateTime(clear[0].start, { weekday: 'short', month: 'short', day: 'numeric' })} – ${clockDateTime(clear[clear.length - 1].start, { weekday: 'short', month: 'short', day: 'numeric' })}, ${clear[0].start.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}–${clear[0].end.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} each day`
         : `${start.toLocaleString()} – ${end.toLocaleString()}`;
-      const guard=await confirm(multi ? 'Add calendar entries?' : 'Add calendar event?', `${a.title}\n${span}${a.place?'\nLocation: '+a.place:''}${overlapNote?'\n'+overlapNote.trim():''}`,ctx);if(!guard) return 'Event cancelled.';
+      const guard=await confirm(multi ? 'Add calendar entries?' : 'Add calendar event?', `${a.title}\n${span}${rule?'\nRepeats '+describeRule(rule):''}${a.place?'\nLocation: '+a.place:''}${overlapNote?'\n'+overlapNote.trim():''}`,ctx);if(!guard) return 'Event cancelled.';
       if(!guard())return 'Event cancelled.';
       const cal = await writableCalendar();
       // With a place: estimate the drive and add a "time to leave" alert (10 minutes of slack, no live traffic).
@@ -329,7 +332,7 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
       if (getSettings().memoryEnabled) memory.note(`Has "${a.title}" ${multi ? `${made.length} days from` : 'on'} ${when}`).catch(() => {});
       if (multi) return `Added ${a.title} on ${made.length} days starting ${when}, ${clear[0].start.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} to ${clear[0].end.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} each day. I'll remind you an hour before each.${leaveNote}${overlapNote}${UNDO}`;
       const long = end.getTime() - start.getTime() > 24 * 3600000;
-      const rep = rule ? ` Repeats ${a.repeat === 'biweekly' ? 'every other week' : a.repeat}${a.repeatUntil ? ' until ' + new Date(rule.endDate!).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : ''}.` : '';
+      const rep = rule ? ` Repeats ${describeRule(rule)}.` : '';
       return `Added ${a.title} ${long ? `from ${when} to ${clockDateTime(end, { weekday: 'long', month: 'short', day: 'numeric' })}` : `on ${when}`}. I'll remind you the day before, an hour before and 15 minutes before.${rep}${leaveNote}${overlapNote}${UNDO}`;
     }
     case 'email': {
