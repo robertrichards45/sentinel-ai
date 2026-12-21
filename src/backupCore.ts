@@ -1,9 +1,12 @@
-/** Pure Backup, Version History & Verified Recovery core (AL-43 / AL-67). */
+/** Pure Backup, Version History & Verified Recovery core (AL-43 / AL-67).
+ *  Uses cryptographic SHA-256 for corruption/integrity detection and optional HMAC-SHA256 for tamper protection. */
 
 export type BackupBundle = {
-  version: 1;
+  version: 2;
   createdAt: number;
-  checksum: string;
+  integrityAlgorithm: 'SHA-256';
+  sha256: string;
+  hmacSha256?: string;
   sections: {
     workspaces?: unknown[];
     rosters?: unknown[];
@@ -16,34 +19,49 @@ export type BackupBundle = {
   };
 };
 
-function fnv1aHex(str: string): string {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < str.length; i++) {
-    h ^= str.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return (h >>> 0).toString(16).padStart(8, '0');
+async function sha256Hex(payload: string): Promise<string> {
+  const bytes = new TextEncoder().encode(payload);
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-export function createBackupBundle(sections: BackupBundle['sections'], now = Date.now()): BackupBundle {
+export async function createBackupBundle(
+  sections: BackupBundle['sections'],
+  opts: { now?: number; signer?: (payload: string) => Promise<string> | string } = {},
+): Promise<BackupBundle> {
   const payload = JSON.stringify(sections);
+  const sha256 = await sha256Hex(payload);
+  const hmacSha256 = opts.signer ? await opts.signer(payload) : undefined;
   return {
-    version: 1,
-    createdAt: now,
-    checksum: fnv1aHex(payload),
+    version: 2,
+    createdAt: opts.now ?? Date.now(),
+    integrityAlgorithm: 'SHA-256',
+    sha256,
+    ...(hmacSha256 ? { hmacSha256 } : {}),
     sections: JSON.parse(payload),
   };
 }
 
-export function verifyAndRestoreBackup(bundle: unknown): { ok: boolean; sections?: BackupBundle['sections']; error?: string } {
-  if (!bundle || typeof bundle !== 'object') return { ok: false, error: 'Invalid backup bundle.' };
+export async function verifyAndRestoreBackup(
+  bundle: unknown,
+  opts: { verifier?: (payload: string, sig: string) => Promise<boolean> | boolean } = {},
+): Promise<{ ok: boolean; sections?: BackupBundle['sections']; authenticated: boolean; error?: string }> {
+  if (!bundle || typeof bundle !== 'object') return { ok: false, authenticated: false, error: 'Invalid backup bundle.' };
   const b = bundle as BackupBundle;
-  if (b.version !== 1 || !b.sections || typeof b.sections !== 'object') {
-    return { ok: false, error: 'Unsupported backup version or missing sections.' };
+  if (b.version !== 2 || b.integrityAlgorithm !== 'SHA-256' || !b.sections || typeof b.sections !== 'object') {
+    return { ok: false, authenticated: false, error: 'Unsupported backup version or missing sections.' };
   }
-  const actual = fnv1aHex(JSON.stringify(b.sections));
-  if (actual !== b.checksum) {
-    return { ok: false, error: 'Backup checksum verification failed; existing data preserved.' };
+  const payload = JSON.stringify(b.sections);
+  const actual = await sha256Hex(payload);
+  if (actual !== b.sha256) {
+    return { ok: false, authenticated: false, error: 'Backup SHA-256 integrity check failed; existing data preserved.' };
   }
-  return { ok: true, sections: b.sections };
+  let authenticated = false;
+  if (opts.verifier) {
+    if (!b.hmacSha256 || !(await opts.verifier(payload, b.hmacSha256))) {
+      return { ok: false, authenticated: false, error: 'Backup cryptographic signature verification failed; existing data preserved.' };
+    }
+    authenticated = true;
+  }
+  return { ok: true, authenticated, sections: b.sections };
 }
