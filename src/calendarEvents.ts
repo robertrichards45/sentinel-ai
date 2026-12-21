@@ -1,7 +1,7 @@
 import * as Calendar from 'expo-calendar';
 import { calendarEventKey, calendarMatches, calendarTimes, type CalendarChange, type CalendarTarget } from './calendarEventCore';
 import { calendarWindow } from './calendarRange';
-import { strictCalendarConflicts } from './calendarConflictCore';
+import { evaluateCalendarConflicts } from './calendarConflictCore';
 
 type Event = Awaited<ReturnType<typeof Calendar.listEvents>>[number];
 const stamp = (event: Event) => JSON.stringify([
@@ -46,8 +46,9 @@ export async function changeCalendarEvent(target: CalendarTarget, change: Calend
     const refreshedCalendars = await Calendar.getCalendars(Calendar.EntityTypes.EVENT);
     if (!refreshedCalendars.length) return 'I couldn’t check the new time for conflicts.';
     const conflicts = await Calendar.listEvents(refreshedCalendars, times.start, times.end);
-    if (strictCalendarConflicts(conflicts.filter(e => calendarEventKey(e) !== calendarEventKey(event)), times.start, times.end, change?.newTitle ?? event.title).length) {
-      return 'The new time overlaps another event. Choose a different time or move it manually in Manage calendar.';
+    const evalRes = evaluateCalendarConflicts(conflicts.filter(e => calendarEventKey(e) !== calendarEventKey(event)), times.start, times.end, change?.newTitle ?? event.title);
+    if (evalRes.blockers.length) {
+      return 'The new time conflicts with an identical or same-employee entry. Choose a different time or review existing entries.';
     }
   }
   const fresh = await lookup(), current = fresh.matches.length === 1 ? fresh.matches[0] : undefined;

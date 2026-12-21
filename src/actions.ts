@@ -37,7 +37,7 @@ import { readJson, writeJson } from './storage';
 import { agendaText, calendarAnswer } from './agenda';
 import { changeCalendarEvent } from './calendarEvents';
 import {calendarWrite} from './calendarWriteQueue';
-import { strictCalendarConflicts } from './calendarConflictCore';
+import { evaluateCalendarConflicts } from './calendarConflictCore';
 import { assignments } from './assignments';
 import { roster } from './roster';
 import { whoIsWorkingBrief } from './whoIsWorkingCore';
@@ -256,14 +256,16 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
       if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start) return "I didn't catch a valid date and duration for that.";
       const p = await Calendar.requestCalendarPermissions();
       if (p.status !== 'granted') return 'I need Calendar permission to do that.';
-      // Check before approval and again immediately before the write.
+      // Check for exact duplicates or same-employee conflicts; permitted overlaps (e.g. different employees on leave) are allowed.
+      let overlapNote = '';
       const conflictNotice=async():Promise<string|null>=>{
       try {
         const cals = await Calendar.getCalendars('event' as any);
         if (!cals.length) return 'No calendar is accessible. I did not add the event.';
-        const conflicts = strictCalendarConflicts(await Calendar.listEvents(cals, start, end) as any, start, end, a.title);
-        if (conflicts.some((c) => c.duplicate)) return 'An event with that title and time is already on your calendar. I did not add a duplicate.';
-        if (conflicts.length) return `That overlaps with ${conflicts.slice(0, 3).map((c) => c.title + ' (' + new Date(c.start).toLocaleString() + ')').join('; ')}${conflicts.length > 3 ? ' and other events' : ''}. I did not add it. Choose another time or add it manually if intentional.`;
+        const evalRes = evaluateCalendarConflicts(await Calendar.listEvents(cals, start, end) as any, start, end, a.title);
+        if (evalRes.blockers.some((c) => c.reason === 'duplicate')) return 'An event with that title and time is already on your calendar. I did not add a duplicate.';
+        if (evalRes.blockers.some((c) => c.reason === 'same_person_leave_conflict')) return `That employee already has a conflicting leave/shift entry (${evalRes.blockers[0].title}).`;
+        if (evalRes.warnings.length) overlapNote = ' Note: ' + evalRes.warnings[0];
         return null;
       } catch { return 'I could not check your calendar for conflicts, so I did not add the event. Try again.'; }
       };
@@ -286,10 +288,14 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
       const lateConflict=await conflictNotice();if(lateConflict)return lateConflict;
       if(!guard())return 'Event cancelled before the write.';
       const ev: any = await cal.createEvent({ title: a.title, startDate: start, endDate: end, alarms, ...(a.place ? { location: a.place } : {}) } as any);
+      // Verify saved event by reading back from calendar provider
+      const verifyList = await Calendar.listEvents([cal], start, end).catch(() => []);
+      const verified = Array.isArray(verifyList) && verifyList.some((x: any) => (x.id && ev?.id && x.id === ev.id) || String(x.title ?? '').trim() === a.title.trim());
+      if (!verified) return `I attempted to add ${a.title}, but could not verify it in ${cal.title ?? 'your calendar'}. Check your calendar and try again.`;
       lastMade = { what: `${a.title} on your calendar`, remove: () => ev.delete() };
       note('event-added', { cal: String(cal.title ?? '').slice(0, 30) });
       if (getSettings().memoryEnabled) memory.note(`Has "${a.title}" on ${clockDateTime(start, { weekday: 'long', month: 'short', day: 'numeric' })}`).catch(() => {});
-      return `Added ${a.title} on ${clockDateTime(start, { weekday: 'long', month: 'short', day: 'numeric' })}. I'll remind you the day before, an hour before and 15 minutes before.${leaveNote}${UNDO}`;
+      return `Added ${a.title} on ${clockDateTime(start, { weekday: 'long', month: 'short', day: 'numeric' })}. I'll remind you the day before, an hour before and 15 minutes before.${leaveNote}${overlapNote}${UNDO}`;
     }
     case 'email': {
       if (!(await MailComposer.isAvailableAsync())) return 'Mail is not set up on this iPhone.';
