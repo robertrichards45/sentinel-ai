@@ -1,29 +1,21 @@
-# Alice on TestFlight
+# Manual TestFlight signing: Alice
 
-GitHub's Mac runners sign Alice and upload it to App Store Connect, so no Mac is needed.
-The upload is a job in `.github/workflows/ios-build.yml` called **testflight**.
+**Current policy (2026-12-21).** Existing App Store Connect app ID `com.robert.sentinelai` and Apple team are unchanged. GitHub Actions signs using an existing owner-approved Apple Distribution identity and the matching, app-specific App Store provisioning profile. It never requests automatic provisioning or revokes Apple resources. Missing or mismatched credentials stop the signed job, not the installed app. Do not uninstall existing TestFlight apps.
 
-## Setup (done Dec 17, 2026)
+## Secure one-time credential setup
 
-- Team `QMCG6Z35CN`, App Store Connect API key **Alice GitHub TestFlight** (Key ID `S4FZ34CLS7`, Admin),
-  issuer `4f5694e8-4750-4aaf-a557-565e97c97900`. These IDs are in the workflow; they aren't secret.
-- App record **Alice Sentinel AI** (Apple ID 6848663208), bundle ID `com.robert.sentinelai`.
-- The only GitHub secret is `ASC_KEY_P8`: the whole `AuthKey_S4FZ34CLS7.p8` file, BEGIN/END lines included.
-  Apple lets you download it once; if it's lost, revoke the key, make a new one and update the Key ID here.
+In this repository's Settings > Secrets and variables > Actions, retain the existing `APPLE_TEAM_ID`, `ASC_KEY_ID`, `ASC_ISSUER_ID`, and `ASC_KEY_P8` settings (Alice has the established non-secret ID defaults). Add these three repository secrets from the owner's secure local signing backup:
 
-To install: App Store Connect -> Alice Sentinel AI -> TestFlight -> Internal Testing -> add yourself, then install
-**TestFlight** on the iPhone and accept the invite. Uninstall the Sideloadly copy first (same bundle ID).
+- `IOS_DISTRIBUTION_P12_BASE64`: base64 of the existing Apple Distribution .p12 identity with its private key. Use the identity matching the app profile; a public .cer is insufficient.
+- `IOS_DISTRIBUTION_P12_PASSWORD`: the .p12 password.
+- `IOS_PROVISIONING_PROFILE_BASE64`: base64 of the regenerated App Store profile for this exact app, not another app's profile.
 
-## Every build after that
+Never print or commit these values, extract them from another workflow's secret store, create a replacement certificate, or revoke certificates to address a mismatch. Use the existing local backup or an authorized signing administrator. Each profile is app-specific. Keep credentials only in GitHub's encrypted secrets and the owner's approved secure storage.
 
-- By hand: Run workflow with **testflight** ticked.
-- Automatically on every push to main (on by default since Dec 20, 2026). To pause: Settings -> Secrets and variables ->
-  Actions -> **Variables** -> `TESTFLIGHT_ON_PUSH` = `false`. Each upload uses about 2x the Mac minutes of an unsigned build.
+## Validation and upload
 
-Build numbers are 100000 + the workflow run number, the same number as that run's unsigned IPA, so every upload is new.
-Over-the-air updates keep working in the TestFlight app (same runtime version).
+Run the TestFlight workflow using the established trigger. Alice's signed job requires the testflight input on manual dispatch; pushes to main retain its existing upload policy. PatrolAssist's existing explicit manual and integration validation triggers remain intact. The workflow validates the App Store profile, expiry, exact team/app, and certificate fingerprint, then uses a temporary keychain and explicit Release target signing, exports and verifies the signed IPA, and uploads to TestFlight. No App Store production release or external group distribution is performed. Apple processing and device installation are separate checks.
 
-## External testers
+Local logic check: `python3 scripts/manual-testflight.py --self-test`.
 
-Internal testers (up to 100 people on your App Store Connect team) get builds right away. For anyone else, add an
-External group and a public link; Apple reviews the first build for external testing (usually about a day).
+If a signed run fails, inspect the exact diagnostic and resolve credentials or profile mismatch without changing Apple resources. Preserve existing installed apps and the working BeyondRep configuration.
