@@ -36,7 +36,7 @@
 - **Windows Desktop**: Re-publish previous `Alice-Setup.exe` / `latest.yml` to `alice-desktop-latest` release.
 
 ## 5. Exact Merge & Deployment Sequence (Owner-Approved)
-1. **Merge**: Fast-forward or squash-merge `alice/master-integration` → `main` (`git merge-base --is-ancestor origin/main HEAD` verified `0`).
-2. **Railway (`server/`)**: Automatic deploy on push to `main`. Verify `GET https://alice-server-production-4be3ccd5.up.railway.app/health` returns `ok: true` and the new `version.sha`.
-3. **Windows Desktop (`desktop-app/`)**: `.github/workflows/desktop-build.yml` builds `Alice-Setup.exe` + `latest.yml` and publishes to `alice-desktop-latest`. NSIS (`perMachine: false`, `installer.nsh`) preserves `%APPDATA%\Alice` user data/settings across upgrades.
-4. **Mobile OTA (`src/`)**: Zero native/config changes vs `origin/main` (`runtimeVersion: "3"`). Expo OTA publishes automatically on `main`; Codex handles any future native WatchKit/TestFlight builds.
+1. **Merge**: Merged `alice/master-integration` (`923d02e46575b982fb911cada64015ff7ddc9059`) → `main`.
+2. **Railway (`server/`)**: Auto-deploy triggered on `main`; verify `GET https://alice-server-production-4be3ccd5.up.railway.app/health` reports `version.sha = 923d02e46575b982fb911cada64015ff7ddc9059`.
+3. **Windows Desktop (`desktop-app/`)**: Workflow `Alice for Windows` run `50711054359` building `Alice-Setup.exe` + `latest.yml` for `alice-desktop-latest`. NSIS (`perMachine: false`, `installer.nsh`) preserves `%APPDATA%\Alice` user data/settings across upgrades.
+4. **Mobile OTA & iOS (`src/`)**: Workflow `iOS build (unsigned IPA)` run `50711054380` building OTA `alice-ota-50711054380` (`runtimeVersion: "3"`) and IPA `alice-build-50711054380`. Codex handles any future native WatchKit/TestFlight builds.

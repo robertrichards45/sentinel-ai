@@ -354,7 +354,9 @@
     while (token) {
       try {
         const r = await api('/desktop/events' + (cursor === null ? '' : '?after=' + cursor));
+        const recovered = fails > 0;
         fails = 0;
+        if (recovered && !session) waiting();
         if (typeof r.cursor === 'number') cursor = r.cursor;
         if (typeof r.active === 'string') {
           // Just connected: is Alice on this computer? (After a server restart it forgets; keep what we had.)
@@ -395,8 +397,9 @@
         }
       } catch (e) {
         if (e.unpaired) { token = null; store.del(); polling = false; await pair(); waiting(); return poll(); }
-        fails++; status('Reconnecting to Alice…'); await sleep(Math.min(30000, 1500 * fails));
-        if (!session) waiting();
+        fails++; status('Reconnecting to Alice…');
+        const delay = Math.min(30000, Math.round(1500 * Math.pow(1.4, Math.min(fails - 1, 8)) * (0.85 + Math.random() * 0.3)));
+        await sleep(delay);
       }
     }
     polling = false;
@@ -498,6 +501,7 @@ Only take actions the user asked for. When the user asks you to write, draft or 
   }
   setInterval(sendHeartbeat, 30000);
   setTimeout(sendHeartbeat, 2000);
+  window.addEventListener('online', () => { trace('network online, refreshing heartbeat'); sendHeartbeat(); });
   // On Alice for Windows the PC tool format comes first and wins; lines from older phone hand-offs that said
   // "plain text only" or "you can't act from the computer" are dropped so they can't override it.
   const sysPrompt = () => {
