@@ -34,3 +34,17 @@ test('GitHub OIDC: only this repository, main branch and audience are accepted',
   assert.equal(await verifyGithubOidc(sign({ ...base, exp: now - 1 }), opts, fetchFn, () => now), null);
   assert.equal(await verifyGithubOidc('Bearer x.y.z', opts, fetchFn, () => now), null);
 });
+
+import { createRepairSessions } from '../src/repairSessions.mjs';
+test('repair sessions: random token, expires, bounded per session and per day', () => {
+  let t = 0; const s = createRepairSessions({ ttlMs: 1000, perDay: 2, perSession: 2, now: () => t });
+  const a = s.issue();
+  assert.match(a.token, /^ars_/);
+  assert.equal(s.use('Bearer ' + a.token), true);
+  assert.equal(s.use('Bearer ' + a.token), true);
+  assert.equal(s.use('Bearer ' + a.token), false, 'per-session cap');
+  const b = s.issue(); t = 2000;
+  assert.equal(s.use('Bearer ' + b.token), false, 'expired');
+  assert.equal(s.issue(), null, 'per-day cap');
+  assert.equal(s.use('Bearer sk-real-key-xxxxxxxxxxxxxxxxxxxx'), false);
+});

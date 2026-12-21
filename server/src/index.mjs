@@ -14,6 +14,7 @@
 //   /desktop, /desktop/*, /v1/desktop/*   Desktop Alice: throw Alice from the iPhone onto a computer (see desktop.mjs)
 import { createReportStore } from './reportStore.mjs';
 import { verifyGithubOidc } from './githubOidc.mjs';
+import { createRepairSessions } from './repairSessions.mjs';
 import { createServer } from 'node:http';
 import {ownerAuthorized} from './ownerDevelopment.mjs';
 import {developmentQueue} from './developmentQueue.mjs';
@@ -75,6 +76,7 @@ async function withFailover(name, fn) {
 }
 
 const reports = createReportStore();
+const repairSessions = createRepairSessions();
 export function route(mode, override) {
   const supported=n=>typeof n==='string'&&Object.hasOwn(PROVIDERS,n);
   const configured=Object.hasOwn(config.routes,mode)?config.routes[mode]:config.routes.default;
@@ -230,11 +232,27 @@ export const server = createServer(async (req, res) => {
       return send(res, 200, issueToken(clean(b.installId, 64)));
     }
 
+    // The repair workflow's model calls: forwarded to OpenAI with the server's key (the key never leaves Railway).
+    if (req.method === 'POST' && url.pathname === '/v1/owner/openai/responses') {
+      if (!repairSessions.use(req.headers.authorization)) return send(res, 403, { error: 'Repair session required.' });
+      if (!process.env.OPENAI_API_KEY) return send(res, 503, { error: 'OpenAI is not configured on the server.' });
+      const raw = await new Promise((ok, fail) => { const parts = []; let n = 0; req.on('data', (c) => { n += c.length; if (n > 20_000_000) { fail(Object.assign(new Error('Request too large'), { status: 413 })); req.destroy(); } else parts.push(c); }); req.on('end', () => ok(Buffer.concat(parts))); req.on('error', fail); });
+      const up = await fetch('https://api.openai.com/v1/responses', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + process.env.OPENAI_API_KEY, ...(req.headers.accept ? { Accept: String(req.headers.accept) } : {}) }, body: raw });
+      res.writeHead(up.status, { 'Content-Type': up.headers.get('content-type') || 'application/json', 'Cache-Control': 'no-cache' });
+      if (!up.body) return res.end();
+      for await (const chunk of up.body) res.write(chunk);
+      return res.end();
+    }
+
     // Alice's own repair workflow (GitHub Actions in robertrichards45/sentinel-ai, main) proves itself with GitHub OIDC.
     if (url.pathname.startsWith('/v1/owner/reports')) {
       const who = await verifyGithubOidc(req.headers.authorization, { repository: 'robertrichards45/sentinel-ai', audience: 'alice-server' }).catch(() => null);
       if (!who) return send(res, 403, { error: 'Repository identity required.' });
       if (!take('owner-reports', 500)) return send(res, 429, { error: 'Report request limit reached.' });
+      if (req.method === 'POST' && url.pathname === '/v1/owner/reports/session') {
+        const sess = repairSessions.issue();
+        return sess ? send(res, 200, sess) : send(res, 429, { error: 'Repair session limit reached for today.' });
+      }
       if (req.method === 'GET' && url.pathname === '/v1/owner/reports') {
         const hours = Math.min(168, Math.max(0, Number(url.searchParams.get('minAgeHours') ?? 0) || 0));
         return send(res, 200, { durable: reports.durable, reports: reports.open(hours * 3600_000) });

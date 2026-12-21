@@ -18,10 +18,10 @@ feature request within 6 hours (for example, out of usage), Alice's own workflow
 Scope: the workflow token can only touch this repository. The agent can't edit workflows, repair scripts or
 secrets, and never sees credentials (`docs/INTEGRATION_SECURITY.md`).
 
-## One-time setup (Robert)
+## Setup
 
-GitHub → robertrichards45/sentinel-ai → Settings → Secrets and variables → Actions → New repository secret:
-`OPENAI_API_KEY` = an OpenAI API key (the same account Alice's server uses is fine; a separate key with a spending
-limit is better). Without it the workflow stops with a clear message and nothing changes.
+Nothing to add in GitHub. The workflow asks Alice's server (with GitHub OIDC) for a 2-hour repair session and uses it
+as its API key against `/v1/owner/openai/responses`, which forwards to OpenAI with the server's `OPENAI_API_KEY`.
+The key stays on Railway; sessions are limited to 12 a day and 400 model calls each.
 
-Railway: a volume is mounted at `/data` and `ALICE_DATA_DIR=/data`, so reports survive redeploys.
+Railway: volume `alice-data` is mounted at `/data` and `ALICE_DATA_DIR=/data`, so reports survive redeploys.

@@ -31,6 +31,7 @@ is about confirmations, this one is about credentials and access. Neither overri
 | AI provider keys | Railway variables only; the app gets short-lived tokens from the server |
 | Desktop pairing | per-device token in Windows safeStorage; revocable from the phone (`/v1/desktop/revoke`) |
 | Fix loop | reads reports through the Railway connector (OAuth), pushes through the GitHub integration; no key in its prompt |
+| Self-repair workflow | GitHub OIDC → 2-hour server session; the server calls OpenAI with its own key, which never leaves Railway |
 
 ## Known follow-ups
 

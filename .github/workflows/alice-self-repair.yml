@@ -1,7 +1,7 @@
 # Alice fixes herself when Claude hasn't: every 3 hours, picks up Robert's reports and feature requests that are
 # still open after 6 hours (Claude's fix loop gets them first), runs a coding agent scoped to this repository,
 # checks the result with the full test suite, and ships it to main (over-the-air update). If checks fail it opens a
-# pull request instead. Setup: one repository secret, OPENAI_API_KEY (docs/ALICE_SELF_REPAIR.md).
+# pull request instead. No secrets in GitHub: it borrows the server's OpenAI key (docs/ALICE_SELF_REPAIR.md).
 name: Alice self-repair
 
 on:
@@ -40,11 +40,6 @@ jobs:
         env:
           MANUAL_REQUEST: ${{ inputs.request }}
         run: node scripts/alice-self-repair/collect.mjs
-      - name: Repair agent key present
-        if: steps.collect.outputs.count != '0'
-        env: { HAS_KEY: "${{ secrets.OPENAI_API_KEY != '' }}" }
-        run: |
-          if [ "$HAS_KEY" != "true" ]; then echo "::error::Add the OPENAI_API_KEY repository secret (docs/ALICE_SELF_REPAIR.md)."; exit 1; fi
       - name: Install dependencies
         if: steps.collect.outputs.count != '0'
         run: npm ci && npm ci --prefix desktop-app
@@ -52,7 +47,9 @@ jobs:
         if: steps.collect.outputs.count != '0'
         uses: openai/codex-action@v1
         with:
-          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          # A 2-hour session token from Alice's server, which forwards to OpenAI with its own key (stays on Railway).
+          openai-api-key: ${{ steps.collect.outputs.session }}
+          responses-api-endpoint: https://alice-server-production-4be3ccd5.up.railway.app/v1/owner/openai/responses
           prompt-file: .alice/prompt.md
           permission-profile: ':workspace'
           safety-strategy: drop-sudo

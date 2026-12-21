@@ -20,5 +20,10 @@ writeFileSync('.alice/work.json', JSON.stringify(items, null, 2));
 const prompt = readFileSync('.github/codex/prompts/alice-self-repair.md', 'utf8') + '\n\n## Work for this run\n\n' + items.map((r) => `- ${r.id} (${r.kind || 'problem'}, ${r.at}${r.area ? ', area ' + r.area : ''}): ${r.text}`).join('\n') + '\n';
 writeFileSync('.alice/prompt.md', prompt);
 for (const r of items) if (!r.id.startsWith('MANUAL')) await server('/v1/owner/reports/mark', { method: 'POST', body: JSON.stringify({ id: r.id, status: 'in_progress', by: 'alice-self-repair' }) }).catch(() => {});
+// The repair agent borrows the server's OpenAI key through a 2-hour session token (the key itself stays on Railway).
+if (items.length) {
+  try { const sess = await server('/v1/owner/reports/session', { method: 'POST', body: '{}' }); console.log('::add-mask::' + sess.token); appendFileSync(process.env.GITHUB_OUTPUT, `session=${sess.token}\n`); }
+  catch (e) { console.log('::error::Could not open a repair session on the Alice server: ' + e.message); appendFileSync(process.env.GITHUB_OUTPUT, 'count=0\n'); process.exit(0); }
+}
 appendFileSync(process.env.GITHUB_OUTPUT, `count=${items.length}\n`);
 console.log(`${items.length} item(s) to work on.`);
