@@ -17,7 +17,7 @@ import {getSettings,contextRevision,onSettings} from './settings';
 import {isolated} from './contextScopeCore';
 import {MeetingChunk,orderedTranscript,meetingAllowed,summaryInput,type MeetingSegment,type MeetingMinutes,parseMinutes,minutesText,timestampedTranscript} from './meetingCore';
 
-export type Meeting = { id: string; title: string; started: number; ended?: number; transcript: string; summary?: string; segments?: MeetingSegment[]; minutes?: MeetingMinutes; pausedMs?: number; interrupted?: boolean; participants?: string[] };
+export type Meeting = { id: string; title: string; started: number; ended?: number; transcript: string; summary?: string; segments?: MeetingSegment[]; minutes?: MeetingMinutes; pausedMs?: number; interrupted?: boolean; participants?: string[]; marks?: { atMs: number; label: string }[] };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let talking = false;
@@ -50,6 +50,14 @@ export const onMeetings = (fn: () => void) => { listeners.add(fn); return () => 
 export const takingNotes = () => !!current;
 export const notesPaused = () => !!current && paused;
 export const currentMeeting = () => current;
+/** Meeting time so far (pauses excluded), for the meeting screen's clock. */
+export const meetingElapsed = () => (current ? meetingClock(current) : 0);
+/** "Mark that" / the bookmark button: a labelled moment in the transcript and minutes. */
+export function markMoment(label = 'Important'): string {
+  const m = current; if (!m) return "I'm not taking notes.";
+  const at = meetingClock(m); (m.marks ??= []).push({ atMs: at, label: label.slice(0, 80) }); void save(); changed();
+  const s = Math.floor(at / 1000); return `Marked at ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}.`;
+}
 let loading:Promise<Meeting[]>|null=null;
 export async function listMeetings() {if(loaded)return meetings;if(loading)return loading;loading=readJsonStrict<Meeting[]>('meetings.json',[]).then(value=>{if(!Array.isArray(value)||value.some(m=>!m||typeof m.id!=='string'||typeof m.title!=='string'||typeof m.transcript!=='string'||!Number.isFinite(m.started)))throw Error('Meeting history could not be read safely. Existing data was not overwritten.');for(const m of value)if(!m.ended){m.ended=m.started+Math.max(0,...(m.segments??[]).map(x=>x.atMs+CHUNK_MS));m.interrupted=true;if(!m.summary)m.summary='Recording was interrupted (the app closed). The transcript up to that point is saved.';}meetings=value;loaded=true;return meetings;}).finally(()=>{loading=null;});return loading;}
 let saveTail:Promise<unknown>=Promise.resolve();
@@ -145,7 +153,7 @@ function applySummary(m:Meeting,text:string,partial:boolean){
  if(parsed){m.minutes=parsed;m.summary=(partial?'[Partial summary: final portion of meeting only]\n':'')+minutesText(m.title,parsed);}
  else m.summary=text.trim()?(partial?'[Partial summary: final portion of meeting only]\n':'')+text.trim():'';
 }
-const transcriptForSummary=(m:Meeting)=>m.segments?.length?timestampedTranscript(m.segments):m.transcript;
+const transcriptForSummary=(m:Meeting)=>(m.segments?.length?timestampedTranscript(m.segments):m.transcript)+(m.marks?.length?'\nMoments Robert marked as important (give them weight): '+m.marks.map(x=>`[${Math.floor(x.atMs/60000)}:${String(Math.floor(x.atMs/1000)%60).padStart(2,'0')}] ${x.label}`).join('; '):'');
 
 /** Pause the recording (nothing is captured until resume); the meeting stays open. */
 export async function pauseNotes():Promise<string>{

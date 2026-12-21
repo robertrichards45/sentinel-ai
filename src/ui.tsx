@@ -48,6 +48,10 @@ export const C = {
 
 export const F = { light: 'Sora_300Light', display: 'Sora_600SemiBold', displayBold: 'Sora_700Bold', regular: 'Inter_400Regular', medium: 'Inter_500Medium', semibold: 'Inter_600SemiBold', heavy: 'Sora_700Bold' };
 
+/** Apply an app color theme (themeCore). Mutates C in place; App remounts the screen tree afterwards so every style picks it up. */
+export function applyPalette(p: { primary: string; secondary: string; soft: string; text: string; focus: string }) {
+  Object.assign(C, { violet: p.primary, accent: p.primary, cyan: p.secondary, violetSoft: p.soft, lavender: p.text, focusLine: p.focus });
+}
 export const S = StyleSheet.create({
   screen: { flex: 1, backgroundColor: 'transparent' },
   pad: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 120, gap: 16 },

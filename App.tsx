@@ -40,7 +40,10 @@ import { onTour } from './src/triggers';
 import { startGlasses, activeGlasses as glassesInfoActive } from './src/glasses/connector';
 import { maybeHeadsUp } from './src/headsUp';
 import { ShiftRosterModal } from './src/screens/ShiftRoster';
+import { paletteFor, customPalette } from './src/themeCore';
+import { applyPalette } from './src/ui';
 import { LibraryModal } from './src/screens/Library';
+import { MeetingModeModal } from './src/screens/MeetingMode';
 import {startWatchReviews} from './src/watchSchedule';
 import {startPageWatchScheduler} from './src/pageWatch';
 import { getSettings, onSettings, updateSettings } from './src/settings';
@@ -140,6 +143,7 @@ function Shell() {
   const lay = useLayout(); // reflows live when a folding phone opens or closes
   const [fontsLoaded] = useFonts({ Sora_300Light, Sora_600SemiBold, Sora_700Bold, Inter_400Regular, Inter_500Medium, Inter_600SemiBold });
   const [ready, setReady] = useState(false);
+  const [themeKey, setThemeKey] = useState('');
   const [tab, setTab] = useState<Tab>('home');
   const [openTraining,setOpenTraining]=useState(false);
   const trainingOpened=React.useCallback(()=>setOpenTraining(false),[]);
@@ -147,6 +151,8 @@ function Shell() {
   const [needsSetup, setNeedsSetup] = useState(false);
   const [tour, setTour] = useState(false);
   useEffect(() => onTour(() => setTour(true)), []);
+  // Theme changes: recolor and remount the screens (only when the theme itself changed).
+  useEffect(() => onSettings((st) => { const k = `${st.palette ?? ''}${st.customColor ?? ''}`; setThemeKey((old) => { if (old === k) return old; applyPalette((st.palette === 'custom' && customPalette(st.customColor ?? '')) || paletteFor(st.palette)); return k; }); }), []);
   useEffect(() => onBriefingTap(() => { setTab('assist' as any); setCoverFull(false); }), []);
   // Folding phones: remember this phone folds once it has been seen open, and go back to the cover
   // screen's own "glance" each time it's closed.
@@ -171,6 +177,7 @@ function Shell() {
     (async () => {
       await Promise.all([loadSettings(), memory.load(), loadModes()]);
       setHealthUrl(healthUrl()); checkNet(); void checkUpdated().catch(()=>{}); startAutoUpdates();
+      { const st = getSettings(); applyPalette((st.palette === 'custom' && customPalette(st.customColor ?? '')) || paletteFor(st.palette)); setThemeKey(`${st.palette ?? ''}${st.customColor ?? ''}`); }
       setNeedsSetup(!getSettings().glassesModel);
       if (getSettings().glassesModel && !getSettings().toured) setTour(true); // existing users see the tour once
       setReady(true);
@@ -221,7 +228,7 @@ function Shell() {
     assist: <Assist />, media: <Media />, memory: <Memory />, settings: <Settings openTraining={openTraining} onTrainingOpened={trainingOpened} />,
   };
   return (
-    <View style={{ flex: 1, backgroundColor: C.bg }}>
+    <View key={themeKey} style={{ flex: 1, backgroundColor: C.bg }}>
       <StatusBar style="light" />
       <Backdrop />
       <View style={{ flex: 1, paddingTop: inset.top }}>
@@ -242,7 +249,7 @@ function Shell() {
           : ready && fontsLoaded ? <FadeIn k={tab}>{screens[tab]}</FadeIn> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><Orb size={140} /></View>}
       </View>
       {ready && fontsLoaded && !needsSetup && !tour && !(lay.cover && !coverFull) ? <ActivityBanner /> : null}
-      {ready && fontsLoaded && !needsSetup ? <><ShiftRosterModal /><LibraryModal /></> : null}
+      {ready && fontsLoaded && !needsSetup ? <><ShiftRosterModal /><LibraryModal /><MeetingModeModal /></> : null}
       {ready && fontsLoaded && !needsSetup && !tour && !lay.wide && !(lay.cover && !coverFull)
         ? <TabBar tab={tab} setTab={openTab} /> : null}
     </View>

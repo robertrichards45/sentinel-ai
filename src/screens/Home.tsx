@@ -15,6 +15,8 @@ import { RosterCard } from './RosterCard';
 import { openShiftRoster } from './ShiftRoster';
 import { openLibrary } from './Library';
 import { PHONE_SHORTCUT_STEPS } from '../phoneShortcutGuide';
+import { CustomizeModal, ACTION_LABELS } from './Customize';
+import { actionOrder } from '../themeCore';
 import { NamesCard } from './NamesCard';
 import { WatchtowerCard } from './WatchtowerCard';
 import {PageWatchCard} from './PageWatchCard';
@@ -71,16 +73,21 @@ export default function Home({ go, section, onSection, talkBeside = false, compa
     : btName ? [`${btName} connected`, C.mint] : ['Glasses not connected', C.sub];
   const talk=()=>{go('assist');requestListen();};
   const ask=(text:string)=>{go('assist');requestAsk(text);};
-  const quickActions:{title:string;detail:string;icon:keyof typeof Ionicons.glyphMap;color:string;run:()=>void}[]=[
-    {title:'Daily briefing',detail:'See what needs attention',icon:'calendar-outline',color:C.cyan,run:()=>ask('Give me my daily briefing.')},
-    {title:'Make a plan',detail:'Organize your next steps',icon:'list-outline',color:C.violet,run:()=>ask('Help me make a plan.')},
-    {title:'Memory',detail:'Review saved information',icon:'bookmark-outline',color:C.mint,run:()=>go('memory')},
-    {title:'Media',detail:'Photos and videos',icon:'images-outline',color:C.pink,run:()=>go('media')},
-    {title:'PC Files',detail:'Browse computer documents',icon:'folder-outline',color:C.lavender,run:()=>setFilesOpen(true)},
-    {title:'Forms',detail:'Templates & drafts',icon:'document-text-outline',color:C.cyan,run:()=>setFormsOpen(true)},
-    {title:'Recall Contacts',detail:'Private roster directory',icon:'people-outline',color:C.mint,run:()=>setContactsOpen(true)},
-    {title:'Comms & Phone',detail:'Emails & iOS routines',icon:'options-outline',color:C.amber,run:()=>setCommsOpen(true)},
-  ];
+  const [customizeOpen, setCustomizeOpen] = React.useState(false);
+  const ACTIONS:Record<string,{detail:string;icon:keyof typeof Ionicons.glyphMap;color:string;run:()=>void}>={
+    roster:{detail:'Who is on, roles, leave',icon:'people-outline',color:C.violet,run:()=>openShiftRoster()},
+    library:{detail:'Forms, Work, Home files',icon:'folder-open-outline',color:C.cyan,run:()=>openLibrary()},
+    forms:{detail:'Alice fills it, you review',icon:'create-outline',color:C.mint,run:()=>ask('Help me fill out a form.')},
+    briefing:{detail:'See what needs attention',icon:'calendar-outline',color:C.cyan,run:()=>ask('Give me my daily briefing.')},
+    pcfiles:{detail:'Browse computer documents',icon:'desktop-outline',color:C.lavender,run:()=>setFilesOpen(true)},
+    plan:{detail:'Organize your next steps',icon:'list-outline',color:C.violet,run:()=>ask('Help me make a plan.')},
+    memory:{detail:'Review saved information',icon:'bookmark-outline',color:C.mint,run:()=>go('memory')},
+    media:{detail:'Photos and videos',icon:'images-outline',color:C.pink,run:()=>go('media')},
+    contacts:{detail:'Private roster directory',icon:'call-outline',color:C.mint,run:()=>setContactsOpen(true)},
+    comms:{detail:'Emails & iOS routines',icon:'options-outline',color:C.amber,run:()=>setCommsOpen(true)},
+    phone:{detail:'Dark mode, Wi-Fi, Focus…',icon:'phone-portrait-outline',color:C.amber,run:()=>Alert.alert('iPhone settings by voice', PHONE_SHORTCUT_STEPS)},
+  };
+  const quickActions=actionOrder(s.homeOrder,s.homeHidden).map(id=>({title:ACTION_LABELS[id]??id,...ACTIONS[id]})).filter(a=>a.run);
   const connected = g.link === 'connected';
   const [warnedSince, setWarnedSince] = React.useState<number>();
   React.useEffect(() => {
@@ -139,7 +146,10 @@ export default function Home({ go, section, onSection, talkBeside = false, compa
       {/* Keep sections mounted so switching away preserves drafts and review state. */}
       <View style={{ display: section === 'today' ? 'flex' : 'none', gap: 16 }}>
         <TodayCard go={go} />
-        <Text accessibilityRole="header" style={S.h2}>More actions</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <Text accessibilityRole="header" style={[S.h2, { flex: 1 }]}>Shortcuts</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Customize Home and colors" onPress={() => setCustomizeOpen(true)} hitSlop={10}><Text style={{ color: C.lavender, fontFamily: F.semibold }}>Customize</Text></Pressable>
+        </View>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
           {quickActions.map(a => (
             <Pressable key={a.title} accessibilityRole="button" accessibilityLabel={a.title}
@@ -158,9 +168,6 @@ export default function Home({ go, section, onSection, talkBeside = false, compa
         <CommandCenterCard />
         <AssignmentCard />
         <NamesCard />
-        <Btn title="Shift roster" icon="people-outline" onPress={() => openShiftRoster()} />
-        <Btn title="Library" icon="folder-open-outline" kind="ghost" onPress={() => openLibrary()} />
-        <Btn title="Phone controls setup" icon="phone-portrait-outline" kind="ghost" onPress={() => Alert.alert('iPhone settings by voice', PHONE_SHORTCUT_STEPS)} />
         <RosterCard />
       </View>
       <View style={{ display: section === 'tools' ? 'flex' : 'none', gap: 16 }}>
@@ -215,6 +222,7 @@ export default function Home({ go, section, onSection, talkBeside = false, compa
       </Card>
       </View>
       <FilesModal visible={filesOpen} onClose={() => setFilesOpen(false)} />
+      <CustomizeModal visible={customizeOpen} onClose={() => setCustomizeOpen(false)} />
       <FormsModal visible={formsOpen} onClose={() => setFormsOpen(false)} />
       <RecallContactsModal visible={contactsOpen} onClose={() => setContactsOpen(false)} />
       <CommsAndAutomationsModal visible={commsOpen} onClose={() => setCommsOpen(false)} />

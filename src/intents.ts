@@ -49,7 +49,7 @@ export type Action =
   | { type: 'calendar_series'; title: string; from: string; through?: string; op: 'move' | 'remove'; shiftDays?: number; newStart?: string }
   | { type: 'place_reminder'; title: string; place: string; when: 'arrive' | 'leave' }
   | { type: 'what_you_know' }
-  | { type: 'take_notes'; action: 'start' | 'stop' | 'pause' | 'resume'; title?: string }
+  | { type: 'take_notes'; action: 'start' | 'stop' | 'pause' | 'resume' | 'mark'; title?: string }
   | { type: 'meeting_history'; action: 'search' | 'export' | 'action_items' | 'track_items'; query?: string; which?: number; format?: 'markdown' | 'text' | 'csv' }
   | { type: 'directions'; to: string; mode: 'driving' | 'walking'; choice?: number }
   | { type: 'stop_directions' }
@@ -213,7 +213,7 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
     case 'remember': { const fact = str(a.fact, 300); return fact ? { type: 'remember', fact } : null; }
     case 'place_reminder': { const title = str(a.title, 200), place = str(a.place, 200); return title && place ? { type: 'place_reminder', title, place, when: a.when === 'leave' ? 'leave' : 'arrive' } : null; }
     case 'what_you_know': return { type: 'what_you_know' };
-    case 'take_notes': { const title = str(a.title, 80); return { type: 'take_notes', action: ['stop','pause','resume'].includes(a.action) ? a.action : 'start', ...(title ? { title } : {}) }; }
+    case 'take_notes': { const title = str(a.title, 80); return { type: 'take_notes', action: ['stop','pause','resume','mark'].includes(a.action) ? a.action : 'start', ...(title ? { title } : {}) }; }
     case 'meeting_history': {
       const action = ['search','export','action_items','track_items'].includes(a.action) ? a.action : 'search', query = str(a.query, 120), n = Number(a.which);
       const format = ['markdown','text','csv'].includes(a.format) ? a.format : undefined;
@@ -402,7 +402,7 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"forget","match":"exact text of the fact to forget, copied from what you know"}
 {"type":"place_reminder","title":"Take out the trash","place":"home","when":"arrive"}   "remind me when I get home / leave work / get to Walmart"
 {"type":"what_you_know"}   "what do you know about me?"
-{"type":"take_notes","action":"start","title":"Budget meeting"}   "take notes", "record this meeting"; action "stop" for "stop taking notes", "pause"/"resume" to pause the recording
+{"type":"take_notes","action":"start","title":"Budget meeting"}   "take notes", "record this meeting", "I'm going into a meeting", "meeting mode"; "mark that" = action "mark"; action "stop" for "stop taking notes", "pause"/"resume" to pause the recording
 {"type":"meeting_history","action":"search","query":"range"}   past meetings: search, export (share minutes + timestamped transcript), action_items, track_items (make them assignments); which = number from a search
 {"type":"directions","to":"Starbucks","mode":"walking"}   turn-by-turn spoken directions; mode driving (default) or walking. If the result lists options and asks "Which one?", ask the user, then send the same "to" with "choice": 1, 2 or 3
 {"type":"stop_directions"}   "stop directions", "cancel navigation"

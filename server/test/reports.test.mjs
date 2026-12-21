@@ -59,3 +59,19 @@ test('repair sessions: random token, expires, bounded per session and per day', 
   assert.equal(s.issue(), null, 'per-day cap');
   assert.equal(s.use('Bearer sk-real-key-xxxxxxxxxxxxxxxxxxxx'), false);
 });
+
+import { createAutoReports } from '../src/autoReports.mjs';
+test('automatic diagnostics file one report per repeated problem per day; fatal crashes file at once', () => {
+  let t = Date.UTC(2027, 0, 4, 12); const store = createReportStore(undefined, () => t); const observe = createAutoReports(store, { now: () => t });
+  assert.equal(observe('i1', { k: 'live-error', t: 1 }), null);
+  assert.equal(observe('i1', { k: 'live-error', t: 2, d: { code: 7 } }), null);
+  const r = observe('i1', { k: 'live-error', t: 3 });
+  assert.match(r.text, /live conversation failed \(live-error\) 3 times today, codes 7/);
+  assert.equal(observe('i1', { k: 'live-error', t: 4 }), null, 'once per day');
+  assert.ok(observe('i1', { k: 'js-error', t: 5, d: { fatal: true } }), 'fatal crash files immediately');
+  assert.equal(observe('i1', { k: 'app-start', t: 6 }), null, 'ordinary events ignored');
+  assert.equal(observe('i1', { k: 'repair-outcome', t: 7, d: { status: 1 } }), null, 'successful repairs ignored');
+  t += 86400000; observe('i1', { k: 'live-error' }); observe('i1', { k: 'live-error' });
+  assert.ok(observe('i1', { k: 'live-error' }), 'new day, new report');
+  assert.equal(store.open().filter((x) => x.source === 'auto').length, 3);
+});

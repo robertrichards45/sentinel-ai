@@ -54,6 +54,11 @@ export type Settings = {
   noiseFilter: boolean; // ignore background noise on the phone mic
   cameraHidden: boolean; // live camera runs without showing the preview
   foldable?: boolean;
+  palette?: string; // app color theme id (themeCore.PALETTES) or 'custom'
+  customColor?: string; // #RRGGBB when palette is 'custom'
+  homeOrder?: string[]; // Home quick-action order (themeCore.HOME_ACTIONS)
+  homeHidden?: string[]; // quick actions hidden from Home
+  orbStyle?: 'hud' | 'classic'; // holographic rings around the orb, or the plain energy cloud
   bgSetup?: number; // one-time upgrade: turn on background listening (0.22) // this phone has been seen unfolded (iPhone Duo, Galaxy Z Fold)
   customWords: string[]; // names/words to bias speech recognition toward
   shortcuts: string[]; // Siri Shortcut names Alice may run

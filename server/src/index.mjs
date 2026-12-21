@@ -15,6 +15,7 @@
 import { createReportStore } from './reportStore.mjs';
 import { verifyGithubOidc } from './githubOidc.mjs';
 import { createRepairSessions } from './repairSessions.mjs';
+import { createAutoReports } from './autoReports.mjs';
 import { createServer } from 'node:http';
 import {ownerAuthorized} from './ownerDevelopment.mjs';
 import {developmentQueue} from './developmentQueue.mjs';
@@ -93,6 +94,7 @@ async function withFailover(name, fn, operation = 'request') {
 
 const reports = createReportStore();
 const repairSessions = createRepairSessions();
+const autoReport = createAutoReports(reports);
 export function route(mode, override, installId) {
   const supported=n=>typeof n==='string'&&Object.hasOwn(PROVIDERS,n);
   const configured=Object.hasOwn(config.routes,mode)?config.routes[mode]:config.routes.default;
@@ -455,7 +457,7 @@ export const server = createServer(async (req, res) => {
       const b = await body(req);
       const events = Array.isArray(b.events) ? b.events.slice(0, 200) : [];
       let accepted=0;
-      for (const e of events) {const safe=diagnosticSummary(e);if(!safe)continue;recordDiag(installId.slice(0, 8), safe);console.log('DIAG '+JSON.stringify(safe));accepted++;}
+      for (const e of events) {const safe=diagnosticSummary(e);if(!safe)continue;recordDiag(installId.slice(0, 8), safe);console.log('DIAG '+JSON.stringify(safe));accepted++;const filed=autoReport(installId,safe);if(filed)console.log('ALICE_REPORT '+JSON.stringify(filed));}
       return send(res, 200, { ok: true, n: accepted });
     }
 

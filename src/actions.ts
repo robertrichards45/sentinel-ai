@@ -446,6 +446,7 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
       if(a.action==='stop')return stopNotes();
       if(a.action==='pause')return pauseNotes();
       if(a.action==='resume')return resumeNotes();
+      if(a.action==='mark')return (await import('./meetingNotes')).markMoment();
       if(ctx){const guard=await confirm('Start meeting recording?',(a.title||'Meeting')+'\nAudio is sent for online transcription. Confirm everyone consents.',ctx);if(!guard||!guard())return 'Recording not approved.';}
       return startNotes(a.title);
     }

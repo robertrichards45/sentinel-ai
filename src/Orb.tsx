@@ -3,6 +3,7 @@ import { AccessibilityInfo, Animated, Easing, StyleSheet, useWindowDimensions, V
 import { Canvas, Circle, Path, Points, Skia, RadialGradient, BlurMask, vec } from '@shopify/react-native-skia';
 import { orbMaterials, type OrbState } from './orbMaterial';
 import { onLevel } from './voiceLevel';
+import { getSettings, onSettings } from './settings';
 
 export type { OrbState } from './orbMaterial';
 
@@ -72,7 +73,29 @@ function cloud(c: number, r: number, layer: Layer, seed: number) {
   return { dots, streaks: streaks.map((b) => b.detach()) };
 }
 
+/** Holographic HUD rings around the core (Customize → Orb): segmented arcs, tick marks and a dashed inner ring, each
+ *  turning at its own speed in the orb's own colors. Built once; turned on the native thread. */
+type Ring = { k: number; path: ReturnType<typeof Skia.PathBuilder.Make> extends { detach(): infer P } ? P : never; width: number; tone: 'light' | 'accent'; alpha: number };
+function hudRings(c: number, r: number): Ring[] {
+  const arc = (rad: number, segments: [number, number][]) => { const b = Skia.PathBuilder.Make(); for (const [from, sweep] of segments) b.addArc({ x: c - rad, y: c - rad, width: rad * 2, height: rad * 2 }, from, sweep); return b.detach(); };
+  const ticks = (rad: number, n: number, long: number) => { const b = Skia.PathBuilder.Make(); for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2, len = i % long === 0 ? r * 0.07 : r * 0.03; b.moveTo(c + Math.cos(a) * rad, c + Math.sin(a) * rad); b.lineTo(c + Math.cos(a) * (rad + len), c + Math.sin(a) * (rad + len)); } return b.detach(); };
+  const dashes = (rad: number, n: number) => arc(rad, Array.from({ length: n }, (_, i) => [(i * 360) / n, 360 / n / 2] as [number, number]));
+  return [
+    { k: 1, path: arc(r * 1.06, [[0, 78], [120, 78], [240, 78]]), width: Math.max(1.5, r * 0.022), tone: 'accent', alpha: 0.75 },
+    { k: -1, path: ticks(r * 1.18, 72, 6), width: Math.max(1, r * 0.01), tone: 'light', alpha: 0.45 },
+    { k: 2, path: dashes(r * 0.8, 36), width: Math.max(1, r * 0.012), tone: 'light', alpha: 0.35 },
+    { k: -3, path: arc(r * 0.92, [[30, 22], [150, 22], [270, 22]]), width: Math.max(2, r * 0.03), tone: 'accent', alpha: 0.6 },
+    { k: 0, path: arc(r * 1.32, [[0, 360]]), width: Math.max(0.8, r * 0.006), tone: 'accent', alpha: 0.22 },
+  ];
+}
+function useOrbStyle() {
+  const [style, setStyle] = useState(getSettings().orbStyle ?? 'hud');
+  useEffect(() => onSettings((st) => setStyle(st.orbStyle ?? 'hud')), []);
+  return style;
+}
+
 export function Orb({ size = 220, state = 'idle' }: { size?: number; state?: OrbState }) {
+  const orbStyle = useOrbStyle();
   const material = orbMaterials[state];
   const [spin] = useState(() => new Animated.Value(0));
   const [pulse] = useState(() => new Animated.Value(0));
@@ -111,6 +134,7 @@ export function Orb({ size = 220, state = 'idle' }: { size?: number; state?: Orb
   const box = size * 1.5; // room for the cloud and glow
   const c = box / 2, r = size / 2;
   const clouds = useMemo(() => (small ? [] : LAYERS.map((l, i) => cloud(c, r, l, 7919 * (i + 1)))), [c, r, small]);
+  const rings = useMemo(() => (small || orbStyle !== 'hud' ? [] : hudRings(c, r)), [c, r, small, orbStyle]);
   const rgb = (v: [number, number, number], a: number) => hex(v, a);
   const tone = (t: Layer['tone'], a: number) => rgb(t === 'light' ? material.light : material.accent, a);
   const core = r * (small ? 0.62 : 0.36);
@@ -141,6 +165,17 @@ export function Orb({ size = 220, state = 'idle' }: { size?: number; state?: Orb
                   <Path path={layerCloud.streaks[b]} style="stroke" strokeCap="round" strokeWidth={Math.max(0.8, r * (0.007 + 0.01 * b / 3))} color={tone(l.tone, a)} blendMode="plus" />
                 </React.Fragment>
               ))}
+            </Canvas>
+          </Animated.View>
+        );
+      })}
+      {rings.map((ring, i) => {
+        const rotate = spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', `${360 * ring.k}deg`] });
+        const opacity = Animated.add(0.7, Animated.add(Animated.multiply(pulse, 0.15), Animated.multiply(level, 0.3)));
+        return (
+          <Animated.View key={'ring' + i} pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity, transform: [{ rotate }, { scale: tighten }] }]}>
+            <Canvas style={StyleSheet.absoluteFill}>
+              <Path path={ring.path} style="stroke" strokeCap="round" strokeWidth={ring.width} color={tone(ring.tone, ring.alpha)} blendMode="plus" />
             </Canvas>
           </Animated.View>
         );

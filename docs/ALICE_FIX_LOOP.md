@@ -5,6 +5,10 @@ to the server (`POST /v1/report`), which prints one log line:
 
     ALICE_REPORT {"id":"R…","at":"…","text":"…","area":"calendar|desktop|general","app":"<build sha>","device":"phone|desktop"}
 
+Alice also files reports on her own: when a problem event in her automatic diagnostics repeats (3 times in a day on
+one phone, or any fatal crash), the server files one `source: auto` report per problem per day
+(`server/src/autoReports.mjs`); the matching `DIAG` log lines show the pattern.
+
 A scheduled Claude task reads those lines from the Railway logs and ships fixes. `kind` is `problem` (from
 `report_problem`) or `feature` (from `develop`, a new feature Robert asked for) — Claude builds features the same way.
 Claude is the default fixer; anything still open after 6 hours is picked up by Alice's own workflow
