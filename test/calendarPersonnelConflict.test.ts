@@ -5,6 +5,7 @@ import {
   evaluatePersonnelScheduleAddition,
   whoIsOnLeave,
   cancelEmployeeLeave,
+  effectivePersonnelAvailability,
   type PersonnelScheduleEntry,
 } from '../src/personnelScheduleCore';
 
@@ -31,6 +32,13 @@ test('calendarConflictCore permits overlapping leave for different employees and
   const timedEnd = new Date('2026-12-21T14:00:00Z');
   const partial = evaluateCalendarConflicts(existing, timedStart, timedEnd, 'Davis Leave');
   assert.equal(partial.blockers.length, 0);
+
+  // Same employee: putting Clark on LEAVE when Clark already has a scheduled SHIFT is PERMITTED!
+  const shiftExisting = [{ id: 'sh-1', title: 'Clark Shift', startDate: start, endDate: end }];
+  const leaveOverShift = evaluateCalendarConflicts(shiftExisting, start, end, 'Clark Leave');
+  assert.equal(leaveOverShift.blockers.length, 0);
+  assert.equal(leaveOverShift.permittedOverlaps.length, 1);
+  assert.ok(leaveOverShift.warnings.some((w) => w.includes('leave recorded')));
 });
 
 test('personnelScheduleCore supports 3 employees on leave, overnight shifts, partial leave, cancellation, and staffing warnings without blocking', () => {
@@ -71,9 +79,15 @@ test('personnelScheduleCore supports 3 employees on leave, overnight shifts, par
   );
   assert.equal(partialLeave.allowed, true);
   assert.ok(partialLeave.warnings.some((w) => w.includes('scheduled for a shift')));
+  entries.push({ id: 's5', employeeId: 'emp-davis', employeeName: 'Davis', kind: 'comp_time', startMs: nightStart, endMs: partialEnd });
 
-  // Query who is on leave & cancel Clark's leave
-  assert.equal(whoIsOnLeave(entries, dayStart, dayEnd).length, 3);
+  // Query who is on leave & cancel Clark's leave (Clark, Johnson, Miller + Davis partial leave = 4)
+  assert.equal(whoIsOnLeave(entries, dayStart, dayEnd).length, 4);
+  const availDuring = effectivePersonnelAvailability(entries, [{ id: 'emp-clark', name: 'Clark' }, { id: 'emp-davis', name: 'Davis' }], nightStart, nightEnd);
+  assert.equal(availDuring.available.find((a) => a.id === 'emp-davis')?.status, 'partial_leave');
+
   entries = cancelEmployeeLeave(entries, 'emp-clark', dayStart, dayEnd);
-  assert.equal(whoIsOnLeave(entries, dayStart, dayEnd).length, 2);
+  assert.equal(whoIsOnLeave(entries, dayStart, dayEnd).length, 3);
+  const availAfter = effectivePersonnelAvailability(entries, [{ id: 'emp-clark', name: 'Clark' }], dayStart, dayEnd);
+  assert.equal(availAfter.workingCount, 1);
 });

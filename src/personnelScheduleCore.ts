@@ -99,3 +99,31 @@ export function cancelEmployeeLeave(entries: PersonnelScheduleEntry[], employeeI
     (e) => !(e.employeeId === employeeId && isLeaveKind(e.kind) && startMs < e.endMs && endMs > e.startMs),
   );
 }
+
+/** Recalculates individual availability and effective staffing for a shift window without deleting recurring shifts. */
+export function effectivePersonnelAvailability(
+  entries: PersonnelScheduleEntry[],
+  rosterEmployees: { id: string; name: string }[],
+  windowStartMs: number,
+  windowEndMs: number,
+) {
+  const available: { id: string; name: string; status: 'working' | 'partial_leave' }[] = [];
+  const onLeave: { id: string; name: string; kind: LeaveOrScheduleType }[] = [];
+
+  for (const emp of rosterEmployees) {
+    const empLeaves = entries.filter(
+      (e) => e.employeeId === emp.id && isLeaveKind(e.kind) && windowStartMs < e.endMs && windowEndMs > e.startMs,
+    );
+    if (!empLeaves.length) {
+      available.push({ id: emp.id, name: emp.name, status: 'working' });
+      continue;
+    }
+    const coversFull = empLeaves.some((l) => l.startMs <= windowStartMs && l.endMs >= windowEndMs);
+    if (coversFull) {
+      onLeave.push({ id: emp.id, name: emp.name, kind: empLeaves[0].kind });
+    } else {
+      available.push({ id: emp.id, name: emp.name, status: 'partial_leave' });
+    }
+  }
+  return { available, onLeave, workingCount: available.length };
+}

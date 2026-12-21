@@ -10,13 +10,17 @@ import {getSettings,contextRevision} from './settings';
 import {quietNow,optionalReviewNotice} from './quietHoursCore';
 import {isolated} from './contextScopeCore';
 import {resolveContact,PhoneTarget,Selection,timerSeconds,futureAlarm,selectCancellation,sameCancellation,CancelKind} from './commsCore';
+import { recallRoster } from './recallRoster';
 import { clockTime, clockDateTime, clockParts } from './timeFormat';
 
 // ---------- Contacts ----------
 type Review=(title:string,body:string)=>Promise<(()=>boolean)|null>;
 const direct:Review=async()=>()=>true;
 function scoped(){const revision=contextRevision();return ()=>revision===contextRevision()&&!isolated(getSettings());}
-async function contactSelection(who:string):Promise<Selection<PhoneTarget>>{
+async function contactSelection(who:string):Promise<Selection<PhoneTarget>&{prompt?:string}>{
+ const rec=await recallRoster.resolve(who).catch(()=>null);
+ if(rec?.status==='resolved')return {kind:'found',value:{name:rec.contact.name,number:rec.phone}};
+ if(rec?.status==='ambiguous_person'||rec?.status==='ambiguous_number')return {kind:'ambiguous',prompt:rec.prompt};
  const p=await contactsPermission();if(!p.granted)throw Error('I need Contacts permission for that.');
  const fields=[ContactField.FULL_NAME,ContactField.NICKNAME,ContactField.PHONES] as const;
  return resolveContact(who,await Contact.getAllDetails(fields) as any[]);
@@ -28,7 +32,7 @@ const missing=(who:string,kind:string)=>kind==='ambiguous'?'More than one contac
 async function reviewedContact(who:string,review:Review,title:string,body?:string){
  const scope=scoped();if(!scope())return {message:'Contact action cancelled.'};
  const r=await contactSelection(who);if(!scope())return {message:'Contact action cancelled.'};
- if(r.kind!=='found')return {message:missing(who,r.kind)};
+ if(r.kind!=='found')return {message:r.prompt??missing(who,r.kind)};
  const target=r.value,guard=await review(title,target.name+' · '+target.number+(body?'\n'+body:''));
  if(!guard||!guard()||!scope())return {message:'Contact action cancelled.'};
  const again=await contactSelection(who);

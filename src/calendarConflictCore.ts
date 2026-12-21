@@ -26,7 +26,9 @@ export function strictCalendarConflicts(events:CalendarCandidate[],start:Date,en
  return calendarConflicts(events,start,end,title);
 }
 
-const LEAVE_OR_PERSONNEL_RE = /\b(leave|pto|vacation|sick|military|admin|comp|training|overtime|shift|off|rdo|detail|watch)\b/i;
+const LEAVE_ONLY_RE = /\b(leave|pto|vacation|sick|military|admin|comp|rdo)\b/i;
+const SHIFT_ONLY_RE = /\b(shift|watch|training|overtime|detail|patrol|desk)\b/i;
+const LEAVE_OR_PERSONNEL_RE = /\b(leave|pto|vacation|sick|military|admin|comp|training|overtime|shift|off|rdo|detail|watch|patrol|desk)\b/i;
 
 function extractSubjectName(title: string): string | null {
   const cleaned = title.replace(LEAVE_OR_PERSONNEL_RE, '').replace(/\b(on|for|the|all|day|hours?|hrs?|am|pm)\b/gi, '').replace(/[^a-zA-Z .'-]/g, ' ').trim().replace(/\s+/g, ' ');
@@ -39,8 +41,8 @@ export type ConflictEvaluation = {
   permittedOverlaps: { title: string; start: number; end: number }[];
 };
 
-/** Distinguishes true conflicts (exact duplicates, same-employee leave/shift clash) from permitted overlaps
- *  (different employees on leave, multiple all-day events, training, personal overlaps). */
+/** Distinguishes true conflicts (exact duplicates, duplicate same-employee leave) from permitted overlaps
+ *  (different employees on leave, leave recorded over a scheduled shift, multiple all-day events, training, personal overlaps). */
 export function evaluateCalendarConflicts(
   events: CalendarCandidate[],
   start: Date,
@@ -53,7 +55,8 @@ export function evaluateCalendarConflicts(
   const warnings: string[] = [];
   const permittedOverlaps: ConflictEvaluation['permittedOverlaps'] = [];
 
-  const newIsLeave = LEAVE_OR_PERSONNEL_RE.test(title);
+  const newIsLeave = LEAVE_ONLY_RE.test(title);
+  const newIsPersonnel = LEAVE_OR_PERSONNEL_RE.test(title);
   const newSubject = extractSubjectName(title);
 
   for (const ov of overlaps) {
@@ -61,22 +64,30 @@ export function evaluateCalendarConflicts(
       blockers.push({ title: ov.title, start: ov.start, end: ov.end, reason: 'duplicate' });
       continue;
     }
-    const existingIsLeave = LEAVE_OR_PERSONNEL_RE.test(ov.title);
+    const existingIsLeave = LEAVE_ONLY_RE.test(ov.title);
+    const existingIsShift = SHIFT_ONLY_RE.test(ov.title);
+    const existingIsPersonnel = LEAVE_OR_PERSONNEL_RE.test(ov.title);
     const existingSubject = extractSubjectName(ov.title);
 
     // Different employees on leave/training/shift simultaneously -> ALWAYS permitted
-    if (newIsLeave && existingIsLeave && newSubject && existingSubject && newSubject !== existingSubject) {
+    if (newIsPersonnel && existingIsPersonnel && newSubject && existingSubject && newSubject !== existingSubject) {
       permittedOverlaps.push({ title: ov.title, start: ov.start, end: ov.end });
       continue;
     }
-    // Same employee with overlapping leave/shift -> warn or flag, never block distinct people
+    // Same employee: putting them on LEAVE when they have a scheduled SHIFT is PERMITTED (warn, never block!)
+    if (newIsLeave && existingIsShift && newSubject && existingSubject && newSubject === existingSubject) {
+      permittedOverlaps.push({ title: ov.title, start: ov.start, end: ov.end });
+      warnings.push(`${ov.title} is scheduled during this time; leave recorded and shift marked absent without deleting recurring schedule.`);
+      continue;
+    }
+    // Same employee: duplicate overlapping leave -> blocker
     if (newIsLeave && existingIsLeave && newSubject && existingSubject && newSubject === existingSubject) {
       blockers.push({ title: ov.title, start: ov.start, end: ov.end, reason: 'same_person_leave_conflict' });
       continue;
     }
     // All-day events, training, personal overlaps -> permitted (warn only if not explicitly allowed)
     permittedOverlaps.push({ title: ov.title, start: ov.start, end: ov.end });
-    if (!opts.allowOverlap && !newIsLeave) {
+    if (!opts.allowOverlap && !newIsPersonnel) {
       warnings.push(`Overlaps with ${ov.title} (${new Date(ov.start).toLocaleString()}).`);
     }
   }
