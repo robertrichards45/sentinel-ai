@@ -53,6 +53,7 @@ export function verifyDesktopToken(header) {
 const pairs = new Map();   // pairId -> {code, expiresAt, token?}
 const desktopTaskLists = new Map(); // installId -> {tasks, at}  memory only
 const revokedInstalls = new Map(); // installId -> revokedAt (blocks old desktop tokens until re-paired)
+const deviceMeta = new Map(); // installId -> { name, platform, version, locked, sleeping, lastHeartbeatAt, lastOpAt }
 const remoteCmdResults = new Map(); // installId -> Map<cmdId, {at, ok, text, imageBase64?}>
 const contexts = new Map(); // installId -> {text, at}  phone summary for the computer (memory only)
 const CONTEXT_TTL_MS = 12 * 60 * 60 * 1000;
@@ -273,11 +274,52 @@ export function desktopPage() {
 /** Lets an open desktop page notice a newer version and reload itself while idle. */
 export function desktopPageVersion() { desktopPage(); return pageVersion; }
 
+export function recordDesktopHeartbeat(installId, body = {}, now = Date.now()) {
+  const prev = deviceMeta.get(installId) || {};
+  deviceMeta.set(installId, {
+    name: cleanText(body.name, 60) || prev.name || 'Windows Desktop',
+    platform: cleanText(body.platform, 20) || prev.platform || 'windows',
+    version: cleanText(body.version, 24) || prev.version || '1.18.0',
+    locked: !!body.locked,
+    sleeping: !!body.sleeping,
+    lastHeartbeatAt: now,
+    lastOpAt: body.opAt ? Number(body.opAt) : (prev.lastOpAt || null),
+  });
+  const b = box(installId);
+  b.lastSeen = now;
+  return { ok: true, at: now };
+}
+
 export function listDesktopDevices(installId, now = Date.now()) {
   const b = boxes.get(installId);
   if (!b || revokedInstalls.has(installId)) return [];
+  const meta = deviceMeta.get(installId) || {};
   const online = b.waiters.size > 0 || now - (b.lastSeen || 0) < ONLINE_MS;
-  return [{ id: 'desktop-primary', name: 'Windows Desktop', platform: 'windows', online, lastSeen: b.lastSeen || null, active: aliceIsOn(installId) === 'desktop' }];
+  const locked = !!meta.locked;
+  return [{
+    id: 'desktop-primary',
+    name: meta.name || 'Windows Desktop',
+    platform: meta.platform || 'windows',
+    version: meta.version || '1.18.0',
+    online,
+    locked,
+    lastSeen: b.lastSeen || null,
+    lastHeartbeatAt: meta.lastHeartbeatAt || b.lastSeen || null,
+    lastOpAt: meta.lastOpAt || null,
+    active: aliceIsOn(installId) === 'desktop',
+    capabilities: { files: online, backgroundTasks: online, interactiveControl: online && !locked },
+  }];
+}
+
+export function queueDesktopEvent(installId, event, now = Date.now()) {
+  sweep(now);
+  if (!boxes.has(installId)) return { ok: false, error: 'No computer is paired yet.' };
+  const b = box(installId);
+  b.events.push({ ...event, id: b.nextId++, at: now });
+  b.events = b.events.slice(-12);
+  const delivered = b.waiters.size;
+  for (const w of [...b.waiters]) finish(b, w);
+  return { ok: true, delivered: delivered > 0, online: desktopStatus(installId, now).online };
 }
 
 export function revokeDesktopDevice(installId, now = Date.now()) {
@@ -331,4 +373,4 @@ export function getRemoteCommandResult(installId, cmdId) {
 }
 
 /** Test hook. */
-export function resetDesktop() { desktopTaskLists.clear(); revokedInstalls.clear(); remoteCmdResults.clear(); contexts.clear(); setups.clear(); where.clear(); phoneBoxes.clear(); pairs.clear(); codes.clear(); for (const b of boxes.values()) for (const w of [...b.waiters]) finish(b, w); boxes.clear(); }
+export function resetDesktop() { desktopTaskLists.clear(); revokedInstalls.clear(); deviceMeta.clear(); remoteCmdResults.clear(); contexts.clear(); setups.clear(); where.clear(); phoneBoxes.clear(); pairs.clear(); codes.clear(); for (const b of boxes.values()) for (const w of [...b.waiters]) finish(b, w); boxes.clear(); }

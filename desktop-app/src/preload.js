@@ -22,6 +22,8 @@ contextBridge.exposeInMainWorld('aliceHost', {
   filesRoots: () => ipcRenderer.invoke('alice:files-roots'),
   filesList: (dirPath, opts) => ipcRenderer.invoke('alice:files-list', dirPath, opts),
   filesHash: (filePath) => ipcRenderer.invoke('alice:files-hash', filePath),
+  filesRead: (filePath) => ipcRenderer.invoke('alice:files-read', filePath),
+  filesWrite: (destPath, base64, conflictPolicy) => ipcRenderer.invoke('alice:files-write', destPath, base64, conflictPolicy),
   calGet: () => ipcRenderer.invoke('alice:cal-get'),
   calUpsert: (ev) => ipcRenderer.invoke('alice:cal-upsert', ev),
   calDelete: (uid) => ipcRenderer.invoke('alice:cal-delete', uid),

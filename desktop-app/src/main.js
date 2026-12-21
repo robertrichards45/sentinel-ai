@@ -61,7 +61,9 @@ if (!(settings.settingsVersion >= 2)) settings = { ...settings, autoHideFullScre
 const save = (patch) => { settings = { ...settings, ...patch }; try { fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2)); } catch {} };
 
 let win = null, orb = null, overlay = null, tray = null, quitting = false, driving = false, lastEsc = 0;
-let pageState = 'standby', approval = false, lastForeground = null, fullScreenHidden = false;
+let pageState = 'standby', approval = false, lastForeground = null, fullScreenHidden = false, screenLocked = false;
+powerMonitor?.on?.('lock-screen', () => { screenLocked = true; });
+powerMonitor?.on?.('unlock-screen', () => { screenLocked = false; });
 let wake = null, wakeStatus = 'off', convoOn = false, aliceHere = false, fgMisses = 0;
 
 function icon() {
@@ -361,7 +363,7 @@ ipcMain.on('alice:state', (e, s) => { if (fromAlice(e) && typeof s === 'string')
 ipcMain.on('alice:level', (e, v) => { if (fromAlice(e)) orb?.webContents.send('orb:level', Math.max(0, Math.min(1, Number(v) || 0))); });
 ipcMain.on('alice:approval', (e, on) => { if (!fromAlice(e)) return; approval = !!on; pushOrbState(); if (approval) showPanel(); });
 ipcMain.on('alice:notify', (e, t) => { if (fromAlice(e)) { orb?.webContents.send('orb:tip', String(t?.title || '').slice(0, 40)); if (!win?.isVisible()) notify(String(t?.title || 'Alice'), String(t?.body || '')); } });
-ipcMain.handle('alice:settings', (e) => fromAlice(e) ? { privacy: settings.privacy, paused: settings.paused, micMuted: settings.micMuted, screenAware: settings.screenAware, shortcuts: settings.shortcuts, wakeWord: settings.wakeWord && wakeStatus !== 'unavailable', wakePhrase: settings.wakePhrase, governance: gov.snapshot() } : null);
+ipcMain.handle('alice:settings', (e) => fromAlice(e) ? { privacy: settings.privacy, paused: settings.paused, micMuted: settings.micMuted, screenAware: settings.screenAware, locked: screenLocked, version: app.getVersion(), shortcuts: settings.shortcuts, wakeWord: settings.wakeWord && wakeStatus !== 'unavailable', wakePhrase: settings.wakePhrase, governance: gov.snapshot() } : null);
 ipcMain.handle('alice:governance', (e) => fromAlice(e) ? gov.snapshot() : null);
 ipcMain.handle('alice:governance-update', (e, patch) => {
   if (!fromAlice(e)) return null;
@@ -388,6 +390,14 @@ ipcMain.handle('alice:files-list', (e, dirPath, opts) => {
 ipcMain.handle('alice:files-hash', (e, filePath) => {
   if (!fromAlice(e)) return null;
   return filesMod.fileHashSha256(filePath, filesMod.defaultRoots());
+});
+ipcMain.handle('alice:files-read', (e, filePath) => {
+  if (!fromAlice(e)) return null;
+  return filesMod.fileReadBase64(filePath, filesMod.defaultRoots());
+});
+ipcMain.handle('alice:files-write', (e, destPath, base64, conflictPolicy) => {
+  if (!fromAlice(e)) return null;
+  return filesMod.safeWriteTransfer(destPath, Buffer.from(String(base64 || ''), 'base64'), filesMod.defaultRoots(), conflictPolicy || 'ask');
 });
 ipcMain.handle('alice:cal-get', (e) => fromAlice(e) ? desktopCal.snapshot() : null);
 ipcMain.handle('alice:cal-upsert', (e, ev) => fromAlice(e) ? desktopCal.upsertEvent(ev || {}) : null);

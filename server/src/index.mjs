@@ -26,6 +26,7 @@ import * as ollama from './providers/ollama.mjs';
 import * as mock from './providers/mock.mjs';
 import { createBudgetStore } from './budgetStore.mjs';
 import { createSyncStore } from './sync.mjs';
+import { createFileRelay } from './fileRelay.mjs';
 import { readPage, findPlaces } from './reader.mjs';
 import { createOta } from './ota.mjs';
 
@@ -45,11 +46,12 @@ function setupPage(code, live) {
 main{max-width:520px;padding:32px}h1{font-size:28px;margin:0 0 8px}.btn{display:inline-block;margin:18px 0;padding:14px 22px;border-radius:14px;background:linear-gradient(135deg,#8C5BEA,#B07AFF);color:#fff;text-decoration:none;font-weight:600}
 .dim{color:#A9A3C9;font-size:14px}li{margin:6px 0}</style></head><body><main>${body}</main></body></html>`;
 }
-import { startPairing, pairingResult, claimPairing, throwToDesktop, waitForEvents, desktopStatus, desktopPage, desktopPageVersion, startSetup, setupLive, claimSetup, validSetupCode, setPhoneContext, phoneContext, sendTaskToDesktop, setDesktopTasks, desktopTasks, verifyDesktopToken, backToPhone, phoneInbox, claimAlice, listDesktopDevices, revokeDesktopDevice, sendRemoteCommand, postRemoteCommandResult, getRemoteCommandResult } from './desktop.mjs';
+import { startPairing, pairingResult, claimPairing, throwToDesktop, waitForEvents, desktopStatus, desktopPage, desktopPageVersion, startSetup, setupLive, claimSetup, validSetupCode, setPhoneContext, phoneContext, sendTaskToDesktop, setDesktopTasks, desktopTasks, verifyDesktopToken, backToPhone, phoneInbox, claimAlice, listDesktopDevices, revokeDesktopDevice, sendRemoteCommand, postRemoteCommandResult, getRemoteCommandResult, recordDesktopHeartbeat, queueDesktopEvent } from './desktop.mjs';
 
 const PROVIDERS = { gemini, openai, anthropic, ollama };
 const budget = createBudgetStore(config.budgetFile);
 const syncStore = createSyncStore(config.syncFile);
+const fileRelay = createFileRelay();
 const handleOta = createOta();
 const providerFor = (name) => (config.mock ? mock : PROVIDERS[name]);
 const hasKey = (name) => config.mock || (name === 'ollama' ? config.ollamaEnabled : !!config.keys[name]);
@@ -205,6 +207,18 @@ export const server = createServer(async (req, res) => {
       if (!id) return send(res, 401, { error: 'This computer is not paired.' });
       return send(res, 200, postRemoteCommandResult(id, await body(req)));
     }
+    if (url.pathname === '/desktop/heartbeat' && req.method === 'POST') {
+      const id = verifyDesktopToken(req.headers.authorization);
+      if (!id) return send(res, 401, { error: 'This computer is not paired.' });
+      return send(res, 200, recordDesktopHeartbeat(id, await body(req)));
+    }
+    if (url.pathname === '/desktop/files/respond' && req.method === 'POST') {
+      const id = verifyDesktopToken(req.headers.authorization);
+      if (!id) return send(res, 401, { error: 'This computer is not paired.' });
+      const b = await body(req);
+      const r = fileRelay.completeRequest(id, b.reqId, b.result);
+      return r.ok ? send(res, 200, r) : send(res, 400, { error: r.error });
+    }
 
     if (req.method === 'POST' && url.pathname === '/v1/register') {
       if (!config.secret) return send(res, 503, { error: 'Server is not configured (SERVER_SECRET missing).' });
@@ -287,6 +301,20 @@ export const server = createServer(async (req, res) => {
       const cmdId = url.searchParams.get('cmdId');
       const r = getRemoteCommandResult(installId, cmdId);
       return r ? send(res, 200, { ready: true, ...r }) : send(res, 200, { ready: false });
+    }
+    if (req.method === 'POST' && url.pathname === '/v1/desktop/files/request') {
+      if (!take('dfiles:' + installId, 300)) return send(res, 429, { error: 'Too many file requests today.' });
+      const b = await body(req);
+      const cr = fileRelay.createRequest(installId, b.op, b);
+      if (!cr.ok) return send(res, 400, { error: cr.error });
+      const q = queueDesktopEvent(installId, { kind: 'file_op', reqId: cr.reqId, op: b.op, path: clean(b.path, 500), query: clean(b.query, 120), base64: b.base64, conflictPolicy: clean(b.conflictPolicy, 20) });
+      return q.ok ? send(res, 200, { reqId: cr.reqId, delivered: q.delivered, online: q.online }) : send(res, 409, { error: q.error });
+    }
+    if (req.method === 'GET' && url.pathname === '/v1/desktop/files/result') {
+      const reqId = url.searchParams.get('reqId');
+      const r = fileRelay.consumeResult(installId, reqId);
+      if (!r.found) return send(res, 404, { error: 'Transfer request not found or expired.' });
+      return send(res, 200, r);
     }
     if (req.method === 'GET' && url.pathname === '/v1/sync') {
       const since = Number(url.searchParams.get('since') ?? 0);

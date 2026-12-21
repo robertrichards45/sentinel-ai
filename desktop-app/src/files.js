@@ -106,4 +106,13 @@ function safeWriteTransfer(destPath, buffer, roots, conflictPolicy = 'ask') {
   return { ok: true, conflict: false, path: finalPath, backupPath, sha256, bytes: buffer.length };
 }
 
-module.exports = { defaultRoots, resolveInsideRoots, listDirectory, fileHashSha256, safeWriteTransfer };
+function fileReadBase64(filePath, roots, maxBytes = 15 * 1024 * 1024) {
+  const safe = resolveInsideRoots(filePath, roots);
+  const stat = fs.statSync(safe);
+  if (stat.size > maxBytes) throw Error('File exceeds 15 MB transfer limit.');
+  const buf = fs.readFileSync(safe);
+  const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
+  return { name: path.basename(safe), path: safe, bytes: buf.length, sha256, base64: buf.toString('base64') };
+}
+
+module.exports = { defaultRoots, resolveInsideRoots, listDirectory, fileHashSha256, fileReadBase64, safeWriteTransfer };

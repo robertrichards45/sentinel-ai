@@ -382,6 +382,16 @@
             } catch (err) { res = { cmdId: e.cmdId, ok: false, text: String(err?.message || err).slice(0, 200) }; }
             api('/desktop/command-result', { method: 'POST', body: JSON.stringify(res) }).catch(() => {});
           }
+          else if (e.kind === 'file_op' && e.reqId && host?.filesRoots) {
+            let result = { ok: false, error: 'Unsupported file operation.' };
+            try {
+              if (e.op === 'roots') result = { ok: true, roots: await host.filesRoots() };
+              else if (e.op === 'list' || e.op === 'search') result = { ok: true, ...(await host.filesList(e.path, { query: e.query || '' })) };
+              else if (e.op === 'download' && e.path) result = { ok: true, ...(await host.filesRead(e.path)) };
+              else if (e.op === 'upload' && e.path && e.base64) result = await host.filesWrite(e.path, e.base64, e.conflictPolicy || 'ask');
+            } catch (err) { result = { ok: false, error: String(err?.message || err).slice(0, 200) }; }
+            api('/desktop/files/respond', { method: 'POST', body: JSON.stringify({ reqId: e.reqId, result }) }).catch(() => {});
+          }
         }
       } catch (e) {
         if (e.unpaired) { token = null; store.del(); polling = false; await pair(); waiting(); return poll(); }
@@ -479,6 +489,15 @@ Only take actions the user asked for. When the user asks you to write, draft or 
     } catch {}
   }
   setInterval(syncDesktopMemory, 60000);
+  async function sendHeartbeat() {
+    if (!token || !host) return;
+    try {
+      const st = await host.settings().catch(() => null);
+      await api('/desktop/heartbeat', { method: 'POST', body: JSON.stringify({ locked: !!st?.locked, version: st?.version || '1.18.0' }) });
+    } catch {}
+  }
+  setInterval(sendHeartbeat, 30000);
+  setTimeout(sendHeartbeat, 2000);
   // On Alice for Windows the PC tool format comes first and wins; lines from older phone hand-offs that said
   // "plain text only" or "you can't act from the computer" are dropped so they can't override it.
   const sysPrompt = () => {
