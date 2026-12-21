@@ -1,0 +1,43 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { resolveInsideRoots, listDirectory, safeWriteTransfer, fileHashSha256 } = require('../src/files');
+
+test('files module enforces root boundaries, conflict policies, backups, and SHA-256 integrity', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'alice-files-'));
+  const docs = path.join(tmp, 'Documents');
+  const outside = path.join(tmp, 'SecretOutside');
+  fs.mkdirSync(docs, { recursive: true });
+  fs.mkdirSync(outside, { recursive: true });
+  fs.writeFileSync(path.join(docs, 'report.docx'), Buffer.from('v1'));
+  fs.writeFileSync(path.join(outside, 'secret.txt'), Buffer.from('nope'));
+
+  const roots = [{ name: 'Documents', path: docs }];
+  assert.throws(() => resolveInsideRoots(path.join(outside, 'secret.txt'), roots));
+
+  const listing = listDirectory(docs, roots);
+  assert.equal(listing.items.length, 1);
+  assert.equal(listing.items[0].name, 'report.docx');
+
+  // Default policy refuses silent overwrite
+  const dest = path.join(docs, 'report.docx');
+  const c1 = safeWriteTransfer(dest, Buffer.from('v2'), roots, 'ask');
+  assert.equal(c1.ok, false);
+  assert.equal(c1.conflict, true);
+
+  // keep_both creates report (1).docx
+  const c2 = safeWriteTransfer(dest, Buffer.from('v2'), roots, 'keep_both');
+  assert.equal(c2.ok, true);
+  assert.ok(c2.path.endsWith('report (1).docx'));
+  assert.equal(fileHashSha256(c2.path, roots), c2.sha256);
+
+  // replace creates backup first
+  const c3 = safeWriteTransfer(dest, Buffer.from('v3'), roots, 'replace');
+  assert.equal(c3.ok, true);
+  assert.ok(c3.backupPath && fs.existsSync(c3.backupPath));
+  assert.equal(fs.readFileSync(dest, 'utf8'), 'v3');
+
+  fs.rmSync(tmp, { recursive: true, force: true });
+});

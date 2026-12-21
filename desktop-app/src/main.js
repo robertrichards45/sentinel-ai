@@ -11,6 +11,7 @@ const actions = require('./actions');
 const input = require('./input');
 const place = require('./placement');
 const { createGovernance } = require('./governance');
+const filesMod = require('./files');
 const { startWake } = require('./wake');
 const { autoUpdater } = require('electron-updater');
 
@@ -370,6 +371,16 @@ ipcMain.handle('alice:governance-update', (e, patch) => {
   return snap;
 });
 ipcMain.handle('alice:governance-resolve', (e, payload) => fromAlice(e) ? gov.resolveApproval(payload?.id, payload?.decision) : null);
+ipcMain.handle('alice:files-roots', (e) => fromAlice(e) ? filesMod.defaultRoots() : null);
+ipcMain.handle('alice:files-list', (e, dirPath, opts) => {
+  if (!fromAlice(e)) return null;
+  const roots = filesMod.defaultRoots();
+  return filesMod.listDirectory(dirPath || roots[0]?.path, roots, opts || {});
+});
+ipcMain.handle('alice:files-hash', (e, filePath) => {
+  if (!fromAlice(e)) return null;
+  return filesMod.fileHashSha256(filePath, filesMod.defaultRoots());
+});
 ipcMain.handle('alice:context', (e) => {
   if (!fromAlice(e) || !settings.screenAware || settings.privacy || !lastForeground) return null;
   if (gov.isExcluded(lastForeground.process) || gov.isExcluded(lastForeground.title)) {
