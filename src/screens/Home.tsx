@@ -17,6 +17,7 @@ import { WatchtowerCard } from './WatchtowerCard';
 import {PageWatchCard} from './PageWatchCard';
 import {CouncilCard} from './CouncilCard';
 import {CommandCenterCard} from './CommandCenterCard';
+import {FilesModal} from './Files';
 
 const LINK: Record<string, [string, string]> = {
   connected: ['Glasses connected', C.mint], connecting: ['Connecting…', C.amber], scanning: ['Looking for your glasses…', C.amber],
@@ -49,6 +50,7 @@ export default function Home({ go, section, onSection, talkBeside = false, compa
   const info = activeGlasses();
   const own = info.caps.dataLink; // G2: Alice's own data link; others: plain iPhone Bluetooth audio
   const [btName, setBtName] = React.useState<string | null>(null);
+  const [filesOpen, setFilesOpen] = React.useState(false);
   const scroll = React.useRef<React.ComponentRef<typeof ScrollView>>(null);
   React.useEffect(() => {
     if (own) return;
@@ -65,6 +67,7 @@ export default function Home({ go, section, onSection, talkBeside = false, compa
     {title:'Make a plan',detail:'Organize your next steps',icon:'list-outline',color:C.violet,run:()=>ask('Help me make a plan.')},
     {title:'Memory',detail:'Review saved information',icon:'bookmark-outline',color:C.mint,run:()=>go('memory')},
     {title:'Media',detail:'Photos and videos',icon:'images-outline',color:C.pink,run:()=>go('media')},
+    {title:'PC Files',detail:'Browse computer documents',icon:'folder-outline',color:C.lavender,run:()=>setFilesOpen(true)},
   ];
   const connected = g.link === 'connected';
   const [warnedSince, setWarnedSince] = React.useState<number>();
@@ -196,6 +199,7 @@ export default function Home({ go, section, onSection, talkBeside = false, compa
         <Toggle label="Announce photos and video" hint={'Alice says "Photo saved" after a photo and "Recording video" when a video starts.'} value={s.announceRecording} onChange={(v) => updateSettings({ announceRecording: v })} />
       </Card>
       </View>
+      <FilesModal visible={filesOpen} onClose={() => setFilesOpen(false)} />
     </ScrollView>
   );
 }
