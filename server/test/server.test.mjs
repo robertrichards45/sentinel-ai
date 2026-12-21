@@ -362,4 +362,7 @@ test('desktop page script is valid JavaScript and routes quick requests without 
   assert.match(html, /\['make_document', 'Write a Word document in one go/);
   assert.match(html, /DisplayAlerts=0;\$d=\$w\.Documents\.Open\(/);
   assert.match(html, /if \(rt\.active\) rt\.wantReply = true/);
+  assert.match(html, /\['remember', 'Save a lasting preference/);
+  assert.match(html, /base, syncedMemoryText, pcFacts, phoneInfo/);
+  assert.match(html, /Saved preferences always win over PC facts/);
 });
