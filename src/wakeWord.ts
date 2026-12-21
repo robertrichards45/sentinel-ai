@@ -12,7 +12,9 @@ import { getSettings, onSettings } from './settings';
 import { appMicBusy,onPhoneMic } from './micState';
 import { onSpeaking } from './voice';
 import { live } from './live';
-import { wakeInterrupted, updateKeepAlive, setLiveCheck, off as keepAliveOff } from './keepAlive';
+import { wakeInterrupted, updateKeepAlive, setLiveCheck, off as keepAliveOff, interruptionEnded } from './keepAlive';
+import { AudioManager } from 'react-native-audio-api';
+import { backgroundRetryDelay } from './wakeWordCore';
 import { isDeepAsleep, wakeUp, whenSleeping, whenWoken } from './quiet';
 import { glassesVoiceActive } from './glassesVoice';
 import { wake } from './triggers';
@@ -107,9 +109,12 @@ ExpoSpeechRecognitionModule.addListener('error', (e: any) => {
   if (activationBlocked(e)) {
     running = false;
     activationFails++;
-    waitForForeground = AppState.currentState !== 'active';
-    pauseUntil = Date.now()+wakeRecoveryDelay(activationFails);
-    note('wake-deferred', { reason: 'audio-session-busy' });
+    // In the background, keep trying on a gentle backoff (5 s → 60 s) instead of waiting for Alice to be opened:
+    // the other app's audio often stops (a video ends, a call hangs up) and iOS then allows the microphone again.
+    const bg = AppState.currentState !== 'active';
+    waitForForeground = false;
+    pauseUntil = Date.now() + (bg ? backgroundRetryDelay(activationFails) : wakeRecoveryDelay(activationFails));
+    note('wake-deferred', { reason: 'audio-session-busy', bg, n: activationFails });
     return;
   }
   ended();
@@ -156,9 +161,26 @@ whenSleeping(() => { cancelHandoff();if (isDeepAsleep()) { stop(); keepAliveOff(
 whenWoken(() => { setTimeout(() => { if (enabled && !aliceBusy()) start(); updateKeepAlive(); }, 500); });
 setLiveCheck(() => live.state !== 'off' && live.state !== 'error');
 
+// iOS tells us when an interruption (call, Siri, another app's audio) ends or the audio route changes
+// (headphones, Bluetooth, CarPlay). Restart listening straight away instead of waiting for the next retry.
+function resumeAfterAudioChange(why: string) {
+  if (!enabled || !requested || isDeepAsleep()) return;
+  waitForForeground = false; pauseUntil = 0; quickFails = 0;
+  note('wake-resume', { why });
+  setTimeout(() => { if (enabled && !aliceBusy() && !running) start(); updateKeepAlive(); }, 400);
+}
+try {
+  AudioManager.observeAudioInterruptions(true);
+  AudioManager.addSystemEventListener('interruption', (e) => { if (e?.type === 'ended') { interruptionEnded(); resumeAfterAudioChange('interruption-ended'); } else note('wake-interrupted', {}); });
+  AudioManager.addSystemEventListener('routeChange', (e) => { if (!running && e?.reason !== 'CategoryChange') resumeAfterAudioChange('route-' + String(e?.reason ?? '')); });
+} catch { note('wake-observe-failed', {}); }
+// While Alice is in the background with "Hey Alice" on, reclaim the audio session as soon as other audio goes quiet.
+const reclaim = (on: boolean) => { try { AudioManager.activelyReclaimSession(on); } catch {} };
+
 // Diagnostics: each time Alice goes to the background, record whether she can still hear you there.
 AppState.addEventListener('change', (st) => {
-  if (st === 'active' && waitForForeground) {
+  reclaim(st !== 'active' && !!getSettings().heyAlice && !isDeepAsleep());
+  if (st === 'active' && (waitForForeground || Date.now() < pauseUntil)) {
     waitForForeground = false; pauseUntil = 0; quickFails = 0; activationFails = 0;
     setTimeout(() => { if (enabled && !aliceBusy()) start(); }, 300);
   }

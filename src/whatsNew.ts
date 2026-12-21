@@ -19,6 +19,7 @@ export const RELEASES: { version: string; date: string; items: string[] }[] = [
     'Move or cancel a whole multi-day assignment at once.',
     'Repeating events and reminders on any schedule: every day, every 2 weeks, every 3 or 6 months, Mon/Wed/Fri, the 15th, the last day of the month, the second Tuesday, ending on a date or after a number of times.',
     'I act right away and only ask before permanent things, like removing events or memory.',
+    '"Hey Alice" from other apps is more reliable: I start listening again by myself after a call, Siri, a video or a headphone change, instead of waiting for you to open me.',
     'Grab any file from your PC by voice from anywhere, or send a photo or file from your phone to your PC.',
     'Say "have Claude fix this" and the problem goes to Claude; ask me to add a feature to myself and Claude builds it. If Claude can\'t get to it, my own repair workflow on GitHub does. Ask "what happened with my report?" any time.',
     'Meeting notes: pause and resume, timestamped transcripts, minutes with decisions and action items (owners and deadlines), search past meetings, export or share them, and turn action items into assignments.',
