@@ -12,6 +12,8 @@
 //   GET  /v1/status       (token) -> today's usage + routing (no secrets)
 //   GET  /ota/manifest    Expo Updates protocol: newest code update for the phone's runtime (see ota.mjs)
 //   /desktop, /desktop/*, /v1/desktop/*   Desktop Alice: throw Alice from the iPhone onto a computer (see desktop.mjs)
+import { createReportStore } from './reportStore.mjs';
+import { verifyGithubOidc } from './githubOidc.mjs';
 import { createServer } from 'node:http';
 import {ownerAuthorized} from './ownerDevelopment.mjs';
 import {developmentQueue} from './developmentQueue.mjs';
@@ -72,6 +74,7 @@ async function withFailover(name, fn) {
   }
 }
 
+const reports = createReportStore();
 export function route(mode, override) {
   const supported=n=>typeof n==='string'&&Object.hasOwn(PROVIDERS,n);
   const configured=Object.hasOwn(config.routes,mode)?config.routes[mode]:config.routes.default;
@@ -227,6 +230,22 @@ export const server = createServer(async (req, res) => {
       return send(res, 200, issueToken(clean(b.installId, 64)));
     }
 
+    // Alice's own repair workflow (GitHub Actions in robertrichards45/sentinel-ai, main) proves itself with GitHub OIDC.
+    if (url.pathname.startsWith('/v1/owner/reports')) {
+      const who = await verifyGithubOidc(req.headers.authorization, { repository: 'robertrichards45/sentinel-ai', audience: 'alice-server' }).catch(() => null);
+      if (!who) return send(res, 403, { error: 'Repository identity required.' });
+      if (!take('owner-reports', 500)) return send(res, 429, { error: 'Report request limit reached.' });
+      if (req.method === 'GET' && url.pathname === '/v1/owner/reports') {
+        const hours = Math.min(168, Math.max(0, Number(url.searchParams.get('minAgeHours') ?? 0) || 0));
+        return send(res, 200, { durable: reports.durable, reports: reports.open(hours * 3600_000) });
+      }
+      if (req.method === 'POST' && url.pathname === '/v1/owner/reports/mark') {
+        const b = await body(req); const r = reports.mark(clean(b.id, 40), clean(b.status, 20), clean(b.by, 40) || 'alice-self-fix', clean(b.note, 500));
+        return r ? send(res, 200, r) : send(res, 400, { error: 'Unknown report or status.' });
+      }
+      return send(res, 404, { error: 'Unknown report operation.' });
+    }
+
     // Owner development is isolated from ordinary install authentication.
     if(url.pathname.startsWith('/v1/owner/development/')){
       if(!ownerAuthorized(req.headers.authorization))return send(res,403,{error:'Owner authorization required.'});
@@ -352,9 +371,13 @@ export const server = createServer(async (req, res) => {
       const b = await body(req);
       const text = clean(b.text, 1000).trim();
       if (!text) return send(res, 400, { error: 'Describe the problem.' });
-      const id = 'R' + Date.now().toString(36).toUpperCase();
-      console.log('ALICE_REPORT ' + JSON.stringify({ id, at: new Date().toISOString(), text, area: clean(b.area, 40) || 'general', app: clean(b.app, 40), device: desktopId ? 'desktop' : 'phone' }));
-      return send(res, 200, { ok: true, id });
+      const rec = reports.add({ kind: b.kind === 'feature' ? 'feature' : 'problem', text, area: clean(b.area, 40) || 'general', app: clean(b.app, 40), device: desktopId ? 'desktop' : 'phone' });
+      console.log('ALICE_REPORT ' + JSON.stringify(rec));
+      return send(res, 200, { ok: true, id: rec.id });
+    }
+    if (req.method === 'GET' && url.pathname === '/v1/report') {
+      const r = reports.get(clean(url.searchParams.get('id'), 40));
+      return r ? send(res, 200, { id: r.id, status: r.status, by: r.by ?? '', note: r.note ?? '', kind: r.kind }) : send(res, 404, { error: 'No such report.' });
     }
 
     // Diagnostic diary from the app: events only (no conversation text), printed to the server log.

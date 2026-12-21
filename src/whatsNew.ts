@@ -20,7 +20,7 @@ export const RELEASES: { version: string; date: string; items: string[] }[] = [
     'Repeating events and reminders on any schedule: every day, every 2 weeks, every 3 or 6 months, Mon/Wed/Fri, the 15th, the last day of the month, the second Tuesday, ending on a date or after a number of times.',
     'I act right away and only ask before permanent things, like removing events or memory.',
     'Grab any file from your PC by voice from anywhere, or send a photo or file from your phone to your PC.',
-    'Say "have Claude fix this" and the problem goes to Claude; I tell you here when the fix arrives.',
+    'Say "have Claude fix this" and the problem goes to Claude; ask me to add a feature to myself and Claude builds it. If Claude can\'t get to it, my own repair workflow on GitHub does. Ask "what happened with my report?" any time.',
     'Meeting notes: pause and resume, timestamped transcripts, minutes with decisions and action items (owners and deadlines), search past meetings, export or share them, and turn action items into assignments.',
     'Ask about a calendar event’s location, notes, recurrence, or attendee status when the calendar provides it.',
     'Save a list of names for your regular shift, a date-specific lineup, an RSVP list or any group.',

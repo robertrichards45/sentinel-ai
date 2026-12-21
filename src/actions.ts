@@ -112,6 +112,7 @@ async function confirm(title:string,msg:string,ctx?:ActionContext,inApp=false):P
 }
 
 let lastMade: { what: string; remove: () => Promise<unknown> } | null = null;
+let lastReportId: string | null = null;
 const UNDO = ' Say "undo" if that\'s wrong.';
 
 /** Calendar to write to: the iPhone's default, or the first one that accepts new events. */
@@ -169,6 +170,16 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'computer_task': return (await import('./computerJobs')).sendJobToComputer(a.goal);
     case 'computer_status': return (await import('./computerJobs')).computerStatus();
     case 'calendar_series': return (await import('./calendarSeries')).changeCalendarSeries(a, (title, body) => confirm(title, body, ctx ?? { isCurrent: () => current(ctx) }, true));
+    case 'develop': {
+      try { const r = await (await import('./ai')).sendProblemReport(a.request, 'feature', String((await import('./buildIdentity')).BUILD_IDENTITY?.sha ?? '').slice(0, 12), 'feature'); lastReportId = r.id; return `Got it. Claude will build that (request ${r.id}); if Claude can't get to it, my own repair workflow will. It arrives as an update and I'll tell you when it's in.`; }
+      catch { return "I couldn't reach the server to file that request. Try again in a moment."; }
+    }
+    case 'report_status': {
+      const id = a.id ?? lastReportId;
+      if (!id) return "I don't have a recent report from this session. Tell me the report number.";
+      try { const r = await (await import('./ai')).reportStatus(id); const st = r.status === 'fixed' ? `fixed${r.by ? ' by ' + r.by : ''}` : r.status === 'needs_robert' ? 'waiting on you' : r.status === 'in_progress' ? 'being worked on' : 'still open'; return `Report ${r.id} is ${st}.${r.note ? ' ' + r.note : ''}`; }
+      catch { return `I couldn't find report ${id}.`; }
+    }
     case 'pc_send': return (await import('./pcFiles')).sendToPc(a.source, a.folder);
     case 'pc_file': return (await import('./pcFiles')).fetchFromPc(a.query, a.path, a.choice);
     case 'change_setting': {
@@ -478,6 +489,7 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
       // Also sent to Claude's fix queue (docs/ALICE_FIX_LOOP.md); the fix ships as an update and "what's new" says so.
       try {
         const r = await (await import('./ai')).sendProblemReport(a.text, /calendar|event/i.test(a.text) ? 'calendar' : /pc|computer|desktop/i.test(a.text) ? 'desktop' : 'general', String((await import('./buildIdentity')).BUILD_IDENTITY?.sha ?? '').slice(0, 12));
+        lastReportId = r.id;
         return `Got it. I sent that to Claude to fix (report ${r.id}). When the fix is out, I'll tell you what changed.`;
       } catch { return "Got it, I've added that to my problem log. I couldn't reach the fix queue right now; I'll keep it in my diary."; }
     }

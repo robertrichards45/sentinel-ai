@@ -5,7 +5,10 @@ to the server (`POST /v1/report`), which prints one log line:
 
     ALICE_REPORT {"id":"R…","at":"…","text":"…","area":"calendar|desktop|general","app":"<build sha>","device":"phone|desktop"}
 
-A scheduled Claude task reads those lines from the Railway logs and ships fixes.
+A scheduled Claude task reads those lines from the Railway logs and ships fixes. `kind` is `problem` (from
+`report_problem`) or `feature` (from `develop`, a new feature Robert asked for) — Claude builds features the same way.
+Claude is the default fixer; anything still open after 6 hours is picked up by Alice's own workflow
+(`docs/ALICE_SELF_REPAIR.md`). Always record handled ids in `docs/ALICE_REPORTS.md` so the two never collide.
 
 ## Each run
 

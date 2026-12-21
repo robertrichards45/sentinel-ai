@@ -681,6 +681,33 @@
   }
  },
  {
+  "name": "develop",
+  "description": "A new feature or change to Alice herself (her own app only), in the user's words with all details: \"add a widget for my shifts\", \"make your voice slower by default\", \"build a night-shift checklist\". Claude builds it by default; Alice's own repair workflow on GitHub does it if Claude hasn't within a few hours. It ships as an update.",
+  "parameters": {
+   "type": "OBJECT",
+   "properties": {
+    "request": {
+     "type": "STRING"
+    }
+   },
+   "required": [
+    "request"
+   ]
+  }
+ },
+ {
+  "name": "report_status",
+  "description": "Status of the user's latest problem report or feature request (or a given id): open, being worked on, fixed, or needs the user.",
+  "parameters": {
+   "type": "OBJECT",
+   "properties": {
+    "id": {
+     "type": "STRING"
+    }
+   }
+  }
+ },
+ {
   "name": "pc_send",
   "description": "Send something from this phone to the user's PC, from anywhere: source latest_photo (the newest photo, no picker), photo (pick from Photos) or file (pick from Files). folder: Desktop (default), Documents, Downloads, a subfolder like Documents/Range, or a full path.",
   "parameters": {

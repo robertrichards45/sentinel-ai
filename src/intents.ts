@@ -26,6 +26,8 @@ export type Action =
   | { type: 'computer_task'; goal: string }
   | { type: 'computer_status' }
   | { type: 'pc_file'; query?: string; path?: string; choice?: number }
+  | { type: 'develop'; request: string }
+  | { type: 'report_status'; id?: string }
   | { type: 'pc_send'; source: 'latest_photo' | 'photo' | 'file'; folder?: string }
   | { type: 'repwright_status' }
   | { type: 'assignment_update'; ref:string; status?:AssignmentStatus; due?:string|null; followUp?:string|null; nextStep?:string; priority?:AssignmentPriority; dependsOn?:string[] }
@@ -133,6 +135,8 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
       if (!title || !from || !day.test(from) || (through && !day.test(through)) || !op) return null;
       return { type: 'calendar_series', title, from, op, ...(through ? { through } : {}), ...(Number.isInteger(n) && n !== 0 ? { shiftDays: n } : {}), ...(newStart && day.test(newStart) ? { newStart } : {}) };
     }
+    case 'develop': { const request = str(a.request, 1000); return request ? { type: 'develop', request } : null; }
+    case 'report_status': { const id = str(a.id, 40); return { type: 'report_status', ...(id ? { id } : {}) }; }
     case 'pc_send': {
       const source = a.source === 'photo' || a.source === 'file' ? a.source : 'latest_photo', folder = str(a.folder, 300);
       return { type: 'pc_send', source, ...(folder ? { folder } : {}) };
@@ -341,6 +345,8 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"computer_task","goal":"the whole job in plain words"}   when the user wants their computer to do something ("have my computer download…", "on my PC, research…", "get my computer to check…"). It runs in the background on the computer and the user is told when it finishes.
 {"type":"computer_status"}   "what is my computer doing?", "is my computer done?"
 {"type":"calendar_series","title":"Richards rifle range","from":"2027-01-04","through":"2027-01-08","op":"move","shiftDays":7}   move or cancel every day of a multi-day assignment at once (op remove to cancel; newStart YYYY-MM-DD instead of shiftDays)
+{"type":"develop","request":"add a button that ..."}   new feature or change to Alice herself ("Alice, add …", "build yourself …"); Claude builds it, or Alice's own repair workflow if Claude hasn't
+{"type":"report_status","id":"R…"}   "did my fix go through?", "what happened with my report?"
 {"type":"pc_send","source":"latest_photo|photo|file","folder":"Desktop"}   "send this photo / my last picture / a file to my computer", "put it in Documents"; photo/file opens a picker
 {"type":"pc_file","query":"rifle range roster"}   "grab / send me / I need the ___ file from my computer"; searches the whole PC and sends it to the phone. If it lists matches, call again with "choice" (number) or "path"
 {"type":"change_setting","setting":"clock","value":"24"}   when the user asks you to change one of your own settings. setting is one of: ${VOICE_SETTING_NAMES.join(", ")}. value is what they asked for (e.g. "24" or "military" for the clock, "off", "short", "faster"). For anything else, tell them where it is in Settings.
