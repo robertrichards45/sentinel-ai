@@ -2,8 +2,8 @@
 import { REPWRIGHT_LINK } from './repwrightCore';
 
 const APPS: [RegExp, string, string][] = [
-  [/^(?:rep ?wrigh?t|beyond ?rep)$/, REPWRIGHT_LINK, 'BeyondRep'],
-  [/^(?:beyond ?rep|rep ?wrigh?t) coach(?: check[ -]?in)?$/, 'repwright://coach/check-in', 'BeyondRep Coach'],
+  [/^(?:rep ?(?:wrigh?t|write|right)|beyond ?rep)$/, REPWRIGHT_LINK, 'BeyondRep'],
+  [/^(?:beyond ?rep|rep ?(?:wrigh?t|write|right)) coach(?: check[ -]?in)?$/, 'repwright://coach/check-in', 'BeyondRep Coach'],
   [/^patrol ?assist(?: ai)?$/, 'patrolassist://', 'PatrolAssist AI'],
   [/^(apple )?maps?$/, 'maps://', 'Maps'], [/^google maps$/, 'comgooglemaps://', 'Google Maps'], [/^waze$/, 'waze://', 'Waze'],
   [/^(apple )?music$/, 'music://', 'Music'], [/^spotify$/, 'spotify://', 'Spotify'], [/^(youtube|you tube)$/, 'youtube://', 'YouTube'], [/^youtube music$/, 'youtubemusic://', 'YouTube Music'], [/^pandora$/, 'pandora://', 'Pandora'], [/^podcasts?$/, 'podcasts://', 'Podcasts'], [/^audible$/, 'audible://', 'Audible'],

@@ -662,6 +662,8 @@ check('English is not Spanish', !looksSpanish("Sure, what do you want me to do n
   check('typed local assignment list bypasses model',localCommand('Hey Alice, show my assignments')?.type==='assignment_list');
   check('typed local Watchtower review bypasses model',localCommand('check my Watchtower')?.type==='watch_review');
   check('BeyondRep brand resolves existing read-only adapter',localCommand('show my BeyondRep status')?.type==='repwright_status');
+  check('BeyondRep spoken and legacy aliases resolve the same status', ['BeyondRep','Beyond Rep','Repwright','Rep Wright','Rep Write','Rep Right'].every(name=>localCommand('show my '+name+' status')?.type==='repwright_status'));
+  check('BeyondRep legacy launch uses canonical display label', ['Repwright','Rep Wright','Rep Write','Rep Right','Beyond Rep'].every(name=>appUrl(name)?.label==='BeyondRep'));
   const tracked=localCommand('track assignment: Call office');
   check('explicit local create preserves title',tracked?.type==='assignment_create'&&tracked.title==='Call office');
   check('local router does not intercept ambiguous or external actions',['what does assignment mean','do not complete assignment: Call office','call Mom','send an email','track assignment Call office','show my assignments then email them'].every(x=>localCommand(x)===null));

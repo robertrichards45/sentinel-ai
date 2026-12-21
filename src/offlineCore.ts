@@ -49,9 +49,9 @@ export function parseOffline(raw: string, shortcuts: string[] = [], now = new Da
   if (!low) return null;
   if(isUpdateRequest(low))return {action:{type:'whats_new'}};
   if(/^(?:do not|don't|never|please don't)\b/i.test(low))return null;
-  if (/^(?:show|read|check) (?:my )?beyondrep(?: status| plan| workout)?$/.test(low)) return {action:{type:'repwright_status'}};
+  if (/^(?:show|read|check) (?:my )?beyond\s*rep(?: status| plan| workout)?$/.test(low)) return {action:{type:'repwright_status'}};
   if (/^(?:check|show|review) (?:my )?(?:local )?watchtower(?: alerts)?$/.test(low)) return {action:{type:'watch_review'}};
-  if (/^(?:show|read|check) (?:my )?rep\s*w(?:right|rite)(?: status| plan| workout)?$/.test(low)) return {action:{type:'repwright_status'}};
+  if (/^(?:show|read|check) (?:my )?rep\s*(?:wrigh?t|write)(?: status| plan| workout)?$/.test(low)) return {action:{type:'repwright_status'}};
   if (/^(?:show|list|read|what are) (?:my )?(?:open |active )?assignments$/.test(low)) return {action:{type:'assignment_list'}};
   const track=t.match(/^track (?:an? |my )?assignment[: ]+(.+)$/i);
   if(track)return {action:{type:'assignment_create',title:track[1]}};
