@@ -350,17 +350,19 @@
   }
   // Whole-PC name search for older desktop builds without filesSearch: walk the roots through filesList, bounded.
   async function searchByWalking(query) {
-    const words = String(query).toLowerCase().split(/\s+/).filter((w) => w.length > 1), hits = [], deadline = Date.now() + 12000;
+    const STOP = /^(a|an|the|my|me|i|that|this|file|document|wrote|written|made|from|for|of|on|in|about|with|and|it|find|get|send|need|want)$/;
+    const stem = (w) => w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w;
+    const words = String(query).toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter((w) => w.length > 1 && !STOP.test(w)).map(stem), hits = [], deadline = Date.now() + 12000;
     const queue = (await host.filesRoots()).map((r) => r.path); let n = 0;
     while (queue.length && Date.now() < deadline && n < 3000) {
       const dir = queue.shift(); n++;
       let l; try { l = await host.filesList(dir, {}); } catch { continue; }
       for (const it of l.items || []) {
         if (it.isDir) { if (!/^(node_modules|\.git|AppData|dist|build)$/i.test(it.name)) queue.push(it.path); }
-        else if (words.every((w) => it.name.toLowerCase().includes(w))) hits.push(it);
+        else { const n = it.name.toLowerCase(); const sc = words.filter((w) => n.includes(w)).length; if (words.length && sc * 2 >= words.length) hits.push({ ...it, score: sc }); }
       }
     }
-    hits.sort((a, b) => b.modifiedAt - a.modifiedAt);
+    hits.sort((a, b) => b.score - a.score || b.modifiedAt - a.modifiedAt);
     return { query, items: hits.slice(0, 25), partial: Date.now() >= deadline };
   }
 

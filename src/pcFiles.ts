@@ -33,9 +33,9 @@ export async function fetchFromPc(query?: string, path?: string, choice?: number
       if (!query?.trim()) return 'Which file do you need from your PC?';
       const found = await ask('search', { query: query.trim() }, 20000);
       const files: Item[] = (found.items || []).filter((i: Item) => !i.isDir);
-      if (!files.length) return `I couldn't find a file named like "${query}" on your PC.${found.partial ? ' The search ran out of time; try more exact words.' : ''}`;
+      if (!files.length) return `I couldn't find anything on your PC matching "${query}". Try a word that's in the file or its name.${found.partial ? ' The search ran out of time; try more exact words.' : ''}`;
       target = choice && files[choice - 1] ? files[choice - 1] : pickFile(files, query);
-      if (!target) return `I found ${files.length} matches on your PC. Which one?\n` + files.slice(0, 6).map((f, i) => `${i + 1}. ${f.name} (${[size(f.size), when(f.modifiedAt)].filter(Boolean).join(', ')}) — ${f.path}`).join('\n') + '\nSay the number or the name, and I\'ll send it.';
+      if (!target) return `I found ${files.length} matches on your PC. Which one?\n` + files.slice(0, 6).map((f, i) => `${i + 1}. ${f.name} (${[size(f.size), when(f.modifiedAt), (f as any).match === 'contents' ? 'matched inside the file' : ''].filter(Boolean).join(', ')}) — ${f.path}`).join('\n') + '\nSay the number or the name, and I\'ll send it.';
     }
     const got = await ask('download', { path: target.path }, 90000);
     const dir = new Directory(Paths.document, 'From PC');

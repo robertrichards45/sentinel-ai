@@ -56,3 +56,19 @@ test('searchFiles finds a file by words in its name anywhere under the roots, ne
   assert.throws(() => searchFiles('', [{ name: 'T', path: dir }]));
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('search by description: filler dropped, plurals folded, synonyms count, partial names match', async () => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const { searchSmart, keywords } = require('../src/files');
+  assert.deepEqual(keywords('that book report I wrote on turtles').words, ['book', 'report', 'turtle']);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alice-smart-'));
+  fs.mkdirSync(path.join(dir, 'school'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'school', 'Turtle book paper final.docx'), 'x');
+  fs.writeFileSync(path.join(dir, 'school', 'turtles.jpg'), 'x');
+  fs.writeFileSync(path.join(dir, 'grocery list.txt'), 'x');
+  const r = await searchSmart('that book report I wrote on turtles', [{ name: 'T', path: dir }]);
+  assert.equal(r.items[0].name, 'Turtle book paper final.docx', 'paper counts as report; turtles = turtle');
+  assert.ok(!r.items.some((i) => i.name === 'grocery list.txt'));
+  await assert.rejects(searchSmart('the one I made', [{ name: 'T', path: dir }]));
+  fs.rmSync(dir, { recursive: true, force: true });
+});
