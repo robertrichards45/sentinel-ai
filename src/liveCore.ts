@@ -213,3 +213,20 @@ export class AdaptiveBargeInDetector {
     return now - this.lastSpeechAt <= windowMs;
   }
 }
+
+/** Words a sentence doesn't end on: when a pause comes right after one, the speaker is mid-thought. */
+const TRAILING = new Set(('and but or so because cause cuz um uh umm uhh er like the a an to with for of my your our his her their ' +
+  'if then when while that which who also plus about in on at from into than as is are was were be can could would should will ' +
+  'need want wanna gonna just maybe actually basically every each this these those some any').split(' '));
+/** True when a finished transcript sounds cut off ("move my range day to, um", "and then the…"): wait briefly for more. */
+export function soundsUnfinished(text: string): boolean {
+  const t = String(text ?? '').trim();
+  if (!t || /\?\s*$/.test(t)) return false;
+  if (/(,|…|\.\.\.|-|–|—)\s*$/.test(t)) return true;
+  const last = t.replace(/[.!]+$/, '').toLowerCase().match(/[\p{L}']+$/u)?.[0];
+  return !!last && TRAILING.has(last);
+}
+/** How long Alice waits for the rest of an unfinished sentence before answering what she has. */
+export const UNFINISHED_HOLD_MS = 1600;
+/** After they start talking again, the held words are answered anyway if nothing usable arrives in this time. */
+export const HELD_FALLBACK_MS = 8000;

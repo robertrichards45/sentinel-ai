@@ -15,6 +15,8 @@ import {checkCodeUpdate,otaStatusText} from './otaUpdates';
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
   { version: '0.25.7', date: '2026-12-10', items: [
+    'Fixed: I no longer jump in when you pause mid-sentence ("move it to, um…"). I wait a moment for the rest before answering.',
+    'New: I can change repeating events myself: one date, or that date and every repeat after it, including the weekday ("make it Thursdays") and how often ("every other week"). No more Manage calendar for that.',
     'Multi-day assignments: one entry up to 30 days, or the same hours every day (like a rifle range week). Conflicts now say exactly what clashes and offer options.',
     'Move or cancel a whole multi-day assignment at once.',
     'Repeating events and reminders on any schedule: every day, every 2 weeks, every 3 or 6 months, Mon/Wed/Fri, the 15th, the last day of the month, the second Tuesday, ending on a date or after a number of times.',

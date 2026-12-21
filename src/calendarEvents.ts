@@ -1,5 +1,7 @@
 import * as Calendar from 'expo-calendar';
-import { calendarEventKey, calendarMatches, calendarTimes, type CalendarChange, type CalendarTarget } from './calendarEventCore';
+import { calendarEventKey, calendarMatches, calendarTimes, seriesWeekdayShift, type CalendarChange, type CalendarTarget } from './calendarEventCore';
+import { buildRule, describeRule, type Rule } from './recurrenceCore';
+import { shiftDate } from './eventPlanCore';
 import { calendarWindow } from './calendarRange';
 import { evaluateCalendarConflicts } from './calendarConflictCore';
 
@@ -29,16 +31,30 @@ export async function changeCalendarEvent(target: CalendarTarget, change: Calend
     matches.slice(0, 5).map(e => `${eventWhen(e)} on ${names.get(e.calendarId) ?? 'Calendar'}`).join('. ');
   const event = matches[0], calendar = calendars.find(c => c.id === event.calendarId);
   if (!calendar?.allowsModifications) return 'This event is on a read-only calendar.';
-  if (event.recurrenceRule || event.isDetached) return 'Open the event in Home → Manage calendar to change a repeating event or an exception.';
+  const repeating = !!event.recurrenceRule || !!event.isDetached;
+  if (repeating && !change) return 'Open the event in Home → Manage calendar to remove a repeating event.';
+  if (event.isDetached && change?.series) return 'That date was already changed on its own. Name another date of the series to change the rest.';
+  // A repeating event changes from this date on when asked (series) or when the repeat pattern changes; otherwise only this date.
+  const wholeSeries = !!change?.series && (repeating || !!change.repeatSpec);
   const original = stamp(event), before = `${event.title}\n${eventWhen(event)}\n${calendar.title}`;
-  const timeChange = !!(change?.start || change?.end);
-  if (event.allDay && timeChange) return 'Open the event in Manage calendar to change its all-day dates.';
-  const times = timeChange && change ? calendarTimes(event, change) : null;
+  const weekdayShift = change?.repeatSpec && !change.start ? seriesWeekdayShift(new Date(event.startDate), change.repeatSpec) : 0;
+  const timeChange = !!(change?.start || change?.end || weekdayShift);
+  if (event.allDay && (change?.start || change?.end)) return 'Open the event in Manage calendar to change its all-day dates.';
+  let times = timeChange && change ? calendarTimes(event, change) : null;
   if (timeChange && !times) return 'The new end time must be after the start.';
+  if (times && weekdayShift) times = { start: shiftDate(times.start, weekdayShift), end: shiftDate(times.end, weekdayShift) };
+  let rule: Rule | null = null;
+  if (change?.repeatSpec) {
+    try { rule = buildRule(change.repeatSpec, times?.start ?? new Date(event.startDate)); }
+    catch (e: any) { return String(e?.message ?? 'I didn’t catch the new repeat pattern.'); }
+  }
+  const fromDay = new Date(event.startDate).toLocaleDateString([], { dateStyle: 'medium' });
   const after = change ? [
     change.newTitle && `New title: ${change.newTitle}`,
     change.location !== undefined && `Location: ${change.location || 'Remove the location'}`,
     times && `New time: ${times.start.toLocaleString()} to ${times.end.toLocaleString()}`,
+    rule && `Repeats: ${describeRule(rule)}`,
+    repeating && (wholeSeries ? `Applies to ${fromDay} and every repeat after it` : `Only ${fromDay}; the rest of the series stays`),
   ].filter(Boolean).join('\n') : '';
   const guard = await review(change ? 'Update this calendar event?' : 'Remove this calendar event?', after ? before + '\n\n' + after : before);
   if (!guard?.()) return 'Calendar change cancelled.';
@@ -60,10 +76,17 @@ export async function changeCalendarEvent(target: CalendarTarget, change: Calend
     await current.delete();
     return `Removed ${event.title} from ${calendar.title}.`;
   }
-  await current.update({
+  // Saving through the occurrence picks the span: this date only, or this date and every later repeat.
+  const occurrence = repeating || wholeSeries
+    ? current.getOccurrenceSync({ futureEvents: wholeSeries, instanceStartDate: new Date(current.startDate) }) : current;
+  await occurrence.update({
     ...(change.newTitle ? { title: change.newTitle } : {}),
     ...(change.location !== undefined ? { location: change.location } : {}),
     ...(times ? { startDate: times.start, endDate: times.end } : {}),
+    ...(rule ? { recurrenceRule: rule as unknown as Calendar.RecurrenceRule } : {}),
   });
-  return `Updated ${change.newTitle ?? event.title} on ${calendar.title}.`;
+  const name = change.newTitle ?? event.title;
+  if (rule) return `Updated ${name} on ${calendar.title}: from ${fromDay} it repeats ${describeRule(rule)}.`;
+  if (wholeSeries) return `Updated ${name} on ${calendar.title} for ${fromDay} and every repeat after it.`;
+  return repeating ? `Updated ${name} on ${calendar.title} for ${fromDay} only.` : `Updated ${name} on ${calendar.title}.`;
 }

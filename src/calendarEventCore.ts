@@ -1,8 +1,10 @@
 import { calendarDate } from './calendarRange';
 import { clockTime, clockDateTime, clockParts } from './timeFormat';
+import { specFrom, type RepeatSpec } from './recurrenceCore';
 
 export type CalendarTarget = { title: string; date: string; calendar?: string; time?: string };
-export type CalendarChange = { newTitle?: string; location?: string; start?: string; end?: string };
+/** series: apply to this and every later repeat of a repeating event. repeatSpec: the new repeat pattern (weekday, cadence). */
+export type CalendarChange = { newTitle?: string; location?: string; start?: string; end?: string; series?: boolean; repeatSpec?: RepeatSpec };
 type CalendarRow = { id: string; calendarId: string; title: string; startDate: Date | string; endDate: Date | string; allDay: boolean };
 const normalize = (v: string) => v.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 const words = (value: string) => normalize(value.normalize('NFKD').replace(/\p{M}/gu, '')).match(/[\p{L}\p{N}]+/gu) ?? [];
@@ -43,14 +45,17 @@ export function checkedCalendarTarget(value: Record<string, unknown>): CalendarT
 }
 
 export function checkedCalendarChange(value: Record<string, unknown>): CalendarChange | null {
-  const { newTitle, location, start, end } = value;
+  const { newTitle, location, start, end, series } = value;
+  if (series !== undefined && typeof series !== 'boolean') return null;
+  const repeatSpec = specFrom(value as Parameters<typeof specFrom>[0]) ?? undefined;
   if (newTitle !== undefined && (typeof newTitle !== 'string' || !newTitle.trim() || newTitle.length > 200)) return null;
   if (location !== undefined && (typeof location !== 'string' || location.length > 250)) return null;
   const zoned = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})$/.test(v) &&
     !!calendarDate(v.slice(0, 10)) && Number.isFinite(Date.parse(v));
   if ((start !== undefined && !zoned(start)) || (end !== undefined && !zoned(end))) return null;
-  if (newTitle === undefined && location === undefined && start === undefined && end === undefined) return null;
-  return { newTitle: newTitle?.trim(), location: location?.trim(), start: start as string | undefined, end: end as string | undefined };
+  if (newTitle === undefined && location === undefined && start === undefined && end === undefined && !repeatSpec) return null;
+  return { newTitle: newTitle?.trim(), location: location?.trim(), start: start as string | undefined, end: end as string | undefined,
+    ...(series || repeatSpec ? { series: true } : {}), ...(repeatSpec ? { repeatSpec } : {}) };
 }
 
 export function calendarTimes(event: CalendarRow, change: CalendarChange) {
@@ -84,3 +89,13 @@ export function eventZoneNote(eventZone: string | null | undefined, phoneZone: s
 /** Line telling the reader which clock the listed times use. */
 export const phoneZoneLine = (zone: string | null) =>
   zone ? `Times are shown in this phone's time zone (${zone}).` : 'Times are shown in this phone\'s time zone.';
+
+const WEEKDAY = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+/** Days to move a weekly series so it lands on one of its new weekdays ("move it to Thursdays"): 0 when the
+ *  current day is already one of them or the pattern names no weekdays; otherwise the next named weekday. */
+export function seriesWeekdayShift(start: Date, spec?: RepeatSpec): number {
+  if (spec?.unit !== 'week' || !spec.weekdays?.length) return 0;
+  const days = spec.weekdays.map(d => WEEKDAY.indexOf(d.trim().toLowerCase().slice(0, 3))).filter(i => i >= 0);
+  if (!days.length || days.includes(start.getDay())) return 0;
+  return Math.min(...days.map(d => (d - start.getDay() + 7) % 7));
+}

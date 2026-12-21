@@ -30,7 +30,7 @@ import { allModes } from './modeStore';
 import {isAdvisoryMode,ADVISORY_GUARD} from './agentCore';
 import { getSettings,onSettings,contextRevision,updateSettings } from './settings';
 import { memory } from './memory';
-import { floatToPcm16, resampleLinear, frameText, NoiseGate, AdaptiveBargeInDetector, openaiTools, openaiVoice, ToolCallLedger, currentLiveWork, RealtimeReplies, usableVoiceTranscript, isPlaybackEcho, bargeInIsReal } from './liveCore';
+import { floatToPcm16, resampleLinear, frameText, NoiseGate, AdaptiveBargeInDetector, openaiTools, openaiVoice, ToolCallLedger, currentLiveWork, RealtimeReplies, usableVoiceTranscript, isPlaybackEcho, bargeInIsReal, soundsUnfinished, UNFINISHED_HOLD_MS, HELD_FALLBACK_MS } from './liveCore';
 import { prepareWakeCue, speakWakeCue } from './wakeCue';
 import type { ConversationSource } from './recallCore';
 import { explicitMemoryFact } from './actionApprovalCore';
@@ -133,8 +133,9 @@ const TOOLS = [
     days: { type: 'NUMBER' }, from: { type: 'STRING' }, through: { type: 'STRING' }, query: { type: 'STRING' }, offset: { type: 'NUMBER' },
     details: { type:'BOOLEAN' }, attendees:{type:'BOOLEAN'},
   } } },
-  { name: 'calendar_update', description: 'Only on explicit request, propose changing one existing event. Find the exact current title and local date with agenda if needed. Specify only requested changes. New start/end require ISO with UTC offset. If the start moves and no end is specified, keep the duration.', parameters: { type:'OBJECT', properties: {
+  { name: 'calendar_update', description: 'Only on explicit request, change one existing event, including a repeating one. Find the exact current title and local date with agenda if needed. Specify only requested changes. New start/end require ISO with UTC offset. If the start moves and no end is specified, keep the duration. Repeating events: date is the first date to change; series=true changes that date and every later repeat (otherwise only that date). To change the weekday or cadence of a series ("make it Thursdays", "every other week"), give the new repeat fields; the series moves to the new weekday by itself.', parameters: { type:'OBJECT', properties: {
     title:{type:'STRING'}, date:{type:'STRING'}, calendar:{type:'STRING'}, time:{type:'STRING', description:'Current local start HH:MM'}, newTitle:{type:'STRING'}, location:{type:'STRING'}, start:{type:'STRING'}, end:{type:'STRING'},
+    series:{type:'BOOLEAN', description:'repeating event: this date and every later repeat'}, repeat: { type: 'STRING', description: 'new pattern shorthand: daily, weekdays, weekly, biweekly, monthly, quarterly, semiannually, yearly' }, repeatEvery: { type: 'NUMBER' }, repeatUnit: { type: 'STRING', enum: ['day','week','month','year'] }, repeatWeekdays: { type: 'ARRAY', items: { type: 'STRING' }, description: 'mon..sun' }, repeatMonthDay: { type: 'NUMBER' }, repeatNth: { type: 'NUMBER' }, repeatUntil: { type: 'STRING', description: 'YYYY-MM-DD' }, repeatCount: { type: 'NUMBER' },
   }, required:['title','date'] } },
   { name: 'calendar_series', description: 'Move or cancel every entry of a multi-day assignment at once, e.g. "move my range week to next week", "cancel the TAD Jan 4-8". title: exact entry title (use agenda first if unsure); from/through: YYYY-MM-DD of the current first and last day; op move (shiftDays, e.g. 7 for next week, or newStart YYYY-MM-DD) or remove.', parameters: { type:'OBJECT', properties: { title:{type:'STRING'}, from:{type:'STRING'}, through:{type:'STRING'}, op:{type:'STRING',enum:['move','remove']}, shiftDays:{type:'NUMBER'}, newStart:{type:'STRING'} }, required:['title','from','op'] } },
   { name: 'calendar_remove', description: 'Only on explicit request, propose removing one existing event by exact title and local date. Use agenda if needed. The user must approve on screen.', parameters: { type:'OBJECT', properties: {
@@ -237,6 +238,20 @@ class LiveSession {
   private playbackTimer: ReturnType<typeof setTimeout> | undefined;
   private replyAt = 0;
   private speechStopped: { id: string; at: number } | undefined;
+  /** A sentence that stopped mid-thought ("and then, um"): Alice waits a moment for the rest instead of answering it. */
+  private heldTurn: { text: string; id: string; timer: ReturnType<typeof setTimeout> | null } | null = null;
+  private clearHeldTurn() { if (this.heldTurn?.timer) clearTimeout(this.heldTurn.timer); this.heldTurn = null; }
+  /** (Re)start the wait; when it runs out with nothing more said, answer what was said so far. */
+  private holdTurn(text: string, ms: number, id = this.heldTurn?.id ?? '') {
+    if (this.heldTurn?.timer) clearTimeout(this.heldTurn.timer);
+    const epoch = this.epoch, ws = this.ws;
+    const timer = setTimeout(() => {
+      if (epoch !== this.epoch || ws !== this.ws || this.stopping || this.heldTurn?.timer !== timer) return;
+      this.heldTurn = null;
+      void this.answerVoiceTurn(text, id);
+    }, ms);
+    this.heldTurn = { text, id, timer };
+  }
   private voiceGain: any = null;
   private duckTimer: ReturnType<typeof setTimeout> | null = null;
   /** Someone may be talking over Alice. Her own voice leaking back into the mic used to make her stop
@@ -460,7 +475,7 @@ class LiveSession {
     this.heardItems.clear();
     this.youBuf = ''; this.aliceBuf = ''; this.muted = false; this.turnDone = true;
     this.partialYou = ''; this.partialItem = undefined; this.requestedSource = this.replyingSource = this.aliceSource = 'voice';
-    this.speechStopped = undefined; this.replyAt = 0; this.playedText = '';
+    this.speechStopped = undefined; this.replyAt = 0; this.playedText = ''; this.clearHeldTurn();
     this.caption();
     // OpenAI: the short-lived key goes in the WebSocket subprotocol (the documented way for apps).
     const ws = oai ? new WebSocket(url, ['realtime', `openai-insecure-api-key.${this.token}`]) : new WebSocket(url);
@@ -682,6 +697,26 @@ class LiveSession {
     return true;
   }
 
+  /** Answer one finished voice turn on the OpenAI path (the transcript item is already in the conversation). */
+  private async answerVoiceTurn(transcript: string, id: string) {
+        this.youBuf = transcript;
+    this.requestedSource = 'voice';
+    if (this.stopFromTranscript(this.youBuf)) return;
+    if (this.reviewMemoryFact(this.youBuf.trim())) {
+      this.youBuf = '';
+      this.ws?.send(JSON.stringify({ type: 'conversation.item.delete', item_id: id }));
+      return;
+    }
+    this.oneAnswerStyle=this.role==='chat'&&this.sessionMode!=='translator'?temporaryStyle(this.youBuf):null;
+    const change=!this.oneAnswerStyle&&this.role==='chat'&&this.sessionMode!=='translator'?(parseStyleChange(this.youBuf)??splitStyleRequest(this.youBuf)?.change):null;
+    this.flushYou();
+    this.cutOff();
+    const epoch=this.epoch,ws=this.ws;
+    if(change)await this.applySpokenPreference(change);
+    if(epoch!==this.epoch||ws!==this.ws||this.stopping)return;
+    this.requestOpenAIReply();
+  }
+
   private requestOpenAIReply() {
     const ws = this.ws;
     if (ws?.readyState !== 1 || this.stopping || getSettings().privacyMode || !this.replies.request()) return;
@@ -728,6 +763,8 @@ class LiveSession {
         this.replies.started(String(m.response?.id ?? ''));
         return;
       case 'input_audio_buffer.speech_started':
+        // They kept talking after a mid-sentence pause: keep waiting, the next transcript completes the turn.
+        if (this.heldTurn) this.holdTurn(this.heldTurn.text, HELD_FALLBACK_MS);
         if (this.role==='chat' && this.useMic && this.state==='speaking') {
           if (this.bargeDetector.hadRecentNearFieldSpeech(Date.now(), 900)) {
             this.cutOff(); note('live-barge-in');
@@ -773,22 +810,13 @@ class LiveSession {
           this.ws?.send(JSON.stringify({ type:'conversation.item.delete', item_id:id }));
           return;
         }
-        this.youBuf = m.transcript;
-        this.requestedSource = 'voice';
-        if (this.stopFromTranscript(this.youBuf)) return;
-        if (this.reviewMemoryFact(this.youBuf.trim())) {
-          this.youBuf = '';
-          this.ws?.send(JSON.stringify({ type: 'conversation.item.delete', item_id: id }));
+        const said = (this.heldTurn ? this.heldTurn.text + ' ' : '') + String(m.transcript).trim();
+        this.clearHeldTurn();
+        if (this.role === 'chat' && this.state !== 'speaking' && soundsUnfinished(said)) {
+          this.holdTurn(said, UNFINISHED_HOLD_MS, id);
           return;
         }
-        this.oneAnswerStyle=this.role==='chat'&&this.sessionMode!=='translator'?temporaryStyle(this.youBuf):null;
-        const change=!this.oneAnswerStyle&&this.role==='chat'&&this.sessionMode!=='translator'?(parseStyleChange(this.youBuf)??splitStyleRequest(this.youBuf)?.change):null;
-        this.flushYou();
-        this.cutOff();
-        const epoch=this.epoch,ws=this.ws;
-        if(change)await this.applySpokenPreference(change);
-        if(epoch!==this.epoch||ws!==this.ws||this.stopping)return;
-        this.requestOpenAIReply();
+        await this.answerVoiceTurn(said, id);
         return;
       }
       case 'response.output_audio_transcript.delta':
