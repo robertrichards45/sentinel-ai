@@ -20,7 +20,7 @@ import {ownerAuthorized} from './ownerDevelopment.mjs';
 import {developmentQueue} from './developmentQueue.mjs';
 import {isolatedInput} from './isolated.mjs';
 import {diagnosticSummary} from './diagnostic.mjs';
-import { handleGateway, recordDiag } from './gateway.mjs';
+import { handleGateway, recordDiag, desktopDiagnostics } from './gateway.mjs';
 import { config, costUsd } from './config.mjs';
 import { issueToken, verifyToken, take,takeTogether, usageSnapshot,recordAnswerUsage,installUsage } from './auth.mjs';
 import * as gemini from './providers/gemini.mjs';
@@ -207,6 +207,12 @@ export const server = createServer(async (req, res) => {
       if (!id) return send(res, 401, { error: 'This computer is not paired.' });
       const c = phoneContext(id);
       return send(res, 200, c ? { text: c.text, at: c.at } : { text: '', at: null });
+    }
+    if (url.pathname === '/desktop/diagnostics' && req.method === 'GET') {
+      const id = verifyDesktopToken(req.headers.authorization);
+      if (!id) return send(res, 401, { error: 'This computer is not paired.' });
+      if (!take('ddiag:' + id, 120)) return send(res, 429, { error: 'Diagnostic read limit reached.' });
+      return send(res, 200, desktopDiagnostics(id.slice(0, 8), url.searchParams.get('hours'), url.searchParams.get('limit')));
     }
     if (url.pathname === '/desktop/back' && req.method === 'POST') {
       const id = verifyDesktopToken(req.headers.authorization);

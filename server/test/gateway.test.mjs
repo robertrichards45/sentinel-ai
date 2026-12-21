@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { gatewayCaller, handleGateway, recordDiag } from '../src/gateway.mjs';
+import { desktopDiagnostics, gatewayCaller, handleGateway, recordDiag } from '../src/gateway.mjs';
 
 test('gateway authenticates SHA-256 DIAG_READ_KEYS in constant time and serves read-only diagnostics', () => {
   const secret = 'test-claude-diagnostics-key-123456';
@@ -28,4 +28,14 @@ test('gateway authenticates SHA-256 DIAG_READ_KEYS in constant time and serves r
     if (prev === undefined) delete process.env.DIAG_READ_KEYS;
     else process.env.DIAG_READ_KEYS = prev;
   }
+});
+
+test('paired desktop diagnostics are read-only and scoped to one install', () => {
+  const now = Date.now();
+  recordDiag('phone123', { t: now, k: 'live-error', d: { code: 1005 } });
+  recordDiag('other999', { t: now, k: 'js-error', d: { fatal: true } });
+  const result = desktopDiagnostics('phone123', 24, 10);
+  assert.equal(result.total, 1);
+  assert.equal(result.entries[0].k, 'live-error');
+  assert.equal(result.entries[0].d.code, 1005);
 });

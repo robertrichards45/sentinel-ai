@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 const { server } = await import('../src/index.mjs');
 const { issueToken } = await import('../src/auth.mjs');
 const { resetDesktop } = await import('../src/desktop.mjs');
+const { recordDiag } = await import('../src/gateway.mjs');
 
 await new Promise((r) => server.listen(0, r));
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -48,6 +49,16 @@ test('pairing gives the page a desktop token for that install only', async () =>
   assert.notEqual((await req('POST', '/v1/live', {}, desk)).status, 403, 'a paired computer may start live voice');
   assert.equal((await req('GET', '/desktop/events?after=0', undefined, phone)).status, 401, 'a phone token is not a desktop token');
   assert.equal((await req('GET', '/desktop/events?after=0', undefined, 'dsk.desktop-test-install.' + 'A'.repeat(43))).status, 401);
+});
+
+test('paired desktop reads only its phone diagnostic events', async () => {
+  const desk = await pairDesktop();
+  recordDiag('desktop-', { t: Date.now(), k: 'live-error', d: { code: 1005 } });
+  recordDiag('someone-', { t: Date.now(), k: 'js-error', d: { fatal: true } });
+  const r = await (await req('GET', '/desktop/diagnostics?hours=24&limit=20', undefined, desk)).json();
+  assert.equal(r.total, 1);
+  assert.equal(r.entries[0].k, 'live-error');
+  assert.equal(r.entries[0].d.code, 1005);
 });
 
 test('a throw reaches the waiting computer with the conversation, and only that install’s computer', async () => {
