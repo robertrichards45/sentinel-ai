@@ -351,3 +351,12 @@ test('desktop page policy lets the page load its own microphone worklet', async 
   assert.match(worklet.headers.get('content-type') || '', /javascript/);
   assert.match(await worklet.text(), /registerProcessor\(/);
 });
+
+test('desktop page script is valid JavaScript and routes quick requests without web lookups', async () => {
+  const html = await (await fetch(base + '/desktop')).text();
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  assert.ok(scripts.length >= 1);
+  for (const code of scripts) assert.doesNotThrow(() => new Function(code), 'desktop page script must parse');
+  assert.match(html, /needsWeb\(text\) \? 'general' : 'pc_fast'/);
+  assert.match(html, /A quick request is never a task/);
+});
