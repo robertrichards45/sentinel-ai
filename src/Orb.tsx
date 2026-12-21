@@ -44,6 +44,16 @@ const LAYERS: Layer[] = [
 const LOOP_MS: Record<OrbState, number> = { idle: 60000, listening: 30000, thinking: 12000, speaking: 36000 };
 const CONTRACT: Record<OrbState, number> = { idle: 1, listening: 1.04, thinking: 0.9, speaking: 1.02 };
 const ALPHAS = [0.1, 0.2, 0.34, 0.5];
+/** Free movement: one loop of the wander path, how far it roams (share of size), and how far the rings swing (degrees). */
+const WANDER_MS: Record<OrbState, number> = { idle: 17000, listening: 22000, thinking: 6500, speaking: 10500 };
+const WANDER_AMP: Record<OrbState, number> = { idle: 0.1, listening: 0.035, thinking: 0.06, speaking: 0.08 };
+const SWING_DEG: Record<OrbState, number> = { idle: 32, listening: 14, thinking: 48, speaking: 38 };
+/** A smooth looping figure (Lissajous curve), sampled so Animated can follow it on the native thread. */
+const WANDER_T = Array.from({ length: 49 }, (_, i) => i / 48);
+const wanderX = WANDER_T.map((t) => Math.sin(2 * Math.PI * t) * 0.75 + Math.sin(6 * Math.PI * t + 0.9) * 0.25);
+const wanderY = WANDER_T.map((t) => Math.sin(4 * Math.PI * t + 0.6) * 0.65 + Math.cos(2 * Math.PI * t) * 0.35);
+/** Each ring or layer swings on its own axis and phase, so the parts move in different directions. */
+function swingPath(phase: number, harmonic: number) { return WANDER_T.map((t) => Math.sin(2 * Math.PI * harmonic * t + phase)); }
 
 /** Deterministic pseudo-random numbers so the cloud looks the same every launch. */
 function rand(seed: number) { let x = seed | 0; return () => { x = (x * 1664525 + 1013904223) | 0; return ((x >>> 0) % 100000) / 100000; }; }
@@ -101,6 +111,9 @@ export function Orb({ size = 220, state = 'idle' }: { size?: number; state?: Orb
   const [pulse] = useState(() => new Animated.Value(0));
   const [level] = useState(() => new Animated.Value(0));
   const [tighten] = useState(() => new Animated.Value(1));
+  const [wander] = useState(() => new Animated.Value(0));
+  const [amp] = useState(() => new Animated.Value(0));
+  const [swing] = useState(() => new Animated.Value(0));
   const reduce = useReduceMotion();
   const small = size <= 64;
   const stateRef = useRef(state); stateRef.current = state;
@@ -109,13 +122,18 @@ export function Orb({ size = 220, state = 'idle' }: { size?: number; state?: Orb
     spin.setValue(0);
     pulse.setValue(0);
     Animated.timing(tighten, { toValue: CONTRACT[state], duration: 600, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
-    if (reduce || small) return;
+    if (reduce || small) { amp.setValue(0); swing.setValue(0); return; }
+    // Ease into the new mood's range of motion instead of jumping.
+    Animated.timing(amp, { toValue: WANDER_AMP[state], duration: 900, easing: Easing.inOut(Easing.cubic), useNativeDriver: true }).start();
+    Animated.timing(swing, { toValue: SWING_DEG[state] / 48, duration: 900, easing: Easing.inOut(Easing.cubic), useNativeDriver: true }).start();
+    const roam = Animated.loop(Animated.timing(wander, { toValue: 1, duration: WANDER_MS[state], easing: Easing.linear, useNativeDriver: true, isInteraction: false }));
+    roam.start();
     const orbit = Animated.loop(Animated.timing(spin, { toValue: 1, duration: LOOP_MS[state], easing: Easing.linear, useNativeDriver: true, isInteraction: false }));
     const pulseOptions = { duration: material.pulseMs, easing: Easing.inOut(Easing.sin), useNativeDriver: true, isInteraction: false };
     const breathe = Animated.loop(Animated.sequence([Animated.timing(pulse, { ...pulseOptions, toValue: 1 }), Animated.timing(pulse, { ...pulseOptions, toValue: 0 })]));
     orbit.start(); breathe.start();
-    return () => { orbit.stop(); breathe.stop(); };
-  }, [material, pulse, reduce, small, spin, state, tighten]);
+    return () => { orbit.stop(); breathe.stop(); roam.stop(); };
+  }, [amp, material, pulse, reduce, small, spin, state, swing, tighten, wander]);
 
   // Follow the voice: rise fast, fall slowly, like a level meter. Only the matching voice counts.
   useEffect(() => {
@@ -140,9 +158,20 @@ export function Orb({ size = 220, state = 'idle' }: { size?: number; state?: Orb
   const core = r * (small ? 0.62 : 0.36);
   const coreScale = Animated.add(1, Animated.add(Animated.multiply(pulse, 0.12), Animated.multiply(level, 0.3)));
   const glowOpacity = Animated.add(0.6, Animated.add(Animated.multiply(pulse, 0.15), Animated.multiply(level, 0.35)));
+  // Where the whole orb has drifted to, plus a slight lean into the direction it is moving.
+  const roamX = Animated.multiply(wander.interpolate({ inputRange: WANDER_T, outputRange: wanderX }), Animated.multiply(amp, size));
+  const roamY = Animated.multiply(wander.interpolate({ inputRange: WANDER_T, outputRange: wanderY }), Animated.multiply(amp, size));
+  const lean = Animated.multiply(wander.interpolate({ inputRange: WANDER_T, outputRange: swingPath(1.2, 1) }), Animated.multiply(amp, 60))
+    .interpolate({ inputRange: [-10, 10], outputRange: ['-10deg', '10deg'] });
+  /** A 3D tilt for one part: its own axis mix, phase and speed. */
+  const tilt = (i: number, strength: number) => {
+    const deg = (ph: number, h: number) => Animated.multiply(wander.interpolate({ inputRange: WANDER_T, outputRange: swingPath(ph, h) }), Animated.multiply(swing, 48 * strength))
+      .interpolate({ inputRange: [-90, 90], outputRange: ['-90deg', '90deg'] });
+    return [{ perspective: box * 3 }, { rotateX: deg(i * 1.7, 1 + (i % 2)) }, { rotateY: deg(i * 2.3 + 0.8, i % 3 === 0 ? 2 : 1) }];
+  };
 
   return (
-    <Animated.View style={{ width: box, height: box, alignSelf: 'center' }} accessible accessibilityRole="image" accessibilityLabel={`Alice is ${state}`}>
+    <Animated.View style={{ width: box, height: box, alignSelf: 'center', transform: [{ translateX: roamX }, { translateY: roamY }, { rotate: lean }] }} accessible accessibilityRole="image" accessibilityLabel={`Alice is ${state}`}>
       {/* The light the energy sits in. */}
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: glowOpacity }]}>
         <Canvas style={StyleSheet.absoluteFill}>
@@ -157,7 +186,7 @@ export function Orb({ size = 220, state = 'idle' }: { size?: number; state?: Orb
         const scale = Animated.multiply(tighten, Animated.add(1, Animated.add(Animated.multiply(pulse, l.swell * 0.3), Animated.multiply(level, l.swell))));
         const opacity = Animated.add(0.75, Animated.multiply(level, 0.25));
         return (
-          <Animated.View key={i} pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity, transform: [{ rotate }, { scale }] }]}>
+          <Animated.View key={i} pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity, transform: [...tilt(i, 0.35), { rotate }, { scale }] }]}>
             <Canvas style={StyleSheet.absoluteFill}>
               {ALPHAS.map((a, b) => (
                 <React.Fragment key={b}>
@@ -173,7 +202,7 @@ export function Orb({ size = 220, state = 'idle' }: { size?: number; state?: Orb
         const rotate = spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', `${360 * ring.k}deg`] });
         const opacity = Animated.add(0.7, Animated.add(Animated.multiply(pulse, 0.15), Animated.multiply(level, 0.3)));
         return (
-          <Animated.View key={'ring' + i} pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity, transform: [{ rotate }, { scale: tighten }] }]}>
+          <Animated.View key={'ring' + i} pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity, transform: [...tilt(i + 3, 1), { rotate }, { scale: tighten }] }]}>
             <Canvas style={StyleSheet.absoluteFill}>
               <Path path={ring.path} style="stroke" strokeCap="round" strokeWidth={ring.width} color={tone(ring.tone, ring.alpha)} blendMode="plus" />
             </Canvas>

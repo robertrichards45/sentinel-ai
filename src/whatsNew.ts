@@ -15,6 +15,7 @@ import {checkCodeUpdate,otaStatusText} from './otaUpdates';
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
   { version: '0.25.7', date: '2026-12-10', items: [
+    'My orb moves freely now: it drifts around its spot and its rings swing in different directions. Calm when idle, still and focused while I listen, restless while I think, lively while I talk.',
     'Fixed: I no longer jump in when you pause mid-sentence ("move it to, um…"). I wait a moment for the rest before answering.',
     'New: I can change repeating events myself: one date, or that date and every repeat after it, including the weekday ("make it Thursdays") and how often ("every other week"). No more Manage calendar for that.',
     'Multi-day assignments: one entry up to 30 days, or the same hours every day (like a rifle range week). Conflicts now say exactly what clashes and offer options.',
