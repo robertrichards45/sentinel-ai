@@ -339,3 +339,15 @@ test('isolated route excludes supplied context and media except current audio',a
  assert.equal((await post('/v1/respond',{...input,file:{name:'private.pdf',mime:'application/pdf',base64:'AAAA'}},token)).status,400);
  }finally{config.searchModes=old;config.researchModes=oldResearch;}
 });
+
+test('desktop page policy lets the page load its own microphone worklet', async () => {
+  const page = await fetch(base + '/desktop');
+  const csp = page.headers.get('content-security-policy') || '';
+  const scriptSrc = (csp.match(/script-src ([^;]*)/) || [])[1] || '';
+  assert.ok(scriptSrc.split(/\s+/).includes("'self'"), 'script-src must allow same-origin worklet: ' + csp);
+  assert.ok((await page.text()).includes("addModule('/desktop/audio-input-worklet.js')"));
+  const worklet = await fetch(base + '/desktop/audio-input-worklet.js');
+  assert.equal(worklet.status, 200);
+  assert.match(worklet.headers.get('content-type') || '', /javascript/);
+  assert.match(await worklet.text(), /registerProcessor\(/);
+});

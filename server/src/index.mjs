@@ -54,6 +54,8 @@ main{max-width:520px;padding:32px}h1{font-size:28px;margin:0 0 8px}.btn{display:
 .dim{color:#A9A3C9;font-size:14px}li{margin:6px 0}</style></head><body><main>${body}</main></body></html>`;
 }
 import { startPairing, pairingResult, claimPairing, throwToDesktop, waitForEvents, desktopStatus, desktopPage, desktopPageVersion, desktopAudioInputWorklet, startSetup, setupLive, claimSetup, validSetupCode, setPhoneContext, phoneContext, sendTaskToDesktop, setDesktopTasks, desktopTasks, verifyDesktopToken, backToPhone, phoneInbox, claimAlice, listDesktopDevices, revokeDesktopDevice, sendRemoteCommand, postRemoteCommandResult, getRemoteCommandResult, recordDesktopHeartbeat, queueDesktopEvent } from './desktop.mjs';
+/** The desktop page runs its own inline code plus same-origin files such as the microphone worklet. */
+export const DESKTOP_PAGE_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; worker-src 'self'; style-src 'unsafe-inline'; media-src data:; img-src data:; connect-src 'self' wss://api.openai.com; frame-ancestors 'none'";
 
 const PROVIDERS = { gemini, openai, anthropic, ollama };
 const budget = createBudgetStore(config.budgetFile);
@@ -152,7 +154,7 @@ export const server = createServer(async (req, res) => {
     // Desktop Alice page and pairing (no install token; the page holds its own desktop token).
     if (req.method === 'GET' && (url.pathname === '/desktop' || url.pathname === '/desktop/')) {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
-        'Content-Security-Policy': "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src data:; img-src data:; connect-src 'self' wss://api.openai.com; frame-ancestors 'none'" });
+        'Content-Security-Policy': DESKTOP_PAGE_CSP });
       return res.end(desktopPage());
     }
     if (req.method === 'GET' && url.pathname === '/desktop/version') return send(res, 200, { version: desktopPageVersion() });
