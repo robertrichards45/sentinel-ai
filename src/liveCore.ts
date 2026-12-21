@@ -153,3 +153,63 @@ export class ToolCallLedger {
   finish(id:string,result:string){const old=this.seen.get(id);if(old&&old.result===undefined)old.result=result;}
 }
 export const currentLiveWork=(epoch:number,current:number,stopping:boolean,privacy:boolean,socketMatches:boolean)=>epoch===current&&!stopping&&!privacy&&socketMatches;
+
+/**
+ * Adaptive barge-in detector with noise-floor estimation and sustained-speech continuity.
+ * Ignores brief transient spikes (coughs, keyboard clicks) and steady ambient noise (TV, vehicle, music),
+ * while triggering immediate interruption on sustained near-field speech (>= minSustainedMs).
+ */
+export class AdaptiveBargeInDetector {
+  private noiseFloor = 0.008;
+  private sustainedMs = 0;
+  private lastSpeechAt = 0;
+
+  constructor(
+    private readonly minSpeechRms = 0.042,
+    private readonly noiseMultiplier = 2.6,
+    private readonly minSustainedMs = 160,
+  ) {}
+
+  reset() {
+    this.sustainedMs = 0;
+  }
+
+  get currentNoiseFloor() {
+    return this.noiseFloor;
+  }
+
+  process(rms: number, frameMs: number, isSpeaking: boolean, now = Date.now()): 'ignore' | 'duck' | 'interrupt' {
+    const safeRms = Number.isFinite(rms) && rms >= 0 ? rms : 0;
+    const safeMs = Number.isFinite(frameMs) && frameMs > 0 ? frameMs : 80;
+    const threshold = Math.max(this.minSpeechRms, this.noiseFloor * this.noiseMultiplier);
+
+    if (!isSpeaking) {
+      // Adapt noise floor quickly downward and slowly upward when idle.
+      const alpha = safeRms < this.noiseFloor ? 0.25 : 0.06;
+      this.noiseFloor = Math.max(0.003, Math.min(0.12, this.noiseFloor * (1 - alpha) + safeRms * alpha));
+      this.sustainedMs = 0;
+      return 'ignore';
+    }
+
+    if (safeRms >= threshold) {
+      this.sustainedMs += safeMs;
+      this.lastSpeechAt = now;
+      if (this.sustainedMs >= this.minSustainedMs) {
+        this.sustainedMs = 0;
+        return 'interrupt';
+      }
+      return 'duck';
+    }
+
+    // Gentle upward noise adaptation during speaking when signal is below speech threshold.
+    if (safeRms < threshold * 0.75) {
+      this.noiseFloor = Math.max(0.003, Math.min(0.12, this.noiseFloor * 0.95 + safeRms * 0.05));
+    }
+    this.sustainedMs = 0;
+    return 'ignore';
+  }
+
+  hadRecentNearFieldSpeech(now = Date.now(), windowMs = 900): boolean {
+    return now - this.lastSpeechAt <= windowMs;
+  }
+}

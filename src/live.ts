@@ -30,7 +30,7 @@ import { allModes } from './modeStore';
 import {isAdvisoryMode,ADVISORY_GUARD} from './agentCore';
 import { getSettings,onSettings,contextRevision,updateSettings } from './settings';
 import { memory } from './memory';
-import { floatToPcm16, resampleLinear, frameText, NoiseGate, openaiTools, openaiVoice, ToolCallLedger, currentLiveWork, RealtimeReplies, usableVoiceTranscript, isPlaybackEcho, bargeInIsReal } from './liveCore';
+import { floatToPcm16, resampleLinear, frameText, NoiseGate, AdaptiveBargeInDetector, openaiTools, openaiVoice, ToolCallLedger, currentLiveWork, RealtimeReplies, usableVoiceTranscript, isPlaybackEcho, bargeInIsReal } from './liveCore';
 import { prepareWakeCue, speakWakeCue } from './wakeCue';
 import type { ConversationSource } from './recallCore';
 import { explicitMemoryFact } from './actionApprovalCore';
@@ -219,6 +219,7 @@ class LiveSession {
   stateSince = Date.now();
   private muted = false; // drop the rest of a reply you cut off
   private gate = new NoiseGate();
+  private bargeDetector = new AdaptiveBargeInDetector();
   private announceReady = false;
   private readonly replies = new RealtimeReplies();
   private readonly heardItems = new Set<string>();
@@ -233,10 +234,10 @@ class LiveSession {
   private duckTimer: ReturnType<typeof setTimeout> | null = null;
   /** Someone may be talking over Alice. Her own voice leaking back into the mic used to make her stop
    *  mid-sentence, so she now goes quiet and keeps going; she stops only once the words are clearly not hers. */
-  private duck() {
+  private duck(ms = 1200) {
     try { if (this.voiceGain) this.voiceGain.gain.value = 0.2; } catch {}
     if (this.duckTimer) clearTimeout(this.duckTimer);
-    this.duckTimer = setTimeout(() => this.unduck(), 6000);
+    this.duckTimer = setTimeout(() => this.unduck(), ms);
   }
   private unduck() {
     if (this.duckTimer) { clearTimeout(this.duckTimer); this.duckTimer = null; }
@@ -516,7 +517,17 @@ class LiveSession {
       let f: Float32Array = buffer.getChannelData(0);
       if (buffer.sampleRate !== rate) f = resampleLinear(f, buffer.sampleRate, rate);
       if (this.state !== 'speaking') reportLevel('you', rmsOf(f));
-      if (this.provider === 'openai') { this.sendPcm(ws, f); return; }
+      const frameRms = rmsOf(f);
+      const frameMs = Math.max(20, Math.round((f.length / rate) * 1000));
+      const bargeAction = this.bargeDetector.process(frameRms, frameMs, this.state === 'speaking');
+      if (this.provider === 'openai') {
+        if (this.role === 'chat' && this.state === 'speaking' && bargeAction === 'interrupt') {
+          this.cutOff();
+          note('live-barge-in');
+        }
+        this.sendPcm(ws, f);
+        return;
+      }
       // While Alice talks, only YOUR voice gets through: her own voice leaking back (quiet at the phone mic) is
       // dropped, a clear, close voice ("stop", "shut up", a new question) passes and interrupts her.
       if (this.state === 'speaking' || Date.now() - this.spokeAt < 500) {
@@ -711,7 +722,11 @@ class LiveSession {
         return;
       case 'input_audio_buffer.speech_started':
         if (this.role==='chat' && this.useMic && this.state==='speaking') {
-          this.duck(); note('live-barge-in');
+          if (this.bargeDetector.hadRecentNearFieldSpeech(Date.now(), 900)) {
+            this.cutOff(); note('live-barge-in');
+          } else {
+            this.duck(); note('live-barge-in');
+          }
         }
         return;
       case 'input_audio_buffer.speech_stopped':

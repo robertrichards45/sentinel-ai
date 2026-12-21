@@ -37,7 +37,7 @@ export const memory = {
   note(text: string, image?: string,guard?:()=>boolean) { return queue(async()=>{if(guard&&!guard())throw Error('Note approval expired. Nothing was saved.');await save(core.addNote(state,text,Date.now(),image));}); },
   deleteNote(id: string) { return queue(async()=>{invalidate();await save({...state,learnAfter:Date.now(),notes:state.notes.filter(n=>n.id!==id)});}); },
   turn(role: core.Turn['role'], text: string, source?: ConversationSource) { const scope=contextRevision();return queue(async()=>{if(scope!==contextRevision()||isolated(getSettings())||!getSettings().memoryEnabled||getSettings().privacyMode)return;await save(core.addTurn(state,role,text));if(scope===contextRevision()&&!isolated(getSettings()))await logTurn(role,text,source);}); },
-  clearHistory() { return queue(async()=>{invalidate();await save({...state,history:[],learnAfter:Date.now()});await wipeLog();}); },
+  clearHistory() { return queue(async()=>{invalidate();await save({...state,history:[],summaries:[],learnAfter:Date.now()});await wipeLog();}); },
   /** Privacy: wait for previous writes before clearing so deleted records cannot reappear. */
   wipeAll() { return queue(async()=>{invalidate();await wipeLog();deleteFile('memory.json');state=core.EMPTY;loadError=null;loaded=true;publish();}); },
   prompt: (query='') => core.memoryPrompt(state,new Date(),query),

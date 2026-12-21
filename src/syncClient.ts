@@ -34,7 +34,7 @@ export async function syncWithServer(): Promise<{ ok: boolean; revision: number;
       const localIds = new Set(localFacts.map((f) => f.id));
       for (const rf of merged) {
         if (!localIds.has(rf.id)) {
-          try { await memory.remember(rf.text, rf.updatedAt); pulledFacts++; } catch {}
+          try { await memory.remember(rf.text); pulledFacts++; } catch {}
         }
       }
     }
