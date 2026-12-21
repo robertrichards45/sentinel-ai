@@ -185,8 +185,11 @@ function finish(b, w) {
 
 export function waitForEvents(installId, after, res) {
   sweep();
+  const now = Date.now();
   const b = box(installId);
-  b.lastSeen = Date.now();
+  b.lastSeen = now;
+  const meta = deviceMeta.get(installId);
+  if (meta) meta.lastHeartbeatAt = now;
   // A page that just (re)connected (no cursor yet) only wants events from now on, not a stale throw.
   const since = Number.isSafeInteger(after) && after >= 0 ? after : null;
   if (since === null) {
@@ -303,8 +306,10 @@ export function listDesktopDevices(installId, now = Date.now()) {
     version: meta.version || '1.18.0',
     online,
     locked,
+    sleeping: !!meta.sleeping,
     lastSeen: b.lastSeen || null,
     lastHeartbeatAt: meta.lastHeartbeatAt || b.lastSeen || null,
+    heartbeatAgeMs: (meta.lastHeartbeatAt || b.lastSeen) ? Math.max(0, now - (meta.lastHeartbeatAt || b.lastSeen)) : null,
     lastOpAt: meta.lastOpAt || null,
     active: aliceIsOn(installId) === 'desktop',
     capabilities: { files: online, backgroundTasks: online, interactiveControl: online && !locked },
@@ -313,7 +318,8 @@ export function listDesktopDevices(installId, now = Date.now()) {
 
 export function queueDesktopEvent(installId, event, now = Date.now()) {
   sweep(now);
-  if (!boxes.has(installId)) return { ok: false, error: 'No computer is paired yet.' };
+  if (revokedInstalls.has(installId)) return { ok: false, error: 'This computer was revoked. Re-pair it in Settings → Desktop Alice.' };
+  if (!boxes.has(installId)) return { ok: false, error: 'Your computer companion is not currently connected. It reconnects automatically when powered on and online.' };
   const b = box(installId);
   b.events.push({ ...event, id: b.nextId++, at: now });
   b.events = b.events.slice(-12);
@@ -338,7 +344,8 @@ export function sendRemoteCommand(installId, command, now = Date.now()) {
   sweep(now);
   const cmd = cleanText(command, 40).trim();
   if (!ALLOWED_REMOTE_CMDS.has(cmd)) return { ok: false, error: 'Unsupported remote command.' };
-  if (!boxes.has(installId)) return { ok: false, error: 'No computer is paired yet.' };
+  if (revokedInstalls.has(installId)) return { ok: false, error: 'This computer was revoked. Re-pair it in Settings → Desktop Alice.' };
+  if (!boxes.has(installId)) return { ok: false, error: 'Your computer companion is not currently connected. It reconnects automatically when powered on and online.' };
   const b = box(installId);
   const cmdId = randomBytes(8).toString('hex');
   b.events.push({ id: b.nextId++, kind: 'command', cmdId, command: cmd, at: now });

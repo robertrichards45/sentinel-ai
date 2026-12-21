@@ -177,10 +177,40 @@ function createPanel() {
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); } });
   win.on('blur', () => { if (!settings.pinned && !approval && !driving) setTimeout(() => { if (win && !win.isFocused() && !settings.pinned && !approval) win.hide(); }, 150); });
-  win.webContents.on('did-fail-load', (e, code, desc) => { log('panel failed to load', code, desc); setTimeout(() => win && win.loadURL(SERVER + '/desktop?host=windows'), 5000); });
-  win.webContents.on('render-process-gone', (e, d) => { log('panel gone', d?.reason, d?.exitCode); setTimeout(() => win && win.loadURL(SERVER + '/desktop?host=windows'), 1500); });
-  win.webContents.on('unresponsive', () => log('panel unresponsive'));
-  win.webContents.on('did-finish-load', () => log('panel loaded'));
+  let loadFailCount = 0;
+  let panelReady = false;
+  win.webContents.on('did-fail-load', (e, code, desc) => {
+    panelReady = false;
+    loadFailCount++;
+    const delay = Math.min(30000, Math.round(2000 * Math.pow(1.5, Math.min(loadFailCount - 1, 6))));
+    log('panel failed to load', code, desc, `retrying in ${delay}ms`);
+    setTimeout(() => win && !win.isDestroyed() && win.loadURL(SERVER + '/desktop?host=windows'), delay);
+  });
+  win.webContents.on('render-process-gone', (e, d) => {
+    panelReady = false;
+    log('panel gone', d?.reason, d?.exitCode);
+    setTimeout(() => win && !win.isDestroyed() && win.loadURL(SERVER + '/desktop?host=windows'), 1500);
+  });
+  win.webContents.on('unresponsive', () => {
+    log('panel unresponsive; scheduling recovery check');
+    setTimeout(() => {
+      if (win && !win.isDestroyed() && win.webContents.isCrashed()) {
+        log('panel crashed while unresponsive; reloading');
+        win.loadURL(SERVER + '/desktop?host=windows');
+      }
+    }, 6000);
+  });
+  win.webContents.on('did-finish-load', () => { loadFailCount = 0; panelReady = true; log('panel loaded'); });
+  // Background connectivity watchdog: ensure hidden panel recovers if ever left unloaded.
+  setInterval(() => {
+    if (!quitting && (!win || win.isDestroyed())) {
+      log('panel missing; recreating');
+      createPanel();
+    } else if (!quitting && win && !panelReady && !win.webContents.isLoading()) {
+      log('panel watchdog reloading unloaded page');
+      win.loadURL(SERVER + '/desktop?host=windows');
+    }
+  }, 45000);
   // The page writes its own events as "[alice] ..." console lines (state changes, live voice opening/closing, errors).
   win.webContents.on('console-message', (e, level, message) => { const m = String(message ?? e?.message ?? ''); if (m.startsWith('[alice]') || level >= 2 || e?.level === 'error' || e?.level === 'warning') log('page', m.slice(0, 300)); });
 }
@@ -385,7 +415,11 @@ ipcMain.handle('alice:files-roots', (e) => fromAlice(e) ? filesMod.defaultRoots(
 ipcMain.handle('alice:files-list', (e, dirPath, opts) => {
   if (!fromAlice(e)) return null;
   const roots = filesMod.defaultRoots();
-  return filesMod.listDirectory(dirPath || roots[0]?.path, roots, opts || {});
+  const options = opts || {};
+  if (options.query && String(options.query).trim() && (options.recursive !== false || !dirPath)) {
+    return filesMod.searchFiles(options.query, roots, { ...options, path: dirPath || '' });
+  }
+  return filesMod.listDirectory(dirPath || roots[0]?.path, roots, options);
 });
 ipcMain.handle('alice:files-hash', (e, filePath) => {
   if (!fromAlice(e)) return null;
@@ -556,7 +590,7 @@ app.whenReady().then(() => {
   screen.on('display-added', placeOrb);
   screen.on('display-metrics-changed', placeOrb);
   powerMonitor.on('resume', () => { log('PC woke up'); fullScreenHidden = false; placeOrb(); keepOrbUp(); tell('resume-from-sleep'); });
-  powerMonitor.on('unlock-screen', () => { fullScreenHidden = false; keepOrbUp(); });
+  powerMonitor.on('unlock-screen', () => { fullScreenHidden = false; keepOrbUp(); tell('resume-from-sleep'); });
   setInterval(keepOrbUp, 20000);
   // First run (not started by Windows): show the panel so pairing is easy to find.
   if (!hidden) win.once('ready-to-show', () => setTimeout(showPanel, 600));

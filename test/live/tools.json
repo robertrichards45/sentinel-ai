@@ -566,6 +566,24 @@
   }
  },
  {
+  "name": "pc_file_search",
+  "description": "Search authorized folders and supported document contents on the user's paired Windows PC for a filename or text (e.g. \"find a file containing Fultz on my PC\").",
+  "parameters": {
+   "type": "OBJECT",
+   "properties": {
+    "query": {
+     "type": "STRING"
+    },
+    "path": {
+     "type": "STRING"
+    }
+   },
+   "required": [
+    "query"
+   ]
+  }
+ },
+ {
   "name": "computer_status",
   "description": "What the user's computer is working on, and results of recent jobs.",
   "parameters": {

@@ -350,6 +350,7 @@
   }
   async function poll() {
     if (polling) return; polling = true;
+    const recentOps = new Map();
     let fails = 0;
     while (token) {
       try {
@@ -373,6 +374,9 @@
           }
           else if (e.kind === 'active' && e.device === 'phone') { setHere(false); endConversation('Alice is on your phone now. Flick the orb up to bring her here.'); }
           else if (e.kind === 'command' && e.cmdId) {
+            if (recentOps.has('cmd:' + e.cmdId)) continue;
+            recentOps.set('cmd:' + e.cmdId, Date.now());
+            if (recentOps.size > 40) recentOps.delete(recentOps.keys().next().value);
             let res = { cmdId: e.cmdId, ok: false, text: 'Not supported.' };
             try {
               if (e.command === 'emergency_stop') { haltEverything(); res = { cmdId: e.cmdId, ok: true, text: 'All desktop tasks and voice stopped.' }; }
@@ -383,16 +387,22 @@
               }
             } catch (err) { res = { cmdId: e.cmdId, ok: false, text: String(err?.message || err).slice(0, 200) }; }
             api('/desktop/command-result', { method: 'POST', body: JSON.stringify(res) }).catch(() => {});
+            sendHeartbeat(true);
           }
           else if (e.kind === 'file_op' && e.reqId && host?.filesRoots) {
+            if (recentOps.has('file:' + e.reqId)) continue;
+            recentOps.set('file:' + e.reqId, Date.now());
+            if (recentOps.size > 40) recentOps.delete(recentOps.keys().next().value);
             let result = { ok: false, error: 'Unsupported file operation.' };
             try {
               if (e.op === 'roots') result = { ok: true, roots: await host.filesRoots() };
-              else if (e.op === 'list' || e.op === 'search') result = { ok: true, ...(await host.filesList(e.path, { query: e.query || '' })) };
+              else if (e.op === 'search') result = { ok: true, ...(await host.filesList(e.path || '', { query: e.query || '', recursive: true, includeContents: e.includeContents !== false })) };
+              else if (e.op === 'list') result = { ok: true, ...(await host.filesList(e.path, { query: e.query || '', recursive: false })) };
               else if (e.op === 'download' && e.path) result = { ok: true, ...(await host.filesRead(e.path)) };
               else if (e.op === 'upload' && e.path && e.base64) result = await host.filesWrite(e.path, e.base64, e.conflictPolicy || 'ask');
             } catch (err) { result = { ok: false, error: String(err?.message || err).slice(0, 200) }; }
             api('/desktop/files/respond', { method: 'POST', body: JSON.stringify({ reqId: e.reqId, result }) }).catch(() => {});
+            sendHeartbeat(true);
           }
         }
       } catch (e) {
@@ -1234,6 +1244,7 @@ Rules: never type passwords or one-time codes; if a sign-in is needed, fail with
     else if (cmd === 'screen') modes.screenAware = !!data;
     else if (cmd === 'send-to-phone') { if (here) sendToPhone(); else status('Alice is already on your phone.'); }
     else if (cmd === 'bring-here') { if (!here) bringHere(); else status('Alice is already here.'); }
+    else if (cmd === 'resume-from-sleep') { trace('resumed from sleep/unlock, refreshing connection'); sendHeartbeat(); refreshContext(); if (!polling) poll(); }
   });
   $('toPhone')?.addEventListener('click', () => sendToPhone());
   $('stopAll')?.addEventListener('click', () => { haltEverything(); });

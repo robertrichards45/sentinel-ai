@@ -84,6 +84,7 @@ const TOOLS = [
   }, required:['names'] } },
   { name: 'computer_task', description: 'Hand a job to Alice on the user\'s paired computer, e.g. "have my computer research the best 75 inch TV", "get my PC to check my GitHub builds". It runs in the background there; the user is told when it finishes.', parameters: { type:'OBJECT', properties:{ goal:{type:'STRING'} }, required:['goal'] } },
   { name: 'computer_status', description: 'What the user\'s computer is working on, and results of recent jobs.', parameters: { type:'OBJECT', properties:{} } },
+  { name: 'pc_file_search', description: 'Search authorized folders and supported document contents on the user\'s paired Windows PC for a filename or text (e.g. "find a file containing Fultz on my PC").', parameters: { type:'OBJECT', properties:{ query:{type:'STRING'}, path:{type:'STRING'} }, required:['query'] } },
   { name: 'change_setting', description: 'Change one of Alice’s own settings when the user asks (e.g. "use military time", "talk faster", "turn off Hey Alice"). setting is one of: clock, answer_length, personality, speaking_speed, recap_hour, briefing_time, translate_to, hey_alice, live_conversation, daily_heads_up, welcome_back, evening_recap, morning_briefing, noise_filter, hide_camera_preview, memory, privacy_mode. value is what they asked for, e.g. "24" for the clock, "off", "short", "faster". Other settings: tell them where to find them in Settings.', parameters: { type:'OBJECT', properties:{
     setting:{type:'STRING'}, value:{type:'STRING'},
   }, required:['setting','value'] } },

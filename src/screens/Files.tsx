@@ -11,6 +11,8 @@ import {
   type FileSortBy,
   type RemoteFileItem,
 } from '../remoteFilesCore';
+import { diagnoseDeviceAvailability } from '../pcFileSearchCore';
+import { checkNet } from '../netState';
 import { Btn, C, Card, F, Glass, Ionicons, Pill, S, Title } from '../ui';
 
 const SORT_OPTIONS: { id: FileSortBy; label: string }[] = [
@@ -65,14 +67,26 @@ export function FilesModal({ visible, onClose }: { visible: boolean; onClose: ()
         }
       }
       if (!target) { setStatusMsg('No authorized folders available on your computer.'); return; }
-      const lr = await desktopFilesRequest(searchQ.trim() ? 'search' : 'list', { path: target, query: searchQ.trim() });
-      const lRes = await pollFileResult(lr.reqId);
+      const lr = await desktopFilesRequest(searchQ.trim() ? 'search' : 'list', {
+        path: searchQ.trim() ? '' : target,
+        query: searchQ.trim(),
+        includeContents: true,
+      });
+      const lRes = await pollFileResult(lr.reqId, 20000);
       if (!lRes?.ok) { setStatusMsg(lRes?.error || 'Could not read folder.'); return; }
       setCurrentPath(lRes.path || target);
       setItems(Array.isArray(lRes.items) ? lRes.items : []);
       setSelected(new Set());
     } catch (e) {
-      setStatusMsg(String((e as Error)?.message ?? e).slice(0, 180));
+      const msg = String((e as Error)?.message ?? e).slice(0, 180);
+      if (/did not respond/i.test(msg)) {
+        const netOk = await checkNet().catch(() => false);
+        const devs = await desktopDevices().catch(() => []);
+        const diag = diagnoseDeviceAvailability(devs, netOk);
+        setStatusMsg(`${diag.reason} ${diag.guidance}`.trim());
+      } else {
+        setStatusMsg(msg);
+      }
     } finally {
       setBusy(false);
     }

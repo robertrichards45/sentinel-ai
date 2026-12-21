@@ -115,4 +115,129 @@ function fileReadBase64(filePath, roots, maxBytes = 15 * 1024 * 1024) {
   return { name: path.basename(safe), path: safe, bytes: buf.length, sha256, base64: buf.toString('base64') };
 }
 
-module.exports = { defaultRoots, resolveInsideRoots, listDirectory, fileHashSha256, fileReadBase64, safeWriteTransfer };
+const TEXT_SEARCH_EXTS = new Set([
+  '.txt', '.md', '.csv', '.tsv', '.json', '.log', '.xml', '.html', '.htm',
+  '.js', '.ts', '.tsx', '.jsx', '.py', '.ps1', '.bat', '.cmd', '.ini', '.cfg', '.yaml', '.yml', '.rtf',
+]);
+const SKIP_DIR_NAMES = new Set(['node_modules', '.git', '.venv', 'venv', '$recycle.bin', 'system volume information', 'appdata']);
+
+function extractContentSnippet(filePath, ext, queryLower) {
+  try {
+    const stat = fs.statSync(filePath);
+    if (stat.size > 2 * 1024 * 1024) return null;
+    if (TEXT_SEARCH_EXTS.has(ext)) {
+      const text = fs.readFileSync(filePath, 'utf8');
+      const idx = text.toLowerCase().indexOf(queryLower);
+      if (idx === -1) return null;
+      const start = Math.max(0, idx - 40);
+      const end = Math.min(text.length, idx + queryLower.length + 60);
+      return text.slice(start, end).replace(/\s+/g, ' ').trim();
+    }
+    if (ext === '.docx' || ext === '.pdf') {
+      const buf = fs.readFileSync(filePath);
+      const ascii = buf.toString('latin1');
+      const idx = ascii.toLowerCase().indexOf(queryLower);
+      if (idx !== -1) {
+        const start = Math.max(0, idx - 30);
+        const end = Math.min(ascii.length, idx + queryLower.length + 50);
+        return ascii.slice(start, end).replace(/[^\x20-\x7e]+/g, ' ').replace(/\s+/g, ' ').trim();
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function searchFiles(query, roots, opts = {}) {
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) throw Error('Search query is required.');
+  const includeContents = opts.includeContents !== false;
+  const maxDepth = Number.isFinite(opts.maxDepth) ? Math.max(0, Math.min(10, opts.maxDepth)) : 6;
+  const maxFiles = Number.isFinite(opts.maxFiles) ? Math.max(50, Math.min(10000, opts.maxFiles)) : 4000;
+  const maxResults = Number.isFinite(opts.maxResults) ? Math.max(1, Math.min(100, opts.maxResults)) : 40;
+  const extFilter = String(opts.filterExt || '').trim().toLowerCase();
+
+  let searchBases;
+  if (opts.path && String(opts.path).trim()) {
+    const safeBase = resolveInsideRoots(String(opts.path).trim(), roots);
+    searchBases = [safeBase];
+  } else {
+    searchBases = roots.map((r) => r.path).filter((p) => fs.existsSync(p));
+  }
+
+  const items = [];
+  const seen = new Set();
+  const skippedDirs = [];
+  let scannedCount = 0;
+  let truncated = false;
+
+  const walk = (dir, depth) => {
+    if (depth > maxDepth || scannedCount >= maxFiles || items.length >= maxResults) {
+      if (scannedCount >= maxFiles || items.length >= maxResults) truncated = true;
+      return;
+    }
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch (err) {
+      skippedDirs.push({ path: dir, code: err?.code || 'EACCES' });
+      return;
+    }
+    for (const ent of entries) {
+      if (scannedCount >= maxFiles || items.length >= maxResults) { truncated = true; break; }
+      if (ent.name.startsWith('.')) continue;
+      const full = path.join(dir, ent.name);
+      let real;
+      let stat;
+      try {
+        real = fs.realpathSync(full);
+        resolveInsideRoots(real, roots);
+        stat = fs.statSync(real);
+      } catch {
+        continue;
+      }
+      if (ent.isDirectory()) {
+        if (!SKIP_DIR_NAMES.has(ent.name.toLowerCase())) walk(real, depth + 1);
+        continue;
+      }
+      if (seen.has(real.toLowerCase())) continue;
+      seen.add(real.toLowerCase());
+      scannedCount++;
+      const ext = path.extname(ent.name).toLowerCase();
+      if (extFilter && ext !== extFilter) continue;
+      const nameMatch = ent.name.toLowerCase().includes(q);
+      const snippet = includeContents ? extractContentSnippet(real, ext, q) : null;
+      if (nameMatch || snippet !== null) {
+        items.push({
+          name: ent.name,
+          path: full,
+          isDir: false,
+          ext,
+          size: stat.size,
+          modifiedAt: stat.mtimeMs,
+          matchType: nameMatch && snippet !== null ? 'both' : nameMatch ? 'name' : 'content',
+          ...(snippet ? { snippet } : {}),
+        });
+      }
+    }
+  };
+
+  for (const base of searchBases) {
+    walk(base, 0);
+  }
+
+  items.sort((a, b) => b.modifiedAt - a.modifiedAt);
+  return {
+    ok: true,
+    path: searchBases[0] || '',
+    searchedRoots: searchBases,
+    query: String(query).trim(),
+    scannedCount,
+    truncated,
+    skippedDirs,
+    items,
+  };
+}
+
+module.exports = { defaultRoots, resolveInsideRoots, listDirectory, searchFiles, fileHashSha256, fileReadBase64, safeWriteTransfer };
