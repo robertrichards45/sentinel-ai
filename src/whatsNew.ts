@@ -15,6 +15,11 @@ import {checkCodeUpdate,otaStatusText} from './otaUpdates';
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
   { version: '0.25.7', date: '2026-12-10', items: [
+    'Multi-day assignments: one entry up to 30 days, or the same hours every day (like a rifle range week). Conflicts now say exactly what clashes and offer options.',
+    'Move or cancel a whole multi-day assignment at once, and make repeating events (weekly, every other week, monthly).',
+    'I act right away and only ask before permanent things, like removing events or memory.',
+    'Grab any file from your PC by voice from anywhere, or send a photo or file from your phone to your PC.',
+    'Say "have Claude fix this" and the problem goes to Claude; I tell you here when the fix arrives.',
     'Ask about a calendar event’s location, notes, recurrence, or attendee status when the calendar provides it.',
     'Save a list of names for your regular shift, a date-specific lineup, an RSVP list or any group.',
     'Live voice prepares the connection and microphone together, with short buffering to smooth uneven audio.',
@@ -139,10 +144,11 @@ export function checkUpdated(){return newsQueue(async()=>{
  const st=await readJson<SeenBuild>('version.json',{v:'',told:true});
  freshUpdate=installationNews(st,k,v,RELEASES,!!getSettings().glassesModel);
  if(!freshUpdate.length)freshUpdate=null;
- await writeJson('version.json',{v,key:k,told:!freshUpdate,pending:freshUpdate??[]});
+ const seen=RELEASES.find(r=>r.version===v)?.items??[];
+ await writeJson('version.json',{v,key:k,told:!freshUpdate,pending:freshUpdate??[],seen});
 });}
 export const pendingNews=()=>freshUpdate;
-export function markNewsTold(){return newsQueue(async()=>{if(!freshUpdate)return;await writeJson('version.json',{v:appVersion(),key:key(),told:true,pending:[]});freshUpdate=null;});}
+export function markNewsTold(){return newsQueue(async()=>{if(!freshUpdate)return;await writeJson('version.json',{v:appVersion(),key:key(),told:true,pending:[],seen:RELEASES.find(r=>r.version===appVersion())?.items??[]});freshUpdate=null;});}
 
 export function whatsNewText(): string {
   const r = RELEASES.find((x) => x.version === appVersion());

@@ -169,10 +169,10 @@ jobs:
 
   testflight:
     # Signed build uploaded to App Store Connect -> TestFlight. Same build number as this run's unsigned IPA.
-    # Runs when started by hand with "testflight" ticked, or on every push to main once the
-    # repository variable TESTFLIGHT_ON_PUSH is set to true. Setup: docs/TESTFLIGHT.md
+    # Runs on every push to main (Robert, Dec 2026), or by hand with "testflight" ticked. To pause uploads on push,
+    # set the repository variable TESTFLIGHT_ON_PUSH to false. Setup: docs/TESTFLIGHT.md
     needs: [test, live]
-    if: (github.event_name == 'workflow_dispatch' && inputs.testflight == true) || (github.event_name == 'push' && vars.TESTFLIGHT_ON_PUSH == 'true')
+    if: (github.event_name == 'workflow_dispatch' && inputs.testflight == true) || (github.event_name == 'push' && vars.TESTFLIGHT_ON_PUSH != 'false')
     runs-on: xcode-27
     timeout-minutes: 75
     env:

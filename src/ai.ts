@@ -159,6 +159,7 @@ export async function desktopDevices():Promise<{id:string;name:string;platform:s
 export async function desktopRevoke():Promise<void>{await call('/v1/desktop/revoke',{},10000);}
 export async function desktopRemoteCommand(command:'screenshot'|'emergency_stop'|'status'):Promise<{ok:boolean;cmdId:string;delivered:boolean;online:boolean}>{return await call('/v1/desktop/command',{command},10000);}
 export async function desktopRemoteCommandResult(cmdId:string):Promise<{ready:boolean;ok?:boolean;text?:string;imageBase64?:string}>{return await call('/v1/desktop/command-result?cmdId='+encodeURIComponent(cmdId),{},10000,'GET');}
+export async function sendProblemReport(text:string,area='general',app=''):Promise<{ok:boolean;id:string}>{return await call('/v1/report',{text,area,app},20000);}
 export async function desktopFilesRequest(op:'roots'|'list'|'search'|'download'|'upload',payload:Record<string,unknown>={}):Promise<{reqId:string;delivered:boolean;online:boolean}>{return await call('/v1/desktop/files/request',{op,...payload},15000);}
 export async function desktopFilesResult(reqId:string):Promise<{found:boolean;ready:boolean;op?:string;result?:any}>{return await call('/v1/desktop/files/result?reqId='+encodeURIComponent(reqId),{},15000,'GET');}
 export async function syncPull(since=0){return await call('/v1/sync?since='+encodeURIComponent(String(since)),{},15000,'GET');}

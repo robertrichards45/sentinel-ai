@@ -1126,3 +1126,8 @@ check('negative repair requests do not execute',repairCommand("don't fix yoursel
  reopened.restore([{component:'unknown',outcome:'verified',attempts:1,failures:0,last:5000,next:6000}],5000);
  check('invalid saved repair components ignored',reopened.snapshot().length===1);
 }
+{
+ const v='0.25.7',releases=[{version:v,items:['Old feature','Fixed: calendar']}];
+ const r=installationNews({v,key:'a',told:true,seen:['Old feature']},'b',v,releases,true);
+ check('OTA at same version announces only newly added release lines',r.length===1&&r[0]==='Fixed: calendar');
+}

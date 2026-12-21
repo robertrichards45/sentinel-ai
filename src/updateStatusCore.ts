@@ -36,7 +36,7 @@ export function updateReport(installedVersion:string,installedBuild:string|null,
  return [installed,label,status+development].join(' ');
 }
 
-export type SeenBuild={v:string;key?:string;told:boolean;pending?:string[]};
+export type SeenBuild={v:string;key?:string;told:boolean;pending?:string[];seen?:string[]};
 export type BundledRelease={version:string;items:string[]};
 export function installedBuildKey(version:string,nativeBuild:string|null,identity:BuildIdentity|null){
  return [version,nativeBuild??'unknown',identity?.sha??'',identity?.run??''].join(':');
@@ -48,7 +48,11 @@ export function installationNews(previous:SeenBuild,key:string,version:string,re
  if(!previous.v)return existing&&exact?[...exact.items]:[];
  if(previous.v===version){
   if(!previous.key)return [];
-  if(previous.key!==key)return ['A different native build is installed. Ask me to check for the latest published release.'];
+  if(previous.key!==key){
+   // An over-the-air update at the same version: announce only release lines added since the last build (e.g. fixes).
+   if(Array.isArray(previous.seen)&&exact){const seen=new Set(previous.seen);const fresh=exact.items.filter(i=>!seen.has(i));if(fresh.length)return fresh;}
+   return ['A different native build is installed. Ask me to check for the latest published release.'];
+  }
   return exact?[...exact.items]:[];
  }
  if(!versionValid(previous.v)||!versionValid(version))return [];

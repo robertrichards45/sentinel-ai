@@ -25,13 +25,15 @@ export type Action =
   | { type: 'computer_task'; goal: string }
   | { type: 'computer_status' }
   | { type: 'pc_file'; query?: string; path?: string; choice?: number }
+  | { type: 'pc_send'; source: 'latest_photo' | 'photo' | 'file'; folder?: string }
   | { type: 'repwright_status' }
   | { type: 'assignment_update'; ref:string; status?:AssignmentStatus; due?:string|null; followUp?:string|null; nextStep?:string; priority?:AssignmentPriority; dependsOn?:string[] }
   | { type: 'remember'; fact: string }
   | { type: 'forget'; match: string }
   | { type: 'note'; text: string }
   | { type: 'reminder'; title: string; due?: string }
-  | { type: 'event'; title: string; start: string; durationMin: number; place?: string; end?: string; daily?: boolean }
+  | { type: 'event'; title: string; start: string; durationMin: number; place?: string; end?: string; daily?: boolean; repeat?: 'daily' | 'weekly' | 'biweekly' | 'monthly' | 'yearly'; repeatUntil?: string }
+  | { type: 'calendar_series'; title: string; from: string; through?: string; op: 'move' | 'remove'; shiftDays?: number; newStart?: string }
   | { type: 'place_reminder'; title: string; place: string; when: 'arrive' | 'leave' }
   | { type: 'what_you_know' }
   | { type: 'take_notes'; action: 'start' | 'stop'; title?: string }
@@ -123,6 +125,16 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
     case 'assignment_list': return {type:'assignment_list'};
     case 'computer_task': return typeof a.goal === 'string' && a.goal.trim() && a.goal.length <= 500 ? { type: 'computer_task', goal: a.goal.trim() } : null;
     case 'computer_status': return { type: 'computer_status' };
+    case 'calendar_series': {
+      const title = str(a.title, 200), from = str(a.from, 10), through = str(a.through, 10), op = a.op === 'remove' ? 'remove' : a.op === 'move' ? 'move' : null;
+      const day = /^\d{4}-\d{2}-\d{2}$/, n = Number(a.shiftDays), newStart = str(a.newStart, 10);
+      if (!title || !from || !day.test(from) || (through && !day.test(through)) || !op) return null;
+      return { type: 'calendar_series', title, from, op, ...(through ? { through } : {}), ...(Number.isInteger(n) && n !== 0 ? { shiftDays: n } : {}), ...(newStart && day.test(newStart) ? { newStart } : {}) };
+    }
+    case 'pc_send': {
+      const source = a.source === 'photo' || a.source === 'file' ? a.source : 'latest_photo', folder = str(a.folder, 300);
+      return { type: 'pc_send', source, ...(folder ? { folder } : {}) };
+    }
     case 'pc_file': {
       const query = str(a.query, 200), path = str(a.path, 500), n = Number(a.choice);
       if (!query && !path) return null;
@@ -232,7 +244,8 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
       const place = str(a.place, 200), end = a.end === undefined ? null : iso(a.end), daily = a.daily === true;
       if (a.end !== undefined && !end) return null;
       // Multi-day assignments (range week, TAD) may run up to 30 days; daily=true means one entry per day.
-      return { type: 'event', title, start, durationMin: Number.isFinite(d) && d > 0 && d <= 43200 ? Math.round(d) : 60, ...(place ? { place } : {}), ...(end ? { end } : {}), ...(daily ? { daily: true } : {}) };
+      const repeat = ['daily', 'weekly', 'biweekly', 'monthly', 'yearly'].includes(a.repeat) ? a.repeat : undefined, repeatUntil = str(a.repeatUntil, 40);
+      return { type: 'event', title, start, durationMin: Number.isFinite(d) && d > 0 && d <= 43200 ? Math.round(d) : 60, ...(place ? { place } : {}), ...(end ? { end } : {}), ...(daily ? { daily: true } : {}), ...(repeat ? { repeat } : {}), ...(repeat && repeatUntil ? { repeatUntil } : {}) };
     }
     case 'email': {
       const subject = str(a.subject, 200), body = str(a.body, 5000), to = str(a.to, 200);
@@ -320,6 +333,8 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"assignment_list"} "show my assignments"
 {"type":"computer_task","goal":"the whole job in plain words"}   when the user wants their computer to do something ("have my computer download…", "on my PC, research…", "get my computer to check…"). It runs in the background on the computer and the user is told when it finishes.
 {"type":"computer_status"}   "what is my computer doing?", "is my computer done?"
+{"type":"calendar_series","title":"Richards rifle range","from":"2027-01-04","through":"2027-01-08","op":"move","shiftDays":7}   move or cancel every day of a multi-day assignment at once (op remove to cancel; newStart YYYY-MM-DD instead of shiftDays)
+{"type":"pc_send","source":"latest_photo|photo|file","folder":"Desktop"}   "send this photo / my last picture / a file to my computer", "put it in Documents"; photo/file opens a picker
 {"type":"pc_file","query":"rifle range roster"}   "grab / send me / I need the ___ file from my computer"; searches the whole PC and sends it to the phone. If it lists matches, call again with "choice" (number) or "path"
 {"type":"change_setting","setting":"clock","value":"24"}   when the user asks you to change one of your own settings. setting is one of: ${VOICE_SETTING_NAMES.join(", ")}. value is what they asked for (e.g. "24" or "military" for the clock, "off", "short", "faster"). For anything else, tell them where it is in Settings.
 {"type":"roster_list","query":"optional roster name, person or role","date":"YYYY-MM-DD","kind":"work","offset":0}   use for questions about Alice's internal crew or event roster. All filters optional, kind is work or event.

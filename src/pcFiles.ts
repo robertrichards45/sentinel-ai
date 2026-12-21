@@ -4,10 +4,13 @@ import * as Sharing from 'expo-sharing';
 import { Directory, File, Paths } from 'expo-file-system';
 import { desktopFilesRequest, desktopFilesResult } from './ai';
 
-import { pickFile, type Item } from './pcFilesCore';
+import * as DocumentPicker from 'expo-document-picker';
+import * as ImagePicker from 'expo-image-picker';
+import { Query, AssetField, MediaType, requestPermissionsAsync } from 'expo-media-library';
+import { pickFile, resolvePcFolder, type Item } from './pcFilesCore';
 const OFFLINE = "I can't reach your PC right now. It's probably off, asleep, or the Alice desktop app isn't running.";
 
-async function ask(op: 'search' | 'download', payload: Record<string, unknown>, timeoutMs: number): Promise<any> {
+async function ask(op: 'search' | 'download' | 'roots' | 'upload', payload: Record<string, unknown>, timeoutMs: number): Promise<any> {
   const r = await desktopFilesRequest(op, payload);
   if (!r.online) throw Error(OFFLINE);
   const deadline = Date.now() + timeoutMs;
@@ -45,6 +48,38 @@ export async function fetchFromPc(query?: string, path?: string, choice?: number
     local.write(bytes);
     Sharing.shareAsync(local.uri, { dialogTitle: local.name }).catch(() => {});
     return `Got ${local.name} (${size(got.bytes)}) from your PC. It's saved in Files, On My iPhone, Alice, From PC, and the share sheet is open so you can send or save it.`;
+  } catch (e: any) {
+    return String(e?.message || e).slice(0, 300);
+  }
+}
+
+/** Phone → PC: send a photo or file from this phone into a folder on the PC (Desktop by default). */
+export async function sendToPc(source: 'latest_photo' | 'photo' | 'file' = 'latest_photo', folder?: string): Promise<string> {
+  try {
+    let uri: string | null = null, name = '';
+    if (source === 'latest_photo') {
+      const perm = await requestPermissionsAsync();
+      if (!perm.granted) return 'I need Photos access to send your latest photo.';
+      const [a] = await new Query().eq(AssetField.MEDIA_TYPE, MediaType.IMAGE).orderBy({ key: AssetField.CREATION_TIME, ascending: false }).limit(1).exe();
+      if (!a) return 'There are no photos on this phone.';
+      uri = await a.getUri(); name = (await a.getFilename()) || 'photo.jpg';
+    } else if (source === 'photo') {
+      const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images', 'videos'], quality: 1 });
+      if (r.canceled || !r.assets?.[0]) return 'Nothing picked, so nothing was sent.';
+      uri = r.assets[0].uri; name = r.assets[0].fileName || uri.split('/').pop() || 'photo.jpg';
+    } else {
+      const r = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true });
+      if (r.canceled || !r.assets?.[0]) return 'Nothing picked, so nothing was sent.';
+      uri = r.assets[0].uri; name = r.assets[0].name;
+    }
+    const f = new File(uri);
+    if ((f.size ?? 0) > 50 * 1048576) return `That file is ${Math.round((f.size ?? 0) / 1048576)} MB; the limit to the PC is 50 MB.`;
+    const roots = (await ask('roots', {}, 15000)).roots || [];
+    const dir = resolvePcFolder(roots, folder);
+    if (!dir) return `I couldn't find a folder called "${folder}" on your PC. Try Desktop, Documents or Downloads.`;
+    const dest = dir + '\\' + name.replace(/[\\/:*?"<>|]/g, '_');
+    const res = await ask('upload', { path: dest, base64: await f.base64(), conflictPolicy: 'keep_both' }, 90000);
+    return `Sent ${name} to your PC: ${res.path || dest}.`;
   } catch (e: any) {
     return String(e?.message || e).slice(0, 300);
   }

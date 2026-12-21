@@ -37,7 +37,7 @@ import { readJson, writeJson } from './storage';
 import { agendaText, calendarAnswer } from './agenda';
 import { changeCalendarEvent } from './calendarEvents';
 import {calendarWrite} from './calendarWriteQueue';
-import { planEventSlots, evaluateSlots, conflictReport, type EventSlot } from './eventPlanCore';
+import { planEventSlots, evaluateSlots, conflictReport, repeatRule, type EventSlot } from './eventPlanCore';
 import { assignments } from './assignments';
 import { roster } from './roster';
 import { whoIsWorkingBrief } from './whoIsWorkingCore';
@@ -92,7 +92,7 @@ export async function byVoice<T>(fn:()=>Promise<T>):Promise<T>{voiceDepth++;try{
 function current(ctx?:ActionContext){return !isolated(getSettings())&&(!ctx||(ctx.isCurrent()&&!getSettings().privacyMode));}
 /** Robert's policy (Dec 2026): Alice acts without asking, except for permanent removals and recording other people.
  *  Texts and calls still go through Apple's own Send/Call screen, which iOS always requires. */
-export const PERMANENT_ACTION=/^(Remove |Start meeting recording)/;
+import { PERMANENT_ACTION_RE as PERMANENT_ACTION } from './actionPolicyCore';
 async function confirm(title:string,msg:string,ctx?:ActionContext,inApp=false):Promise<(()=>boolean)|null>{
  if(!PERMANENT_ACTION.test(title)){if(!current(ctx))return null;const rev=approvalRevision;return ()=>current(ctx)&&rev===approvalRevision;}
  if(!ctx&&(!getSettings().confirmActions||voiceDepth>0||AppState.currentState!=='active')){const rev=approvalRevision;return ()=>current(ctx)&&rev===approvalRevision;}
@@ -167,6 +167,8 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'assignment_list': return assignments.describe();
     case 'computer_task': return (await import('./computerJobs')).sendJobToComputer(a.goal);
     case 'computer_status': return (await import('./computerJobs')).computerStatus();
+    case 'calendar_series': return (await import('./calendarSeries')).changeCalendarSeries(a, (title, body) => confirm(title, body, ctx ?? { isCurrent: () => current(ctx) }, true));
+    case 'pc_send': return (await import('./pcFiles')).sendToPc(a.source, a.folder);
     case 'pc_file': return (await import('./pcFiles')).fetchFromPc(a.query, a.path, a.choice);
     case 'change_setting': {
       const r = voiceSettingChange(a.setting, a.value);
@@ -261,6 +263,8 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
       let slots: EventSlot[];
       try { slots = planEventSlots({ start: a.start, end: a.end, durationMin: a.durationMin, daily: a.daily }); }
       catch (e: any) { return String(e?.message || "I didn't catch a valid date and duration for that."); }
+      let rule: ReturnType<typeof repeatRule> | null = null;
+      if (a.repeat) { if (a.daily) return 'Use either daily entries or a repeating event, not both.'; try { rule = repeatRule(a.repeat, a.repeatUntil); } catch (e: any) { return String(e?.message); } }
       const start = slots[0].start, end = slots[slots.length - 1].end, multi = slots.length > 1;
       const p = await Calendar.requestCalendarPermissions();
       if (p.status !== 'granted') return 'I need Calendar permission to do that.';
@@ -308,7 +312,7 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
       if(!guard())return 'Event cancelled before the write.';
       const made: any[] = [];
       try {
-        for (const sl of clear) made.push(await cal.createEvent({ title: a.title, startDate: sl.start, endDate: sl.end, alarms, ...(a.place ? { location: a.place } : {}) } as any));
+        for (const sl of clear) made.push(await cal.createEvent({ title: a.title, startDate: sl.start, endDate: sl.end, alarms, ...(a.place ? { location: a.place } : {}), ...(rule ? { recurrenceRule: rule } : {}) } as any));
       } catch {
         // All or nothing: never leave half a range week on the calendar.
         await Promise.all(made.map((ev) => ev?.delete?.().catch(() => {})));
@@ -325,7 +329,8 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
       if (getSettings().memoryEnabled) memory.note(`Has "${a.title}" ${multi ? `${made.length} days from` : 'on'} ${when}`).catch(() => {});
       if (multi) return `Added ${a.title} on ${made.length} days starting ${when}, ${clear[0].start.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} to ${clear[0].end.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} each day. I'll remind you an hour before each.${leaveNote}${overlapNote}${UNDO}`;
       const long = end.getTime() - start.getTime() > 24 * 3600000;
-      return `Added ${a.title} ${long ? `from ${when} to ${clockDateTime(end, { weekday: 'long', month: 'short', day: 'numeric' })}` : `on ${when}`}. I'll remind you the day before, an hour before and 15 minutes before.${leaveNote}${overlapNote}${UNDO}`;
+      const rep = rule ? ` Repeats ${a.repeat === 'biweekly' ? 'every other week' : a.repeat}${a.repeatUntil ? ' until ' + new Date(rule.endDate!).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : ''}.` : '';
+      return `Added ${a.title} ${long ? `from ${when} to ${clockDateTime(end, { weekday: 'long', month: 'short', day: 'numeric' })}` : `on ${when}`}. I'll remind you the day before, an hour before and 15 minutes before.${rep}${leaveNote}${overlapNote}${UNDO}`;
     }
     case 'email': {
       if (!(await MailComposer.isAvailableAsync())) return 'Mail is not set up on this iPhone.';
@@ -464,7 +469,11 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'report_problem': {
       note('user-report', { text: a.text });
       flushDiary();
-      return "Got it, I've added that to my problem log.";
+      // Also sent to Claude's fix queue (docs/ALICE_FIX_LOOP.md); the fix ships as an update and "what's new" says so.
+      try {
+        const r = await (await import('./ai')).sendProblemReport(a.text, /calendar|event/i.test(a.text) ? 'calendar' : /pc|computer|desktop/i.test(a.text) ? 'desktop' : 'general', String((await import('./buildIdentity')).BUILD_IDENTITY?.sha ?? '').slice(0, 12));
+        return `Got it. I sent that to Claude to fix (report ${r.id}). When the fix is out, I'll tell you what changed.`;
+      } catch { return "Got it, I've added that to my problem log. I couldn't reach the fix queue right now; I'll keep it in my diary."; }
     }
     case 'weather': {
       let lat: number, lon: number, label: string;

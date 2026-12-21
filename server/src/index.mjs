@@ -345,6 +345,18 @@ export const server = createServer(async (req, res) => {
       return send(res,200,installUsage(installId));
     }
 
+    // A problem the owner asked Alice to report, in his words. Printed as ALICE_REPORT so the scheduled Claude fixer
+    // (docs/ALICE_FIX_LOOP.md) can read it from the Railway logs, fix the code and ship it.
+    if (req.method === 'POST' && url.pathname === '/v1/report') {
+      if (!take('report:' + installId, 50)) return send(res, 429, { error: 'Report limit reached for today.' });
+      const b = await body(req);
+      const text = clean(b.text, 1000).trim();
+      if (!text) return send(res, 400, { error: 'Describe the problem.' });
+      const id = 'R' + Date.now().toString(36).toUpperCase();
+      console.log('ALICE_REPORT ' + JSON.stringify({ id, at: new Date().toISOString(), text, area: clean(b.area, 40) || 'general', app: clean(b.app, 40), device: desktopId ? 'desktop' : 'phone' }));
+      return send(res, 200, { ok: true, id });
+    }
+
     // Diagnostic diary from the app: events only (no conversation text), printed to the server log.
     if (req.method === 'POST' && url.pathname === '/v1/diag') {
       if (!take('d:' + installId, 400)) return send(res, 429, { error: 'Diagnostics limit reached for today.' });

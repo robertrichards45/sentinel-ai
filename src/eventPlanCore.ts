@@ -95,3 +95,23 @@ export function conflictReport(evals: SlotEvaluation[], title: string): Conflict
   const message = `I didn't add ${title}. Conflict${lines.length > 1 ? 's' : ''}:\n${lines.join('\n')}\nOptions: ${alternatives.join(' · ')}.`;
   return { blocked, clearSlots, alternatives, message };
 }
+
+/** Days to shift a whole series: explicit shiftDays wins, else the gap from the first entry's day to newStart (YYYY-MM-DD). */
+export function seriesShiftDays(firstStart: Date, opts: { shiftDays?: number; newStart?: string }): number | null {
+  if (Number.isInteger(opts.shiftDays) && opts.shiftDays !== 0 && Math.abs(opts.shiftDays!) <= 366) return opts.shiftDays!;
+  if (!opts.newStart || !/^\d{4}-\d{2}-\d{2}$/.test(opts.newStart)) return null;
+  const [y, m, d] = opts.newStart.split('-').map(Number);
+  const target = new Date(y, m - 1, d), first = new Date(firstStart.getFullYear(), firstStart.getMonth(), firstStart.getDate());
+  const days = Math.round((target.getTime() - first.getTime()) / 86400000);
+  return days !== 0 && Math.abs(days) <= 366 ? days : null;
+}
+export const shiftDate = (d: Date, days: number) => { const x = new Date(d); x.setDate(x.getDate() + days); return x; };
+
+export type Repeat = 'daily' | 'weekly' | 'biweekly' | 'monthly' | 'yearly';
+/** Recurrence for expo-calendar; until is a YYYY-MM-DD or ISO date (inclusive), otherwise it repeats with no end. */
+export function repeatRule(repeat: Repeat, until?: string): { frequency: 'daily' | 'weekly' | 'monthly' | 'yearly'; interval: number; endDate?: Date } {
+  const end = until ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(until) ? until + 'T23:59:59' : until) : undefined;
+  if (end && !Number.isFinite(end.getTime())) throw Error('I didn’t catch when the repeating event should stop.');
+  const base = repeat === 'biweekly' ? { frequency: 'weekly' as const, interval: 2 } : { frequency: repeat, interval: 1 };
+  return end ? { ...base, endDate: end } : base;
+}
