@@ -18,6 +18,9 @@ import {PageWatchCard} from './PageWatchCard';
 import {CouncilCard} from './CouncilCard';
 import {CommandCenterCard} from './CommandCenterCard';
 import {FilesModal} from './Files';
+import {FormsModal} from './Forms';
+import {RecallContactsModal} from './RecallContacts';
+import {CommsAndAutomationsModal} from './CommsAndAutomations';
 
 const LINK: Record<string, [string, string]> = {
   connected: ['Glasses connected', C.mint], connecting: ['Connecting…', C.amber], scanning: ['Looking for your glasses…', C.amber],
@@ -51,6 +54,9 @@ export default function Home({ go, section, onSection, talkBeside = false, compa
   const own = info.caps.dataLink; // G2: Alice's own data link; others: plain iPhone Bluetooth audio
   const [btName, setBtName] = React.useState<string | null>(null);
   const [filesOpen, setFilesOpen] = React.useState(false);
+  const [formsOpen, setFormsOpen] = React.useState(false);
+  const [contactsOpen, setContactsOpen] = React.useState(false);
+  const [commsOpen, setCommsOpen] = React.useState(false);
   const scroll = React.useRef<React.ComponentRef<typeof ScrollView>>(null);
   React.useEffect(() => {
     if (own) return;
@@ -68,6 +74,9 @@ export default function Home({ go, section, onSection, talkBeside = false, compa
     {title:'Memory',detail:'Review saved information',icon:'bookmark-outline',color:C.mint,run:()=>go('memory')},
     {title:'Media',detail:'Photos and videos',icon:'images-outline',color:C.pink,run:()=>go('media')},
     {title:'PC Files',detail:'Browse computer documents',icon:'folder-outline',color:C.lavender,run:()=>setFilesOpen(true)},
+    {title:'Forms',detail:'Templates & drafts',icon:'document-text-outline',color:C.cyan,run:()=>setFormsOpen(true)},
+    {title:'Recall Contacts',detail:'Private roster directory',icon:'people-outline',color:C.mint,run:()=>setContactsOpen(true)},
+    {title:'Comms & Phone',detail:'Emails & iOS routines',icon:'options-outline',color:C.amber,run:()=>setCommsOpen(true)},
   ];
   const connected = g.link === 'connected';
   const [warnedSince, setWarnedSince] = React.useState<number>();
@@ -200,6 +209,9 @@ export default function Home({ go, section, onSection, talkBeside = false, compa
       </Card>
       </View>
       <FilesModal visible={filesOpen} onClose={() => setFilesOpen(false)} />
+      <FormsModal visible={formsOpen} onClose={() => setFormsOpen(false)} />
+      <RecallContactsModal visible={contactsOpen} onClose={() => setContactsOpen(false)} />
+      <CommsAndAutomationsModal visible={commsOpen} onClose={() => setCommsOpen(false)} />
     </ScrollView>
   );
 }
