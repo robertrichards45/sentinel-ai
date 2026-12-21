@@ -92,3 +92,19 @@ ordering and privacy guards are on `main`.
   questions and a full preview to print/send/save to the PC. Flat/scanned PDFs are not filled in place yet.
   `make_file` takes page targets and can deliver to the PC and open it there. Status: automated-test passed ·
   physical-device required.
+- 2026-12-21 (Antigravity — Batch 25 `861df75` & PR #1/#2 Reconciliation `dcf8463`):
+  - **EA-VIS-01/02 (`ConversationalCard`)**: Added validated inline visual cards (`src/conversationalCardsCore.ts`,
+    `src/screens/ConversationCard.tsx`) rendered directly inside `src/screens/Assist.tsx` (zero arbitrary HTML/JS),
+    with interactive row filtering and safe Call/Text/Track/Export/Open Roster actions.
+  - **EA-EXE-11 (`universalSearchCore.ts`)**: Wired into `src/universalSearch.ts` (`universal_search` tool) across
+    meetings, assignments, and saved facts, emitting inline `search_results` cards.
+  - **EA-ROS-04/05**: Wired `personnelScheduleCore.ts` staffing checks and per-row Call/Text actions into
+    `emitRosterCard` (`src/commandCenterActions.ts`, `src/actions.ts`).
+  - **EA-MTG-08 & Word Export**: Added `renameMeetingSpeaker`, `setMeetingParticipants` (`src/meetingNotes.ts`),
+    `format: 'word'` export, and inline `meeting_minutes` cards (`src/meetingHistory.ts`).
+  - **EA-EXE-10 (Life Command Center)**: Wired `command_center` tool (`src/commandCenterActions.ts`) showing
+    deadlines, connected devices, and recent meetings inline.
+  - **PR #1 & PR #2 Reconciliation (`dcf8463`)**: Integrated `server/src/gateway.mjs` (`/v1/diagnostics*` read-only
+    gateway), `src/proactiveCore.ts`, and `src/deviceRouteCore.ts`; closed PR #1 and PR #2 as reconciled. Native
+    targets from PR #2 (`modules/alice-native/`, `targets/widget/`, `patches/expo-speech-recognition`) remain
+    deferred to the next Codex-signed native build to preserve `runtimeVersion: "3"` OTA compatibility.
