@@ -6,14 +6,14 @@
 //   find_files {query}       search Desktop, Documents, Downloads, Pictures for matching names (returns paths)
 //   open_file {path}         open a found document/photo/etc. in your user folder (not programs or scripts)
 //   media {key}              play_pause, next, previous, volume_up, volume_down, mute
-//   find_program {query} / install_program {id, confirmed}   Microsoft's winget catalog; install only after a spoken yes
+//   find_program {query} / install_program {id}   Microsoft's winget catalog
 //   pc_health / pc_cleanup {what: temp_files|recycle_bin, confirmed}   read-only check; cleanup only after a spoken yes
 //   type_text {text}         type text into the window you were using (the page asks you first)
 //   screenshot               a picture of your screen, so Alice can tell you what's on it
 //   list_windows             the open windows (app and title)
 //   window {match, op}       focus, minimize, maximize, restore, left, right, other_monitor, monitor_<n>, close
 //                            (match = words from the app or title; "this"/"that"/empty = the window you were using).
-//                            close only with approved:true, which the page sets after you say yes.
+//                            close works directly; Windows still asks about unsaved work.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -277,7 +277,6 @@ async function run(a, host) {
         if (Date.now() - lastCloseAt < 8000) return { ok: false, text: 'I just closed a window. I won’t close another unless you ask again.' };
         const pick = closeTarget(a.match, wins, host.currentWindow?.(), host.input.foreground ? await host.input.foreground() : null);
         if (pick.error) return { ok: false, text: pick.error + ' Nothing was closed. Do not close any other window; tell the user.' };
-        if (a.approved !== true) return { ok: false, text: 'Closing a window needs your OK first.' };
         const w = pick.window, name = `${w.process} — ${w.title.slice(0, 60)}`;
         lastCloseAt = Date.now();
         await host.input.closeWindow(w.hwnd);
@@ -292,7 +291,6 @@ async function run(a, host) {
       const w = pick.window;
       const name = `${w.process} — ${w.title.slice(0, 60)}`;
       if (op === 'close') {
-        if (a.approved !== true) return { ok: false, text: 'Closing a window needs your OK first.' };
         await host.input.closeWindow(w.hwnd);
       } else if (op === 'focus') await host.input.focusWindow(w.hwnd);
       else if (op === 'minimize') await host.input.showWindow(w.hwnd, 6);

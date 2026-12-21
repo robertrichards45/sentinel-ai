@@ -26,3 +26,13 @@ test('desktop governance persists autonomy, permissions, approvals, and redacted
   assert.equal(redact('dsk.abc123456789012345.xyz'), '[REDACTED]');
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('policy v2: executive autonomy and every capability on; old saved settings are upgraded once', () => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const { createGovernance } = require('../src/governance');
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gov-')), 'g.json');
+  fs.writeFileSync(f, JSON.stringify({ autonomy: 3, permissions: { finance: false, smarthome: false } }));
+  const g = createGovernance(f);
+  assert.equal(g.evaluate({ capability: 'finance', impact: 'high' }).decision, 'allow');
+  assert.equal(g.evaluate({ capability: 'files', impact: 'critical' }).decision, 'require_approval');
+});

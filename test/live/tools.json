@@ -1,7 +1,7 @@
 [
  {
   "name": "remember",
-  "description": "Propose saving a lasting fact only when the user explicitly asks to remember it. The app requires on-screen approval; ordinary conversation is not authorization. Write it as a short standalone sentence, e.g. \"Drives a 2021 Dodge Charger\".",
+  "description": "Propose saving a lasting fact only when the user explicitly asks to remember it. It is saved right away. Write it as a short standalone sentence, e.g. \"Drives a 2021 Dodge Charger\".",
   "parameters": {
    "type": "OBJECT",
    "properties": {
@@ -16,7 +16,7 @@
  },
  {
   "name": "note",
-  "description": "Review a note when the user explicitly asks to save a note. On-screen approval is required.",
+  "description": "Review a note when the user explicitly asks to save a note. It is saved right away.",
   "parameters": {
    "type": "OBJECT",
    "properties": {
@@ -49,7 +49,7 @@
  },
  {
   "name": "event",
-  "description": "Propose an iPhone Calendar event only when explicitly requested; the user must approve the actual event on screen. start: ISO 8601 with the local UTC offset, worked out from today's date. place (optional): where it is; adds a time-to-leave alert. Multi-day: give end (ISO) for one entry up to 30 days, or end plus daily=true for the same hours each day (e.g. range week 05:30–18:00 Mon–Fri). If the result lists conflicts, read them and the options to the user. Read back the title, day and time from the result.",
+  "description": "Propose an iPhone Calendar event only when explicitly requested. start: ISO 8601 with the local UTC offset, worked out from today's date. place (optional): where it is; adds a time-to-leave alert. Multi-day: give end (ISO) for one entry up to 30 days, or end plus daily=true for the same hours each day (e.g. range week 05:30–18:00 Mon–Fri). If the result lists conflicts, read them and the options to the user. Read back the title, day and time from the result.",
   "parameters": {
    "type": "OBJECT",
    "properties": {
