@@ -7,7 +7,7 @@ import { dirname } from 'node:path';
 const BUCKETS = [
   'memory', 'knowledgeGraph', 'assignments', 'preferences', 'projects', 'audit',
   'notes', 'workspaces', 'personnel', 'pronunciations', 'forms', 'commsDirectory',
-  'conversations', 'reminders', 'tasks', 'filesMeta', 'proactiveHistory',
+  'conversations', 'reminders', 'tasks', 'filesMeta', 'proactiveHistory', 'calendarDefaults',
 ];
 const MAX_ITEMS_PER_BUCKET = 2000;
 const SECRET_KEY_RE = /^(password|passwd|secret|token|apiKey|privateKey|credential|auth)$/i;
@@ -49,6 +49,7 @@ function emptyState() {
       tasks: [],
       filesMeta: [],
       proactiveHistory: [],
+      calendarDefaults: {},
     },
   };
 }
@@ -119,7 +120,7 @@ export function createSyncStore(file = '', nowFn = () => Date.now()) {
     for (const bucket of BUCKETS) {
       if (!(bucket in payload)) continue;
       const val = payload[bucket];
-      if (bucket === 'preferences' || bucket === 'commsDirectory') {
+      if (bucket === 'preferences' || bucket === 'commsDirectory' || bucket === 'calendarDefaults') {
         if (val && typeof val === 'object' && !Array.isArray(val)) {
           st.buckets[bucket] = { ...st.buckets[bucket], ...sanitizeSyncValue(val), _lastDevice: String(device).slice(0, 40), _updatedAt: ts };
           changed = true;
