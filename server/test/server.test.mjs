@@ -359,4 +359,7 @@ test('desktop page script is valid JavaScript and routes quick requests without 
   for (const code of scripts) assert.doesNotThrow(() => new Function(code), 'desktop page script must parse');
   assert.match(html, /needsWeb\(text\) \? 'general' : 'pc_fast'/);
   assert.match(html, /A quick request is never a task/);
+  assert.match(html, /\['make_document', 'Write a Word document in one go/);
+  assert.match(html, /DisplayAlerts=0;\$d=\$w\.Documents\.Open\(/);
+  assert.match(html, /if \(rt\.active\) rt\.wantReply = true/);
 });
