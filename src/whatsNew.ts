@@ -22,6 +22,7 @@ export const RELEASES: { version: string; date: string; items: string[] }[] = [
     '"Hey Alice" from other apps is more reliable: I start listening again by myself after a call, Siri, a video or a headphone change, instead of waiting for you to open me.',
     'Grab any file from your PC by voice from anywhere — describe it in your own words ("the report I wrote on turtles") and I search inside your documents too — or send a photo or file from your phone to your PC.',
     'Say "have Claude fix this" and the problem goes to Claude; ask me to add a feature to myself and Claude builds it. If Claude can\'t get to it, my own repair workflow on GitHub does. Ask "what happened with my report?" any time.',
+    'Home Screen and Lock Screen widget: today\'s shift (who\'s on, leave, what\'s next). Long-press your Home Screen → + → Alice. Tap it to open the roster.',
     'Activity log: everything I did for you, by day (Home → Activity log, or ask "what did you do today?").',
     'Shift help: "brief me for my shift" (who\'s on, leave, today\'s calendar, open items) and "write my end-of-shift report" (a Word report from today, you review, print or send).',
     'Leave and overtime tracking by voice: "I worked 4 hours overtime", "took 8 hours annual", "what\'s my leave balance?"',

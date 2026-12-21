@@ -15,7 +15,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [main]
+    branches: [main, alice/home-widget]  # TEMP: test the widget's signed TestFlight build before main
 
 permissions:
   contents: write

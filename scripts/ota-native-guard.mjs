@@ -26,7 +26,7 @@ export function nativeHash(){
  const config=structuredClone(JSON.parse(readFileSync('app.json','utf8')).expo);
  delete config.version;delete config.runtimeVersion;delete config.ios?.buildNumber;delete config.android?.versionCode;
  h.update('config '+JSON.stringify(config)+'\n');
- for(const f of [...files('modules'),...files('assets')])h.update(`file ${f} ${createHash('sha256').update(readFileSync(f)).digest('hex')}\n`);
+ for(const f of [...files('modules'),...files('assets'),...files('targets')])h.update(`file ${f} ${createHash('sha256').update(readFileSync(f)).digest('hex')}\n`);
  return h.digest('hex');
 }
 
