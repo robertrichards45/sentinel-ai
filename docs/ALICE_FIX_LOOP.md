@@ -14,7 +14,7 @@ A scheduled Claude task reads those lines from the Railway logs and ships fixes.
    Also look at `logs{service=alice-server level=error}` for crashes in the same window.
 2. Skip any id already in `docs/ALICE_REPORTS.md`.
 3. For each new report: reproduce in code, fix it, add a focused test. Follow AGENTS.md and
-   `docs/CODEX_MASTER_CONTEXT.md` rules if present, and the owner approval policy (only permanent actions ask;
+   `docs/CODEX_MASTER_CONTEXT.md` rules if present, `docs/INTEGRATION_SECURITY.md` (no credentials, connectors only), and the owner approval policy (only permanent actions ask;
    don't add prompts back).
 4. Run the CI checks (see `.github/workflows/ios-build.yml` test job, `npm test --prefix server`,
    `npm test --prefix desktop-app`). All must pass.
