@@ -69,6 +69,14 @@ test('syncStore merges cross-device buckets by updatedAt and tracks revisions', 
   assert.equal(pulled.buckets.memory.find((x) => x.id === 'f1').text, 'Prefers concise replies (updated)');
   assert.equal(pulled.buckets.preferences.autonomyLevel, 3);
   assert.equal(pulled.buckets.preferences.voice, 'marin');
+
+  // Secrets/passwords are stripped on sync
+  const p3 = store.push(id, {
+    memory: [{ id: 'f-sec', text: 'API sk-1234567890abcdefghijklmnop', password: 'do-not-store', updatedAt: 300 }],
+  }, 'desktop');
+  const secItem = p3.buckets.memory.find((x) => x.id === 'f-sec');
+  assert.equal(secItem.password, undefined);
+  assert.ok(secItem.text.includes('[REDACTED]'));
 });
 
 test('desktop device registry, revocation, and remote commands work cleanly', () => {

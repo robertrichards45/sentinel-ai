@@ -4,8 +4,28 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-const BUCKETS = ['memory', 'knowledgeGraph', 'assignments', 'preferences', 'projects', 'audit', 'notes', 'workspaces', 'personnel', 'pronunciations', 'forms', 'commsDirectory'];
+const BUCKETS = [
+  'memory', 'knowledgeGraph', 'assignments', 'preferences', 'projects', 'audit',
+  'notes', 'workspaces', 'personnel', 'pronunciations', 'forms', 'commsDirectory',
+  'conversations', 'reminders', 'tasks', 'filesMeta', 'proactiveHistory',
+];
 const MAX_ITEMS_PER_BUCKET = 2000;
+const SECRET_KEY_RE = /^(password|passwd|secret|token|apiKey|privateKey|credential|auth)$/i;
+const SECRET_VAL_RE = /\b(Bearer\s+[A-Za-z0-9._-]{12,}|sk-[A-Za-z0-9_-]{16,}|AIza[A-Za-z0-9_-]{20,}|dsk\.[A-Za-z0-9._-]{16,}|ghp_[A-Za-z0-9]{20,})\b/gi;
+
+function sanitizeSyncValue(val) {
+  if (typeof val === 'string') return val.replace(SECRET_VAL_RE, '[REDACTED]');
+  if (Array.isArray(val)) return val.map(sanitizeSyncValue);
+  if (val && typeof val === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(val)) {
+      if (SECRET_KEY_RE.test(k)) continue;
+      out[k] = sanitizeSyncValue(v);
+    }
+    return out;
+  }
+  return val;
+}
 
 function emptyState() {
   return {
@@ -24,6 +44,11 @@ function emptyState() {
       pronunciations: [],
       forms: [],
       commsDirectory: {},
+      conversations: [],
+      reminders: [],
+      tasks: [],
+      filesMeta: [],
+      proactiveHistory: [],
     },
   };
 }
@@ -35,11 +60,12 @@ function mergeArrayBucket(existing, incoming) {
   }
   for (const item of incoming) {
     if (!item || typeof item !== 'object' || typeof item.id !== 'string') continue;
-    const prev = map.get(item.id);
-    const prevTs = Number(prev?.updatedAt ?? prev?.created ?? 0);
-    const nextTs = Number(item.updatedAt ?? item.created ?? 0);
+    const cleanItem = sanitizeSyncValue(item);
+    const prev = map.get(cleanItem.id);
+    const prevTs = Number(prev?.deletedAt ?? prev?.updatedAt ?? prev?.created ?? 0);
+    const nextTs = Number(cleanItem.deletedAt ?? cleanItem.updatedAt ?? cleanItem.created ?? 0);
     if (!prev || nextTs >= prevTs) {
-      map.set(item.id, item);
+      map.set(cleanItem.id, cleanItem);
     }
   }
   return [...map.values()].slice(-MAX_ITEMS_PER_BUCKET);
@@ -95,7 +121,7 @@ export function createSyncStore(file = '', nowFn = () => Date.now()) {
       const val = payload[bucket];
       if (bucket === 'preferences' || bucket === 'commsDirectory') {
         if (val && typeof val === 'object' && !Array.isArray(val)) {
-          st.buckets[bucket] = { ...st.buckets[bucket], ...val, _lastDevice: String(device).slice(0, 40), _updatedAt: ts };
+          st.buckets[bucket] = { ...st.buckets[bucket], ...sanitizeSyncValue(val), _lastDevice: String(device).slice(0, 40), _updatedAt: ts };
           changed = true;
         }
       } else if (Array.isArray(val)) {
