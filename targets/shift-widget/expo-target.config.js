@@ -2,6 +2,7 @@
 /** @type {import('@bacons/apple-targets/app.plugin').ConfigFunction} */
 module.exports = (config) => ({
   type: 'widget',
+  bundleIdentifier: '.widget',
   name: 'AliceShiftWidget',
   displayName: 'Alice Shift',
   deploymentTarget: '17.0',
