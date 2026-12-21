@@ -17,7 +17,7 @@ export function localCommand(input:string):Action|null{
     ||/^(?:check|show|review) (?:my )?(?:local )?watchtower(?: alerts)?$/i.test(t)){
     const r=parseOffline(t);return r&&'action'in r?r.action:null;
   }
-  if(/^(?:show|read|check) (?:my )?(?:beyond\s*rep|rep\s*wrigh?t|rep\s*write) (?:status|plan|workout)$/i.test(t))return {type:'repwright_status'};
+  if(/^(?:show|read|check) (?:my )?(?:beyond\s*rep|rep\s*(?:wrigh?t|write|right)) (?:status|plan|workout)$/i.test(t))return {type:'repwright_status'};
   const open=t.match(/^open (.+)$/i);
   if(open&&(portalId(open[1])||['BeyondRep','BeyondRep Coach','PatrolAssist AI'].includes(appUrl(open[1])?.label??'')))return {type:'open_app',name:open[1]};
   if(/^track (?:an? |my )?assignment:\s*\S/i.test(t)){
