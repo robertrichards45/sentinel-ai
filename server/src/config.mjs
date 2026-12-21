@@ -52,7 +52,7 @@ export const config = {
     perInstallPerDay: Number(env.DAILY_LIMIT ?? 300),
     globalPerDay: Number(env.GLOBAL_DAILY_LIMIT ?? 5000),     // hard spend brake for the whole server
     registrationsPerIpPerDay: Number(env.REG_LIMIT_PER_IP ?? 10),
-    maxBodyBytes: Number(env.MAX_BODY_BYTES ?? 12_000_000),
+    maxBodyBytes: Number(env.MAX_BODY_BYTES ?? 72_000_000), // fits a 50 MB file as base64 from the desktop
   },
   allowProviderOverride: env.ALLOW_PROVIDER_OVERRIDE === 'true', // on only while benchmarking
   mock: env.MOCK_PROVIDERS === 'true',                             // tests: no real API calls

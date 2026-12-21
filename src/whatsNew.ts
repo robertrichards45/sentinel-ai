@@ -15,6 +15,17 @@ import {checkCodeUpdate,otaStatusText} from './otaUpdates';
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
   { version: '0.25.7', date: '2026-12-10', items: [
+    'Multi-day assignments: one entry up to 30 days, or the same hours every day (like a rifle range week). Conflicts now say exactly what clashes and offer options.',
+    'Move or cancel a whole multi-day assignment at once.',
+    'Repeating events and reminders on any schedule: every day, every 2 weeks, every 3 or 6 months, Mon/Wed/Fri, the 15th, the last day of the month, the second Tuesday, ending on a date or after a number of times.',
+    'I act right away and only ask before permanent things, like removing events or memory.',
+    '"Hey Alice" from other apps is more reliable: I start listening again by myself after a call, Siri, a video or a headphone change, instead of waiting for you to open me.',
+    'Grab any file from your PC by voice from anywhere — describe it in your own words ("the report I wrote on turtles") and I search inside your documents too — or send a photo or file from your phone to your PC.',
+    'Say "have Claude fix this" and the problem goes to Claude; ask me to add a feature to myself and Claude builds it. If Claude can\'t get to it, my own repair workflow on GitHub does. Ask "what happened with my report?" any time.',
+    'Say "show me my shift roster" for a full roster window: who is on, roles, leave from your calendar. Edit it right there, and approve or reject changes I suggest.',
+    'Fill out forms for you: fillable PDFs and Word forms, from a file you give me, Files, or your PC. I fill what I know, ask for the rest, then show you the finished form to print or send.',
+    'Write documents to a length ("a three-page paper on peacocks") and open them in Word on your PC if you ask.',
+    'Meeting notes: pause and resume, timestamped transcripts, minutes with decisions and action items (owners and deadlines), search past meetings, export or share them, and turn action items into assignments.',
     'Ask about a calendar event’s location, notes, recurrence, or attendee status when the calendar provides it.',
     'Save a list of names for your regular shift, a date-specific lineup, an RSVP list or any group.',
     'Live voice prepares the connection and microphone together, with short buffering to smooth uneven audio.',
@@ -139,10 +150,11 @@ export function checkUpdated(){return newsQueue(async()=>{
  const st=await readJson<SeenBuild>('version.json',{v:'',told:true});
  freshUpdate=installationNews(st,k,v,RELEASES,!!getSettings().glassesModel);
  if(!freshUpdate.length)freshUpdate=null;
- await writeJson('version.json',{v,key:k,told:!freshUpdate,pending:freshUpdate??[]});
+ const seen=RELEASES.find(r=>r.version===v)?.items??[];
+ await writeJson('version.json',{v,key:k,told:!freshUpdate,pending:freshUpdate??[],seen});
 });}
 export const pendingNews=()=>freshUpdate;
-export function markNewsTold(){return newsQueue(async()=>{if(!freshUpdate)return;await writeJson('version.json',{v:appVersion(),key:key(),told:true,pending:[]});freshUpdate=null;});}
+export function markNewsTold(){return newsQueue(async()=>{if(!freshUpdate)return;await writeJson('version.json',{v:appVersion(),key:key(),told:true,pending:[],seen:RELEASES.find(r=>r.version===appVersion())?.items??[]});freshUpdate=null;});}
 
 export function whatsNewText(): string {
   const r = RELEASES.find((x) => x.version === appVersion());

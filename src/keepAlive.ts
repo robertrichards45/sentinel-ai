@@ -17,6 +17,7 @@ let src: any = null;
 let startedAt = 0;
 let disabled = false;
 let isLiveOn: () => boolean = () => false;
+let offTimer: ReturnType<typeof setTimeout> | null = null;
 export const setLiveCheck = (f: () => boolean) => { isLiveOn = f; };
 
 function on() {
@@ -41,9 +42,16 @@ export function off() {
 export function wakeInterrupted() {
   if (ctx && Date.now() - startedAt < 5000) { disabled = true; off(); note('keepalive-disabled', {}); }
 }
+/** iOS ended an interruption (call, Siri, another app's audio): the keep-alive may be used again. */
+export function interruptionEnded() { disabled = false; updateKeepAlive(); }
 export function updateKeepAlive() {
   const want = getSettings().heyAlice && AppState.currentState !== 'active' && !isLiveOn() && !isDeepAsleep();
-  if (want) on(); else off();
+  if (offTimer) { clearTimeout(offTimer); offTimer = null; }
+  if (want) { on(); return; }
+  // Hand-off from "Hey Alice" to a conversation in the background: keep the session alive a moment longer so iOS
+  // never sees a gap with no audio (a gap lets it suspend Alice or refuse the microphone).
+  if (ctx && AppState.currentState !== 'active' && isLiveOn()) { offTimer = setTimeout(() => { offTimer = null; if (isLiveOn()) off(); }, 4000); return; }
+  off();
 }
 AppState.addEventListener('change', updateKeepAlive);
 onSettings(() => updateKeepAlive());

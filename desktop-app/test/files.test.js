@@ -41,3 +41,34 @@ test('files module enforces root boundaries, conflict policies, backups, and SHA
 
   fs.rmSync(tmp, { recursive: true, force: true });
 });
+
+test('searchFiles finds a file by words in its name anywhere under the roots, newest first', () => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const { searchFiles } = require('../src/files');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alice-search-'));
+  fs.mkdirSync(path.join(dir, 'a', 'b', 'node_modules'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'a', 'b', 'Rifle Range Roster.xlsx'), 'x');
+  fs.writeFileSync(path.join(dir, 'a', 'b', 'node_modules', 'rifle range.js'), 'x');
+  fs.writeFileSync(path.join(dir, 'notes.txt'), 'x');
+  const r = searchFiles('rifle range', [{ name: 'T', path: dir }]);
+  assert.equal(r.items.length, 1);
+  assert.equal(r.items[0].name, 'Rifle Range Roster.xlsx');
+  assert.throws(() => searchFiles('', [{ name: 'T', path: dir }]));
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('search by description: filler dropped, plurals folded, synonyms count, partial names match', async () => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const { searchSmart, keywords } = require('../src/files');
+  assert.deepEqual(keywords('that book report I wrote on turtles').words, ['book', 'report', 'turtle']);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alice-smart-'));
+  fs.mkdirSync(path.join(dir, 'school'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'school', 'Turtle book paper final.docx'), 'x');
+  fs.writeFileSync(path.join(dir, 'school', 'turtles.jpg'), 'x');
+  fs.writeFileSync(path.join(dir, 'grocery list.txt'), 'x');
+  const r = await searchSmart('that book report I wrote on turtles', [{ name: 'T', path: dir }]);
+  assert.equal(r.items[0].name, 'Turtle book paper final.docx', 'paper counts as report; turtles = turtle');
+  assert.ok(!r.items.some((i) => i.name === 'grocery list.txt'));
+  await assert.rejects(searchSmart('the one I made', [{ name: 'T', path: dir }]));
+  fs.rmSync(dir, { recursive: true, force: true });
+});

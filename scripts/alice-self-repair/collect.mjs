@@ -1,0 +1,29 @@
+// Collects Robert's open reports that Claude (the default fixer) has not handled yet, and writes the work file.
+import { readFileSync, writeFileSync, mkdirSync, appendFileSync } from 'node:fs';
+import { server } from './oidc.mjs';
+
+const minAge = Number(process.env.MIN_AGE_HOURS ?? 6);
+const ledger = (() => { try { return readFileSync('docs/ALICE_REPORTS.md', 'utf8'); } catch { return ''; } })();
+const manual = (process.env.MANUAL_REQUEST || '').trim();
+let open = [];
+try { open = (await server('/v1/owner/reports?minAgeHours=' + (manual ? 0 : minAge))).reports || []; }
+catch (e) { console.log('Could not read reports: ' + e.message); if (!manual) { appendFileSync(process.env.GITHUB_OUTPUT, 'count=0\n'); process.exit(0); } }
+const work = [];
+for (const r of open) {
+  if (ledger.includes(r.id)) { await server('/v1/owner/reports/mark', { method: 'POST', body: JSON.stringify({ id: r.id, status: 'fixed', by: 'claude', note: 'Handled by Claude (see docs/ALICE_REPORTS.md).' }) }).catch(() => {}); continue; }
+  work.push(r);
+}
+const items = work.slice(0, 3); // a few per run keeps changes reviewable
+if (manual) items.unshift({ id: 'MANUAL-' + (process.env.GITHUB_RUN_ID || 'run'), kind: 'request', text: manual, at: new Date().toISOString() });
+mkdirSync('.alice', { recursive: true });
+writeFileSync('.alice/work.json', JSON.stringify(items, null, 2));
+const prompt = readFileSync('.github/codex/prompts/alice-self-repair.md', 'utf8') + '\n\n## Work for this run\n\n' + items.map((r) => `- ${r.id} (${r.kind || 'problem'}, ${r.at}${r.area ? ', area ' + r.area : ''}): ${r.text}`).join('\n') + '\n';
+writeFileSync('.alice/prompt.md', prompt);
+for (const r of items) if (!r.id.startsWith('MANUAL')) await server('/v1/owner/reports/mark', { method: 'POST', body: JSON.stringify({ id: r.id, status: 'in_progress', by: 'alice-self-repair' }) }).catch(() => {});
+// The repair agent borrows the server's OpenAI key through a 2-hour session token (the key itself stays on Railway).
+if (items.length) {
+  try { const sess = await server('/v1/owner/reports/session', { method: 'POST', body: '{}' }); console.log('::add-mask::' + sess.token); appendFileSync(process.env.GITHUB_OUTPUT, `session=${sess.token}\n`); }
+  catch (e) { console.log('::error::Could not open a repair session on the Alice server: ' + e.message); appendFileSync(process.env.GITHUB_OUTPUT, 'count=0\n'); process.exit(0); }
+}
+appendFileSync(process.env.GITHUB_OUTPUT, `count=${items.length}\n`);
+console.log(`${items.length} item(s) to work on.`);

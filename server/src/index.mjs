@@ -12,6 +12,9 @@
 //   GET  /v1/status       (token) -> today's usage + routing (no secrets)
 //   GET  /ota/manifest    Expo Updates protocol: newest code update for the phone's runtime (see ota.mjs)
 //   /desktop, /desktop/*, /v1/desktop/*   Desktop Alice: throw Alice from the iPhone onto a computer (see desktop.mjs)
+import { createReportStore } from './reportStore.mjs';
+import { verifyGithubOidc } from './githubOidc.mjs';
+import { createRepairSessions } from './repairSessions.mjs';
 import { createServer } from 'node:http';
 import {ownerAuthorized} from './ownerDevelopment.mjs';
 import {developmentQueue} from './developmentQueue.mjs';
@@ -72,6 +75,8 @@ async function withFailover(name, fn) {
   }
 }
 
+const reports = createReportStore();
+const repairSessions = createRepairSessions();
 export function route(mode, override) {
   const supported=n=>typeof n==='string'&&Object.hasOwn(PROVIDERS,n);
   const configured=Object.hasOwn(config.routes,mode)?config.routes[mode]:config.routes.default;
@@ -227,6 +232,38 @@ export const server = createServer(async (req, res) => {
       return send(res, 200, issueToken(clean(b.installId, 64)));
     }
 
+    // The repair workflow's model calls: forwarded to OpenAI with the server's key (the key never leaves Railway).
+    if (req.method === 'POST' && url.pathname === '/v1/owner/openai/responses') {
+      if (!repairSessions.use(req.headers.authorization)) return send(res, 403, { error: 'Repair session required.' });
+      if (!process.env.OPENAI_API_KEY) return send(res, 503, { error: 'OpenAI is not configured on the server.' });
+      const raw = await new Promise((ok, fail) => { const parts = []; let n = 0; req.on('data', (c) => { n += c.length; if (n > 20_000_000) { fail(Object.assign(new Error('Request too large'), { status: 413 })); req.destroy(); } else parts.push(c); }); req.on('end', () => ok(Buffer.concat(parts))); req.on('error', fail); });
+      const up = await fetch('https://api.openai.com/v1/responses', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + process.env.OPENAI_API_KEY, ...(req.headers.accept ? { Accept: String(req.headers.accept) } : {}) }, body: raw });
+      res.writeHead(up.status, { 'Content-Type': up.headers.get('content-type') || 'application/json', 'Cache-Control': 'no-cache' });
+      if (!up.body) return res.end();
+      for await (const chunk of up.body) res.write(chunk);
+      return res.end();
+    }
+
+    // Alice's own repair workflow (GitHub Actions in robertrichards45/sentinel-ai, main) proves itself with GitHub OIDC.
+    if (url.pathname.startsWith('/v1/owner/reports')) {
+      const who = await verifyGithubOidc(req.headers.authorization, { repository: 'robertrichards45/sentinel-ai', audience: 'alice-server' }).catch(() => null);
+      if (!who) return send(res, 403, { error: 'Repository identity required.' });
+      if (!take('owner-reports', 500)) return send(res, 429, { error: 'Report request limit reached.' });
+      if (req.method === 'POST' && url.pathname === '/v1/owner/reports/session') {
+        const sess = repairSessions.issue();
+        return sess ? send(res, 200, sess) : send(res, 429, { error: 'Repair session limit reached for today.' });
+      }
+      if (req.method === 'GET' && url.pathname === '/v1/owner/reports') {
+        const hours = Math.min(168, Math.max(0, Number(url.searchParams.get('minAgeHours') ?? 0) || 0));
+        return send(res, 200, { durable: reports.durable, reports: reports.open(hours * 3600_000) });
+      }
+      if (req.method === 'POST' && url.pathname === '/v1/owner/reports/mark') {
+        const b = await body(req); const r = reports.mark(clean(b.id, 40), clean(b.status, 20), clean(b.by, 40) || 'alice-self-fix', clean(b.note, 500));
+        return r ? send(res, 200, r) : send(res, 400, { error: 'Unknown report or status.' });
+      }
+      return send(res, 404, { error: 'Unknown report operation.' });
+    }
+
     // Owner development is isolated from ordinary install authentication.
     if(url.pathname.startsWith('/v1/owner/development/')){
       if(!ownerAuthorized(req.headers.authorization))return send(res,403,{error:'Owner authorization required.'});
@@ -294,7 +331,7 @@ export const server = createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/v1/desktop/command') {
       if (!take('dcmd:' + installId, 120)) return send(res, 429, { error: 'Too many remote commands today.' });
       const b = await body(req);
-      const r = sendRemoteCommand(installId, b.command);
+      const r = sendRemoteCommand(installId, b.command, Date.now(), b.path);
       return r.ok ? send(res, 200, r) : send(res, 400, { error: r.error });
     }
     if (req.method === 'GET' && url.pathname === '/v1/desktop/command-result') {
@@ -343,6 +380,22 @@ export const server = createServer(async (req, res) => {
     if(req.method==='POST'&&url.pathname==='/v1/usage'){
       if(!take('usage-query:'+installId,120))return send(res,429,{error:'Usage refresh limit reached for today.'});
       return send(res,200,installUsage(installId));
+    }
+
+    // A problem the owner asked Alice to report, in his words. Printed as ALICE_REPORT so the scheduled Claude fixer
+    // (docs/ALICE_FIX_LOOP.md) can read it from the Railway logs, fix the code and ship it.
+    if (req.method === 'POST' && url.pathname === '/v1/report') {
+      if (!take('report:' + installId, 50)) return send(res, 429, { error: 'Report limit reached for today.' });
+      const b = await body(req);
+      const text = clean(b.text, 1000).trim();
+      if (!text) return send(res, 400, { error: 'Describe the problem.' });
+      const rec = reports.add({ kind: b.kind === 'feature' ? 'feature' : 'problem', text, area: clean(b.area, 40) || 'general', app: clean(b.app, 40), device: desktopId ? 'desktop' : 'phone' });
+      console.log('ALICE_REPORT ' + JSON.stringify(rec));
+      return send(res, 200, { ok: true, id: rec.id });
+    }
+    if (req.method === 'GET' && url.pathname === '/v1/report') {
+      const r = reports.get(clean(url.searchParams.get('id'), 40));
+      return r ? send(res, 200, { id: r.id, status: r.status, by: r.by ?? '', note: r.note ?? '', kind: r.kind }) : send(res, 404, { error: 'No such report.' });
     }
 
     // Diagnostic diary from the app: events only (no conversation text), printed to the server log.

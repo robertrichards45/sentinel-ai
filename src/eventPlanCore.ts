@@ -95,3 +95,14 @@ export function conflictReport(evals: SlotEvaluation[], title: string): Conflict
   const message = `I didn't add ${title}. Conflict${lines.length > 1 ? 's' : ''}:\n${lines.join('\n')}\nOptions: ${alternatives.join(' · ')}.`;
   return { blocked, clearSlots, alternatives, message };
 }
+
+/** Days to shift a whole series: explicit shiftDays wins, else the gap from the first entry's day to newStart (YYYY-MM-DD). */
+export function seriesShiftDays(firstStart: Date, opts: { shiftDays?: number; newStart?: string }): number | null {
+  if (Number.isInteger(opts.shiftDays) && opts.shiftDays !== 0 && Math.abs(opts.shiftDays!) <= 366) return opts.shiftDays!;
+  if (!opts.newStart || !/^\d{4}-\d{2}-\d{2}$/.test(opts.newStart)) return null;
+  const [y, m, d] = opts.newStart.split('-').map(Number);
+  const target = new Date(y, m - 1, d), first = new Date(firstStart.getFullYear(), firstStart.getMonth(), firstStart.getDate());
+  const days = Math.round((target.getTime() - first.getTime()) / 86400000);
+  return days !== 0 && Math.abs(days) <= 366 ? days : null;
+}
+export const shiftDate = (d: Date, days: number) => { const x = new Date(d); x.setDate(x.getDate() + days); return x; };

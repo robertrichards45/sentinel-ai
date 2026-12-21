@@ -339,8 +339,8 @@ export function revokeDesktopDevice(installId, now = Date.now()) {
   return { ok: true, revokedAt: now };
 }
 
-const ALLOWED_REMOTE_CMDS = new Set(['screenshot', 'emergency_stop', 'status']);
-export function sendRemoteCommand(installId, command, now = Date.now()) {
+const ALLOWED_REMOTE_CMDS = new Set(['screenshot', 'emergency_stop', 'status', 'open_file']);
+export function sendRemoteCommand(installId, command, now = Date.now(), path = '') {
   sweep(now);
   const cmd = cleanText(command, 40).trim();
   if (!ALLOWED_REMOTE_CMDS.has(cmd)) return { ok: false, error: 'Unsupported remote command.' };
@@ -348,7 +348,8 @@ export function sendRemoteCommand(installId, command, now = Date.now()) {
   if (!boxes.has(installId)) return { ok: false, error: 'Your computer companion is not currently connected. It reconnects automatically when powered on and online.' };
   const b = box(installId);
   const cmdId = randomBytes(8).toString('hex');
-  b.events.push({ id: b.nextId++, kind: 'command', cmdId, command: cmd, at: now });
+  if (cmd === 'open_file' && !cleanText(path, 500).trim()) return { ok: false, error: 'Open which file?' };
+  b.events.push({ id: b.nextId++, kind: 'command', cmdId, command: cmd, at: now, ...(cmd === 'open_file' ? { path: cleanText(path, 500) } : {}) });
   b.events = b.events.slice(-10);
   const delivered = b.waiters.size;
   for (const w of [...b.waiters]) finish(b, w);

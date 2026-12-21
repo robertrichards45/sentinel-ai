@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('aliceHost', {
   governanceResolve: (id, decision) => ipcRenderer.invoke('alice:governance-resolve', { id, decision }),
   filesRoots: () => ipcRenderer.invoke('alice:files-roots'),
   filesList: (dirPath, opts) => ipcRenderer.invoke('alice:files-list', dirPath, opts),
+  filesSearch: (query) => ipcRenderer.invoke('alice:files-search', query),
   filesHash: (filePath) => ipcRenderer.invoke('alice:files-hash', filePath),
   filesRead: (filePath) => ipcRenderer.invoke('alice:files-read', filePath),
   filesWrite: (destPath, base64, conflictPolicy) => ipcRenderer.invoke('alice:files-write', destPath, base64, conflictPolicy),

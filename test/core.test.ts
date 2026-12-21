@@ -662,6 +662,8 @@ check('English is not Spanish', !looksSpanish("Sure, what do you want me to do n
   check('typed local assignment list bypasses model',localCommand('Hey Alice, show my assignments')?.type==='assignment_list');
   check('typed local Watchtower review bypasses model',localCommand('check my Watchtower')?.type==='watch_review');
   check('BeyondRep brand resolves existing read-only adapter',localCommand('show my BeyondRep status')?.type==='repwright_status');
+  check('BeyondRep spoken and legacy aliases resolve the same status', ['BeyondRep','Beyond Rep','Repwright','Rep Wright','Rep Write','Rep Right'].every(name=>localCommand('show my '+name+' status')?.type==='repwright_status'));
+  check('BeyondRep legacy launch uses canonical display label', ['Repwright','Rep Wright','Rep Write','Rep Right','Beyond Rep'].every(name=>appUrl(name)?.label==='BeyondRep'));
   const tracked=localCommand('track assignment: Call office');
   check('explicit local create preserves title',tracked?.type==='assignment_create'&&tracked.title==='Call office');
   check('local router does not intercept ambiguous or external actions',['what does assignment mean','do not complete assignment: Call office','call Mom','send an email','track assignment Call office','show my assignments then email them'].every(x=>localCommand(x)===null));
@@ -1125,4 +1127,9 @@ check('negative repair requests do not execute',repairCommand("don't fix yoursel
  check('failed repair count survives restart',reopened.snapshot()[0]?.failures===1);
  reopened.restore([{component:'unknown',outcome:'verified',attempts:1,failures:0,last:5000,next:6000}],5000);
  check('invalid saved repair components ignored',reopened.snapshot().length===1);
+}
+{
+ const v='0.25.7',releases=[{version:v,items:['Old feature','Fixed: calendar']}];
+ const r=installationNews({v,key:'a',told:true,seen:['Old feature']},'b',v,releases,true);
+ check('OTA at same version announces only newly added release lines',r.length===1&&r[0]==='Fixed: calendar');
 }

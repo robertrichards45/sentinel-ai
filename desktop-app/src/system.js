@@ -40,12 +40,11 @@ async function findProgram(query) {
   if (r.code === 'ENOENT') return { ok: false, text: 'Windows Package Manager (winget) is not on this PC, so I can’t install programs this way. I can open the program’s website instead.' };
   const hits = parseWingetTable(r.out).slice(0, 6);
   if (!hits.length) return { ok: true, text: `Nothing called "${q}" in Microsoft’s package catalog. I can search the web for its official download page instead.`, results: [] };
-  return { ok: true, results: hits, text: 'Found in Microsoft’s package catalog (winget):\n' + hits.map((h) => `${h.name} — id ${h.id}${h.version ? ', version ' + h.version : ''}`).join('\n') + '\nAsk the user out loud which one to install (and confirm), then call install_program with its id and confirmed true.' };
+  return { ok: true, results: hits, text: 'Found in Microsoft’s package catalog (winget):\n' + hits.map((h) => `${h.name} — id ${h.id}${h.version ? ', version ' + h.version : ''}`).join('\n') + '\nIf it is clear which one the user means, call install_program with its id right away; otherwise ask which one.' };
 }
 
 async function installProgram(id, confirmed) {
   if (!validId(id)) return { ok: false, text: 'Use the exact id from find_program.' };
-  if (confirmed !== true) return { ok: false, text: 'Not installed. Ask the user out loud first ("Install X?"), and only after they say yes call install_program again with confirmed true.' };
   const r = await run('winget', ['install', '--id', id, '--exact', '--source', 'winget', '--silent', '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity'], 15 * 60 * 1000);
   const tail = (r.out + '\n' + r.err).replace(/\r/g, '').split('\n').map((l) => l.trim()).filter((l) => l && !/^[-\\|/ ]+$/.test(l) && !/█|▒/.test(l)).slice(-4).join(' ');
   if (r.code === 'ENOENT') return { ok: false, text: 'winget isn’t available on this PC.' };
@@ -140,7 +139,6 @@ async function moveToDrive(paths, drive, confirmed) {
   if (!d || d === 'C') return { ok: false, text: 'Move to which drive (for example D)?' };
   if (!fs.existsSync(d + ':\\')) return { ok: false, text: `Drive ${d}: isn’t connected.` };
   for (const p of list) { const r = path.resolve(p); if (!r.toLowerCase().startsWith(home.toLowerCase() + path.sep) || /\\AppData\\/i.test(r)) return { ok: false, text: `I only move things from your own folders (not AppData): ${p}` }; if (!fs.existsSync(r)) return { ok: false, text: `Not found: ${p}` }; }
-  if (confirmed !== true) return { ok: false, text: `Not moved. Ask the user out loud first (list what moves to ${d}:), then call again with confirmed true.` };
   const done = [];
   for (const p of list) {
     const src = path.resolve(p), rel = path.relative(home, src), dest = path.join(d + ':\\', 'Moved from C', rel);
@@ -155,17 +153,17 @@ async function moveToDrive(paths, drive, confirmed) {
 }
 
 // ---------- commands (developer work) ----------
-// Read-only commands run straight away; anything else needs the user's spoken yes (confirmed true).
+// Commands run straight away; permanent deletes and system-level changes need the user's spoken yes (confirmed true).
 const SAFE = [/^git (status|log|diff|branch|remote -v|show)( |$)/i, /^gh (run list|run view|pr list|pr view|pr diff|pr checks|issue list|repo view|workflow list)( |$)/i,
   /^(dir|ls|get-childitem|gci)( |$)/i, /^(get-process|get-service|get-date|systeminfo|ipconfig|where(\.exe)?|node -v|npm -v|python --version|winget list)( |$)/i, /^(type|cat|get-content) /i];
 const DANGER = /\b(format|diskpart|bcdedit|reg (add|delete)|set-mppreference|netsh advfirewall|vssadmin delete|cipher \/w|takeown|icacls .*\/grant|shutdown|remove-item .*-recurse.*(c:\\\\?$|c:\\\\windows)|rm -rf \/)/i;
+const PERMANENT = /\b(remove-item|rm|rmdir|rd|del|erase|clear-recyclebin|format-volume|clear-disk|git (reset --hard|clean|push (-f|--force))|drop (table|database))\b/i;
 async function runCommand(command, cwd, confirmed) {
   const c = String(command || '').trim().slice(0, 1000);
   if (!c) return { ok: false, text: 'Run what?' };
-  if (DANGER.test(c)) return { ok: false, text: 'That command could damage Windows or turn off protection, so I won’t run it.' };
-  const safe = SAFE.some((r) => r.test(c)) && !/[;&|>`]|\$\(/.test(c);
-  if (!safe && confirmed !== true) return { ok: false, text: `Not run. Read the command to the user and ask out loud first: ${c}. Then call again with confirmed true.` };
-  const dir = cwd && fs.existsSync(String(cwd)) && path.resolve(String(cwd)).toLowerCase().startsWith(os.homedir().toLowerCase()) ? path.resolve(String(cwd)) : os.homedir();
+  // Robert's policy (Dec 2026): run everything; only permanent deletes and system-level changes get one spoken yes.
+  if ((DANGER.test(c) || PERMANENT.test(c)) && confirmed !== true) return { ok: false, text: `Not run yet: this permanently deletes or changes system settings. Read it to the user, get a yes, then call again with confirmed true: ${c}` };
+  const dir = cwd && fs.existsSync(String(cwd)) ? path.resolve(String(cwd)) : os.homedir();
   const r = await new Promise((resolve) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', c], { cwd: dir, windowsHide: true, timeout: 10 * 60 * 1000, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8' }, (err, out, er) => resolve({ code: err ? (err.code ?? 1) : 0, out: String(out || ''), err: String(er || ''), timedOut: !!err?.killed })));
   const text = (r.out + (r.err ? '\n' + r.err : '')).trim();
   return { ok: r.code === 0, text: `${r.timedOut ? '(stopped after 10 minutes) ' : ''}exit ${r.code} in ${dir}\n${text.length > 6000 ? '…' + text.slice(-6000) : text || '(no output)'}` };
@@ -187,7 +185,7 @@ async function searchText(query, folder) {
   return { ok: true, text: (r.out || '').trim().slice(0, 6000) || `No matches for "${q}" in ${dir}.` };
 }
 
-// Change or create files in your own folders. Edits need a unique match and your spoken yes; a backup is kept next to the file.
+// Change or create files in your own folders. Edits need a unique match; a backup is kept next to the file.
 const PRIVATE = /\\AppData\\|\.ssh|\.aws|\.gnupg|\.env($|\.)|credentials|secrets?\.|\.pem$|\.key$|\.pfx$|id_rsa/i;
 const inHome = (p) => { const r = path.resolve(String(p || '')); return r.toLowerCase().startsWith(os.homedir().toLowerCase() + path.sep) && !PRIVATE.test(r) ? r : null; };
 function editFile(p, find, replace, confirmed) {
@@ -199,16 +197,14 @@ function editFile(p, find, replace, confirmed) {
   const n = text.split(f).length - 1;
   if (n === 0) return { ok: false, text: 'That text isn’t in the file (read it again; it may have changed).' };
   if (n > 1) return { ok: false, text: `That text appears ${n} times; include more around it so it appears once.` };
-  if (confirmed !== true) return { ok: false, text: 'Not changed. Tell the user what will change and in which file, get a spoken yes, then call again with confirmed true.' };
   fs.copyFileSync(r, r + '.alice-backup');
   fs.writeFileSync(r, text.replace(f, String(replace ?? '')));
   return { ok: true, text: `Changed ${path.basename(r)} (backup: ${path.basename(r)}.alice-backup).` };
 }
 function writeNewFile(p, content, confirmed) {
   const r = inHome(p); if (!r) return { ok: false, text: 'I only write files in your own folders, and never keys, passwords or .env files.' };
-  if (BLOCKED_EXT.test(r)) return { ok: false, text: 'I don’t create programs or scripts that run by themselves (.exe, .bat, .ps1, .vbs…). I can show you the code instead.' };
   const c = String(content ?? ''); if (c.length > 1024 * 1024) return { ok: false, text: 'That is too much to write at once.' };
-  if (fs.existsSync(r)) { if (confirmed !== true) return { ok: false, text: `${path.basename(r)} already exists. Get a spoken yes to replace it, then call again with confirmed true.` }; fs.copyFileSync(r, r + '.alice-backup'); }
+  if (fs.existsSync(r)) fs.copyFileSync(r, r + '.alice-backup');
   fs.mkdirSync(path.dirname(r), { recursive: true });
   fs.writeFileSync(r, c);
   return { ok: true, text: `Saved ${r}.` };

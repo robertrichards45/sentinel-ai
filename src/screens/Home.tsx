@@ -12,6 +12,7 @@ import type { Tab } from '../../App';
 import { TodayCard } from './TodayCard';
 import { AssignmentCard } from './AssignmentCard';
 import { RosterCard } from './RosterCard';
+import { openShiftRoster } from './ShiftRoster';
 import { NamesCard } from './NamesCard';
 import { WatchtowerCard } from './WatchtowerCard';
 import {PageWatchCard} from './PageWatchCard';
@@ -155,6 +156,7 @@ export default function Home({ go, section, onSection, talkBeside = false, compa
         <CommandCenterCard />
         <AssignmentCard />
         <NamesCard />
+        <Btn title="Shift roster" icon="people-outline" onPress={() => openShiftRoster()} />
         <RosterCard />
       </View>
       <View style={{ display: section === 'tools' ? 'flex' : 'none', gap: 16 }}>

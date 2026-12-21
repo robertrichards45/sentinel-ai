@@ -139,3 +139,5 @@ check('daily review invalid hour rejected',!validReview({...schedule,hour:24}));
 check('all logged audio activation errors defer recovery', ['Session activation failed','OSStatus error 560557684','com.apple.coreaudio.avfaudio error 2003329396','[InsufficientPriority] Failed to activate audio session, code: 561017449'].every(message=>activationBlocked({error:'audio-capture',message})));
 check('ordinary recognition and network errors do not trigger activation restriction', !activationBlocked({error:'network',message:'Session activation failed'})&&!activationBlocked({error:'no-speech'}));
 check('wake recovery delay increases and is bounded', wakeRecoveryDelay(1)===5000&&wakeRecoveryDelay(2)===10000&&wakeRecoveryDelay(100)===300000);
+import { backgroundRetryDelay } from '../src/wakeWordCore';
+check('background mic retries back off from 5 s to at most a minute', backgroundRetryDelay(1)===5000&&backgroundRetryDelay(2)===10000&&backgroundRetryDelay(5)===60000&&backgroundRetryDelay(20)===60000);

@@ -348,6 +348,24 @@
     if (!session) { show('chat', true); show('ask', true); $('stage').className = 'away';
       status(host ? 'Ready. Throw Alice here from your iPhone, or just talk to her.' : 'Ready. Swipe up on Alice’s orb on your iPhone to throw her here.'); }
   }
+  // Whole-PC name search for older desktop builds without filesSearch: walk the roots through filesList, bounded.
+  async function searchByWalking(query) {
+    const STOP = /^(a|an|the|my|me|i|that|this|file|document|wrote|written|made|from|for|of|on|in|about|with|and|it|find|get|send|need|want)$/;
+    const stem = (w) => w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w;
+    const words = String(query).toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter((w) => w.length > 1 && !STOP.test(w)).map(stem), hits = [], deadline = Date.now() + 12000;
+    const queue = (await host.filesRoots()).map((r) => r.path); let n = 0;
+    while (queue.length && Date.now() < deadline && n < 3000) {
+      const dir = queue.shift(); n++;
+      let l; try { l = await host.filesList(dir, {}); } catch { continue; }
+      for (const it of l.items || []) {
+        if (it.isDir) { if (!/^(node_modules|\.git|AppData|dist|build)$/i.test(it.name)) queue.push(it.path); }
+        else { const n = it.name.toLowerCase(); const sc = words.filter((w) => n.includes(w)).length; if (words.length && sc * 2 >= words.length) hits.push({ ...it, score: sc }); }
+      }
+    }
+    hits.sort((a, b) => b.score - a.score || b.modifiedAt - a.modifiedAt);
+    return { query, items: hits.slice(0, 25), partial: Date.now() >= deadline };
+  }
+
   async function poll() {
     if (polling) return; polling = true;
     const recentOps = new Map();
@@ -381,6 +399,7 @@
             try {
               if (e.command === 'emergency_stop') { haltEverything(); res = { cmdId: e.cmdId, ok: true, text: 'All desktop tasks and voice stopped.' }; }
               else if (e.command === 'status') { res = { cmdId: e.cmdId, ok: true, text: describeTasks() }; }
+              else if (e.command === 'open_file' && e.path && host) { const r = await host.act({ type: 'open_file', path: e.path }); res = { cmdId: e.cmdId, ok: !!r?.ok, text: r?.text || 'Opened.' }; }
               else if (e.command === 'screenshot' && host) {
                 const shot = await host.act({ type: 'screenshot' });
                 res = { cmdId: e.cmdId, ok: !!shot?.ok, text: shot?.text || 'Failed', imageBase64: shot?.imageBase64 };
@@ -396,6 +415,7 @@
             let result = { ok: false, error: 'Unsupported file operation.' };
             try {
               if (e.op === 'roots') result = { ok: true, roots: await host.filesRoots() };
+              else if (e.op === 'search' && !e.path && e.query) result = host.filesSearch ? { ok: true, ...(await host.filesSearch(e.query)) } : (host.filesList ? { ok: true, ...(await host.filesList('', { query: e.query || '', recursive: true, includeContents: e.includeContents !== false })) } : { ok: true, ...(await searchByWalking(e.query)) });
               else if (e.op === 'search') result = { ok: true, ...(await host.filesList(e.path || '', { query: e.query || '', recursive: true, includeContents: e.includeContents !== false })) };
               else if (e.op === 'list') result = { ok: true, ...(await host.filesList(e.path, { query: e.query || '', recursive: false })) };
               else if (e.op === 'download' && e.path) result = { ok: true, ...(await host.filesRead(e.path)) };

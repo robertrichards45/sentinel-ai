@@ -1,3 +1,4 @@
+import { specFrom, type RepeatSpec } from './recurrenceCore';
 import {validStyle,validLength,type ResponseStyle,type ResponseLength} from './responseStyleCore';
 /**
  * Structured actions the assistant may request. The model returns JSON; this file
@@ -25,16 +26,24 @@ export type Action =
   | { type: 'computer_task'; goal: string }
   | { type: 'computer_status' }
   | { type: 'pc_file_search'; query: string; path?: string }
+  | { type: 'pc_file'; query?: string; path?: string; choice?: number }
+  | { type: 'show_roster'; date?: string; roster?: string; proposals?: unknown }
+  | { type: 'fill_form'; action: 'start' | 'answer' | 'skip' | 'review' | 'finish'; source?: 'attachment' | 'pick' | 'pc'; query?: string; text?: string; saveTo?: 'phone' | 'pc'; folder?: string }
+  | { type: 'develop'; request: string }
+  | { type: 'report_status'; id?: string }
+  | { type: 'pc_send'; source: 'latest_photo' | 'photo' | 'file'; folder?: string }
   | { type: 'repwright_status' }
   | { type: 'assignment_update'; ref:string; status?:AssignmentStatus; due?:string|null; followUp?:string|null; nextStep?:string; priority?:AssignmentPriority; dependsOn?:string[] }
   | { type: 'remember'; fact: string }
   | { type: 'forget'; match: string }
   | { type: 'note'; text: string }
-  | { type: 'reminder'; title: string; due?: string }
-  | { type: 'event'; title: string; start: string; durationMin: number; place?: string; end?: string; daily?: boolean }
+  | { type: 'reminder'; title: string; due?: string; repeatSpec?: RepeatSpec }
+  | { type: 'event'; title: string; start: string; durationMin: number; place?: string; end?: string; daily?: boolean; repeatSpec?: RepeatSpec }
+  | { type: 'calendar_series'; title: string; from: string; through?: string; op: 'move' | 'remove'; shiftDays?: number; newStart?: string }
   | { type: 'place_reminder'; title: string; place: string; when: 'arrive' | 'leave' }
   | { type: 'what_you_know' }
-  | { type: 'take_notes'; action: 'start' | 'stop'; title?: string }
+  | { type: 'take_notes'; action: 'start' | 'stop' | 'pause' | 'resume'; title?: string }
+  | { type: 'meeting_history'; action: 'search' | 'export' | 'action_items' | 'track_items'; query?: string; which?: number; format?: 'markdown' | 'text' | 'csv' }
   | { type: 'directions'; to: string; mode: 'driving' | 'walking'; choice?: number }
   | { type: 'stop_directions' }
   | { type: 'run_shortcut'; name: string }
@@ -74,7 +83,7 @@ export type Action =
   | { type: 'email_archive'; which?: string }
   | { type: 'shop'; item: string; store?: string; fulfillment?: 'delivery' | 'pickup'; brand?: string }
   | { type: 'recall'; query: string; last?: number; who?: 'user' | 'assistant' | 'any' }
-  | { type: 'make_file'; kind: 'word' | 'pdf' | 'excel' | 'powerpoint'; request: string; title?: string }
+  | { type: 'make_file'; kind: 'word' | 'pdf' | 'excel' | 'powerpoint'; request: string; title?: string; pages?: number; deliver?: 'phone' | 'pc' }
   | { type: 'photo_file'; target: 'auto' | 'note' | 'calendar' | 'reminder'; fromLibrary?: boolean }
   | { type: 'email'; to?: string; subject: string; body: string }
   | { type: 'navigate'; destination: string; mode: 'walking' | 'driving' | 'transit' }
@@ -124,6 +133,33 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
     case 'computer_task': return typeof a.goal === 'string' && a.goal.trim() && a.goal.length <= 500 ? { type: 'computer_task', goal: a.goal.trim() } : null;
     case 'computer_status': return { type: 'computer_status' };
     case 'pc_file_search': { const q = str(a.query, 200); const p = str(a.path, 300); return q ? { type: 'pc_file_search', query: q, ...(p ? { path: p } : {}) } : null; }
+    case 'calendar_series': {
+      const title = str(a.title, 200), from = str(a.from, 10), through = str(a.through, 10), op = a.op === 'remove' ? 'remove' : a.op === 'move' ? 'move' : null;
+      const day = /^\d{4}-\d{2}-\d{2}$/, n = Number(a.shiftDays), newStart = str(a.newStart, 10);
+      if (!title || !from || !day.test(from) || (through && !day.test(through)) || !op) return null;
+      return { type: 'calendar_series', title, from, op, ...(through ? { through } : {}), ...(Number.isInteger(n) && n !== 0 ? { shiftDays: n } : {}), ...(newStart && day.test(newStart) ? { newStart } : {}) };
+    }
+    case 'show_roster': {
+      const date = str(a.date, 10), rosterName = str(a.roster, 120);
+      return { type: 'show_roster', ...(date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? { date } : {}), ...(rosterName ? { roster: rosterName } : {}), ...(Array.isArray(a.proposals) ? { proposals: a.proposals.slice(0, 30) } : {}) };
+    }
+    case 'fill_form': {
+      const action = ['start','answer','skip','review','finish'].includes(a.action) ? a.action : 'start';
+      const source = ['attachment','pick','pc'].includes(a.source) ? a.source : undefined, query = str(a.query, 200), text = str(a.text, 2000), folder = str(a.folder, 300);
+      const saveTo = a.saveTo === 'pc' || a.saveTo === 'phone' ? a.saveTo : undefined;
+      return { type: 'fill_form', action, ...(source ? { source } : {}), ...(query ? { query } : {}), ...(text ? { text } : {}), ...(saveTo ? { saveTo } : {}), ...(folder ? { folder } : {}) };
+    }
+    case 'develop': { const request = str(a.request, 1000); return request ? { type: 'develop', request } : null; }
+    case 'report_status': { const id = str(a.id, 40); return { type: 'report_status', ...(id ? { id } : {}) }; }
+    case 'pc_send': {
+      const source = a.source === 'photo' || a.source === 'file' ? a.source : 'latest_photo', folder = str(a.folder, 300);
+      return { type: 'pc_send', source, ...(folder ? { folder } : {}) };
+    }
+    case 'pc_file': {
+      const query = str(a.query, 200), path = str(a.path, 500), n = Number(a.choice);
+      if (!query && !path) return null;
+      return { type: 'pc_file', ...(query ? { query } : {}), ...(path ? { path } : {}), ...(Number.isInteger(n) && n > 0 && n < 50 ? { choice: n } : {}) };
+    }
     case 'change_setting': {
       if (typeof a.setting !== 'string' || !a.setting.trim() || a.setting.length > 40) return null;
       if (a.value === undefined || a.value === null || String(a.value).length > 60) return null;
@@ -160,7 +196,12 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
     case 'remember': { const fact = str(a.fact, 300); return fact ? { type: 'remember', fact } : null; }
     case 'place_reminder': { const title = str(a.title, 200), place = str(a.place, 200); return title && place ? { type: 'place_reminder', title, place, when: a.when === 'leave' ? 'leave' : 'arrive' } : null; }
     case 'what_you_know': return { type: 'what_you_know' };
-    case 'take_notes': { const title = str(a.title, 80); return { type: 'take_notes', action: a.action === 'stop' ? 'stop' : 'start', ...(title ? { title } : {}) }; }
+    case 'take_notes': { const title = str(a.title, 80); return { type: 'take_notes', action: ['stop','pause','resume'].includes(a.action) ? a.action : 'start', ...(title ? { title } : {}) }; }
+    case 'meeting_history': {
+      const action = ['search','export','action_items','track_items'].includes(a.action) ? a.action : 'search', query = str(a.query, 120), n = Number(a.which);
+      const format = ['markdown','text','csv'].includes(a.format) ? a.format : undefined;
+      return { type: 'meeting_history', action, ...(query ? { query } : {}), ...(Number.isInteger(n) && n > 0 ? { which: n } : {}), ...(format ? { format } : {}) };
+    }
     case 'directions': { const to = str(a.to, 200); const ch = Number(a.choice); return to ? { type: 'directions', to, mode: /walk|foot/i.test(String(a.mode ?? '')) ? 'walking' : 'driving', ...(Number.isInteger(ch) && ch >= 1 && ch <= 3 ? { choice: ch } : {}) } : null; }
     case 'stop_directions': return { type: 'stop_directions' };
     case 'run_shortcut': { const name = str(a.name, 100); return name ? { type: 'run_shortcut', name } : null; }
@@ -186,7 +227,8 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
       const kind = /xls|excel|sheet|spread/.test(k) ? 'excel' : /ppt|power|slide|deck|present/.test(k) ? 'powerpoint' : /pdf/.test(k) ? 'pdf' : 'word';
       const request = str(a.request, 4000) || str(a.content, 4000);
       const title = str(a.title, 120);
-      return request ? { type: 'make_file', kind, request, ...(title ? { title } : {}) } : null;
+      const pages = Number(a.pages), deliver = a.deliver === 'pc' ? 'pc' : undefined;
+      return request ? { type: 'make_file', kind, request, ...(title ? { title } : {}), ...(Number.isFinite(pages) && pages > 0 && pages <= 40 ? { pages: Math.round(pages) } : {}), ...(deliver ? { deliver } : {}) } : null;
     }
     case 'recall': { const n = Number(a.last); const who = ['user', 'assistant', 'any'].includes(a.who) ? a.who : undefined; return { type: 'recall', query: str(a.query, 200) ?? '', ...(Number.isInteger(n) && n > 0 ? { last: Math.min(30, n) } : {}), ...(who ? { who } : {}) }; }
     case 'self_check': return { type: 'self_check' };
@@ -218,8 +260,8 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
     case 'reminder': {
       const title = str(a.title, 200);
       if (!title) return null;
-      const due = iso(a.due);
-      return due ? { type: 'reminder', title, due } : { type: 'reminder', title };
+      const due = iso(a.due), repeatSpec = specFrom(a);
+      return due ? { type: 'reminder', title, due, ...(repeatSpec ? { repeatSpec } : {}) } : { type: 'reminder', title };
     }
     case 'event': {
       const title = str(a.title, 200), start = iso(a.start);
@@ -228,7 +270,8 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
       const place = str(a.place, 200), end = a.end === undefined ? null : iso(a.end), daily = a.daily === true;
       if (a.end !== undefined && !end) return null;
       // Multi-day assignments (range week, TAD) may run up to 30 days; daily=true means one entry per day.
-      return { type: 'event', title, start, durationMin: Number.isFinite(d) && d > 0 && d <= 43200 ? Math.round(d) : 60, ...(place ? { place } : {}), ...(end ? { end } : {}), ...(daily ? { daily: true } : {}) };
+      const repeatSpec = specFrom(a);
+      return { type: 'event', title, start, durationMin: Number.isFinite(d) && d > 0 && d <= 43200 ? Math.round(d) : 60, ...(place ? { place } : {}), ...(end ? { end } : {}), ...(daily ? { daily: true } : {}), ...(repeatSpec ? { repeatSpec } : {}) };
     }
     case 'email': {
       const subject = str(a.subject, 200), body = str(a.body, 5000), to = str(a.to, 200);
@@ -317,6 +360,13 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"computer_task","goal":"the whole job in plain words"}   when the user wants their computer to do something ("have my computer download…", "on my PC, research…", "get my computer to check…"). It runs in the background on the computer and the user is told when it finishes.
 {"type":"computer_status"}   "what is my computer doing?", "is my computer done?"
 {"type":"pc_file_search","query":"Fultz","path":"optional folder"}   search authorized folders and file contents on the user's paired Windows PC ("find the file containing Fultz on my PC", "search my computer for…").
+{"type":"calendar_series","title":"Richards rifle range","from":"2027-01-04","through":"2027-01-08","op":"move","shiftDays":7}   move or cancel every day of a multi-day assignment at once (op remove to cancel; newStart YYYY-MM-DD instead of shiftDays)
+{"type":"show_roster","date":"YYYY-MM-DD","proposals":[{"op":"add|update|remove","person":"...","role":"...","assignment":"..."}]}   "show me my shift roster" opens the roster window; proposals = changes for Robert to approve there
+{"type":"fill_form","action":"start","source":"attachment|pick|pc","query":"leave request form"}   "fill this form out for me"; then action "answer" with text for each reply, "skip", "review", "finish" (shows it in full to print/send; saveTo pc)
+{"type":"develop","request":"add a button that ..."}   new feature or change to Alice herself ("Alice, add …", "build yourself …"); Claude builds it, or Alice's own repair workflow if Claude hasn't
+{"type":"report_status","id":"R…"}   "did my fix go through?", "what happened with my report?"
+{"type":"pc_send","source":"latest_photo|photo|file","folder":"Desktop"}   "send this photo / my last picture / a file to my computer", "put it in Documents"; photo/file opens a picker
+{"type":"pc_file","query":"rifle range roster"}   "grab / send me / I need the ___ file from my computer"; searches the whole PC and sends it to the phone. If it lists matches, call again with "choice" (number) or "path"
 {"type":"change_setting","setting":"clock","value":"24"}   when the user asks you to change one of your own settings. setting is one of: ${VOICE_SETTING_NAMES.join(", ")}. value is what they asked for (e.g. "24" or "military" for the clock, "off", "short", "faster"). For anything else, tell them where it is in Settings.
 {"type":"roster_list","query":"optional roster name, person or role","date":"YYYY-MM-DD","kind":"work","offset":0}   use for questions about Alice's internal crew or event roster. All filters optional, kind is work or event.
 {"type":"names_save","label":"optional list name, defaults to My shift","names":["Alex","Sam"],"date":"optional YYYY-MM-DD","append":false}   use to save names for a work crew, RSVPs, or any group. Names are the only required details for the shift. For other lists use the event or group name provided, or ask which list to use if unclear. Include a date only if the user gave one. Use append for explicit additions to an existing list. No roles are required.
@@ -324,13 +374,14 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"roster_add","kind":"event","roster":"Open house","date":"YYYY-MM-DD","person":"Alex","role":"Host","assignment":"Main entrance"}   only when explicitly asked to add a person to Alice's roster. Ask for any missing required fields. Assignment is optional; the app requests approval before saving. For edit or remove, direct the user to Home → Plan → Work and event roster.
 {"type":"watch_draft","title":"Upcoming deadlines","kind":"due_soon","days":3} only on explicit user request to draft a LOCAL assignment automation. kind due_soon, overdue, waiting, or follow_up (days 1–30; optional expires local YYYY-MM-DD). Draft only; user enables on screen. No external website/email polling, no guaranteed background alerts.
 {"type":"watch_review"} "check my local Watchtower alerts"
-{"type":"repwright_status"} "what is my imported RepWright workout plan/status?" (read-only local export; no live sync)
+{"type":"repwright_status"} "what is my imported BeyondRep workout plan/status? (RepWright is a legacy alias; always refer to the product as BeyondRep in user-facing responses)" (read-only local export; no live sync)
 {"type":"assignment_update","ref":"exact title","status":"waiting","nextStep":"Await reply"} only when the user explicitly requests update; status open/waiting/done; never infer completion; optional due or followUp local YYYY-MM-DD (null explicitly clears), priority low/normal/high, dependsOn exact existing titles (empty list clears).
 {"type":"remember","fact":"..."}            only when the user asks you to remember something
 {"type":"forget","match":"exact text of the fact to forget, copied from what you know"}
 {"type":"place_reminder","title":"Take out the trash","place":"home","when":"arrive"}   "remind me when I get home / leave work / get to Walmart"
 {"type":"what_you_know"}   "what do you know about me?"
-{"type":"take_notes","action":"start","title":"Budget meeting"}   "take notes", "record this meeting"; action "stop" for "stop taking notes"
+{"type":"take_notes","action":"start","title":"Budget meeting"}   "take notes", "record this meeting"; action "stop" for "stop taking notes", "pause"/"resume" to pause the recording
+{"type":"meeting_history","action":"search","query":"range"}   past meetings: search, export (share minutes + timestamped transcript), action_items, track_items (make them assignments); which = number from a search
 {"type":"directions","to":"Starbucks","mode":"walking"}   turn-by-turn spoken directions; mode driving (default) or walking. If the result lists options and asks "Which one?", ask the user, then send the same "to" with "choice": 1, 2 or 3
 {"type":"stop_directions"}   "stop directions", "cancel navigation"
 {"type":"run_shortcut","name":"Lights Off"}   runs one of the user's Siri Shortcuts (smart home, other apps)
@@ -347,7 +398,7 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"scan_doc"}   "scan this document / letter / receipt" (multi-page PDF + text in Files)
 {"type":"photo_file","target":"calendar"}   "take a picture of this and add it to my calendar / notes / reminders"; target auto if not said; fromLibrary true for "use a photo I already took"
 {"type":"note","text":"..."}
-{"type":"reminder","title":"...","due":"2026-11-26T09:00:00-05:00"}
+{"type":"reminder","title":"...","due":"2026-11-26T09:00:00-05:00"}   repeating reminders/events: "repeatUnit":"day|week|month|year","repeatEvery":3 (every 3 months), optional "repeatWeekdays":["mon","fri"], "repeatMonthDay":15 (-1 = last day), "repeatNth":2 with one weekday (second Tuesday; -1 = last), "repeatUntil":"YYYY-MM-DD" or "repeatCount":10; or shorthand "repeat":"daily|weekdays|weekly|biweekly|monthly|quarterly|semiannually|yearly"
 {"type":"event","place":"optional address or place name; adds a time-to-leave alert","title":"...","start":"...","durationMin":60}
    multi-day: add "end" (ISO) for one continuous entry up to 30 days, or "end" plus "daily":true for the same clock window each day (e.g. rifle range Mon–Fri 05:30–18:00 → start Mon 05:30, end Fri 18:00, daily true)
 {"type":"email","to":"optional","subject":"...","body":"..."}   (opens a draft; the user sends it)

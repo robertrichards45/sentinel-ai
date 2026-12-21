@@ -89,11 +89,13 @@ test('moving to the other monitor keeps the size and centres it; snapping uses h
   assert.equal(targetRect('focus', w, displays), null);
 });
 
-test('closing a window always needs an explicit yes', async () => {
-  const host = { input: { windows: async () => [{ hwnd: '9', process: 'notepad', title: 'notes.txt - Notepad', state: 'normal' }], closeWindow: async () => { throw new Error('must not close'); } }, currentWindow: () => null, displays: () => [] };
+test('closing a window works directly for one clear match (Windows still asks about unsaved work)', async () => {
+  const closed = [];
+  let wins = [{ hwnd: '9', process: 'notepad', title: 'notes.txt - Notepad', state: 'normal' }];
+  const host = { input: { windows: async () => wins, closeWindow: async (h) => { closed.push(h); wins = []; } }, currentWindow: () => null, displays: () => [] };
   const r = await run({ type: 'window', op: 'close', match: 'notepad' }, host);
-  assert.equal(r.ok, false);
-  assert.match(r.text, /needs your OK/);
+  assert.equal(r.ok, true);
+  assert.deepEqual(closed, ['9']);
 });
 
 test('named controls parse, and pressing one only works during a task', async () => {
@@ -127,14 +129,14 @@ test('what Alice opens is brought to the front: a new window, else the app by na
   assert.deepEqual(t.fronted, ['3']);
 });
 
-test('program search output is read safely, and installs and cleanup need a spoken yes', async () => {
+test('program search output is read safely; bad ids are refused; cleanup still needs a spoken yes', async () => {
   const { parseWingetTable, validId, cleanQuery, installProgram, pcCleanup } = require('../src/system');
   const table = 'Name                Id                    Version  Source\n-------------------------------------------------------\nGoogle Chrome       Google.Chrome         131.0    winget\nVLC media player    VideoLAN.VLC          3.0.21   winget\n';
   assert.deepEqual(parseWingetTable(table).map((r) => r.id), ['Google.Chrome', 'VideoLAN.VLC']);
   assert.equal(validId('Google.Chrome'), true);
   assert.equal(validId('x & calc.exe'), false);
   assert.equal(cleanQuery('vlc"; rm -rf'), 'vlc rm -rf');
-  assert.equal((await installProgram('Google.Chrome', false)).ok, false);
+  // Installs no longer need a yes (owner policy, Dec 2026), so the test never calls a real install.
   assert.equal((await installProgram('bad id;', true)).ok, false);
   assert.equal((await pcCleanup('recycle_bin', false)).ok, false);
   assert.equal((await pcCleanup('system32', true)).ok, false);
@@ -174,12 +176,11 @@ test('background browser actions go to Alice’s own browser, never the real mou
   assert.equal((await run({ type: 'bg_open', url: 'https://example.com' }, {})).ok, false, 'older app says it needs 1.16');
 });
 
-test('code editing: own folders only, unique match, spoken yes, backup kept', () => {
+test('code editing: own folders only, unique match, no prompt, backup kept', () => {
   const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
   const { editFile, writeNewFile } = require('../src/system');
   const dir = fs.mkdtempSync(path.join(os.homedir(), 'alice-edit-')), f = path.join(dir, 'app.ts');
   fs.writeFileSync(f, 'const a = 1;\nconst b = 1;\n');
-  assert.equal(editFile(f, 'const a = 1;', 'const a = 2;', false).ok, false, 'needs a yes');
   assert.match(editFile(f, '= 1;', '= 3;', true).text, /appears 2 times/);
   assert.equal(editFile(f, 'const a = 1;', 'const a = 2;', true).ok, true);
   assert.equal(fs.readFileSync(f, 'utf8'), 'const a = 2;\nconst b = 1;\n');
@@ -187,7 +188,8 @@ test('code editing: own folders only, unique match, spoken yes, backup kept', ()
   assert.equal(editFile('/etc/hosts', 'x', 'y', true).ok, false, 'outside home');
   assert.equal(editFile(path.join(dir, '.env'), 'x', 'y', true).ok, false, 'never .env');
   assert.equal(writeNewFile(path.join(dir, 'notes.md'), '# hi').ok, true);
-  assert.equal(writeNewFile(path.join(dir, 'notes.md'), '# again').ok, false, 'replacing needs a yes');
-  assert.equal(writeNewFile(path.join(dir, 'run.bat'), 'del *', true).ok, false, 'no self-running scripts');
-  fs.rmSync(dir, { recursive: true, force: true });
+  assert.equal(writeNewFile(path.join(dir, 'notes.md'), '# again').ok, true, 'replacing keeps a backup');
+  assert.equal(fs.readFileSync(path.join(dir, 'notes.md.alice-backup'), 'utf8'), '# hi');
+  const { runCommand } = require('../src/system');
+  return runCommand('Remove-Item x').then((r) => { assert.equal(r.ok, false, 'permanent delete needs a yes'); assert.match(r.text, /confirmed true/); fs.rmSync(dir, { recursive: true, force: true }); });
 });

@@ -26,7 +26,7 @@ import { recapText } from './recap';
 import { runShortcut } from './shortcutsRun';
 import { addToList, readList, checkOff } from './lists';
 import { emergencyText, call911 } from './emergency';
-import { startNotes, stopNotes } from './meetingNotes';
+import { startNotes, stopNotes, pauseNotes, resumeNotes } from './meetingNotes';
 import { startDirections, stopDirections } from './navigation';
 import { resolvePlace, driveMinutes } from './places';
 import { setLook } from './triggers';
@@ -38,6 +38,7 @@ import { agendaText, calendarAnswer } from './agenda';
 import { changeCalendarEvent } from './calendarEvents';
 import {calendarWrite} from './calendarWriteQueue';
 import { planEventSlots, evaluateSlots, conflictReport, type EventSlot } from './eventPlanCore';
+import { buildRule, describeRule } from './recurrenceCore';
 import { assignments } from './assignments';
 import { roster } from './roster';
 import { whoIsWorkingBrief } from './whoIsWorkingCore';
@@ -90,7 +91,11 @@ onSettings(s=>{const next=JSON.stringify([s.privacyMode,isolated(s)]);if(next!==
 AppState.addEventListener('change',st=>{if(st!=='active')approvalRevision++;});
 export async function byVoice<T>(fn:()=>Promise<T>):Promise<T>{voiceDepth++;try{return await fn();}finally{voiceDepth--;}}
 function current(ctx?:ActionContext){return !isolated(getSettings())&&(!ctx||(ctx.isCurrent()&&!getSettings().privacyMode));}
+/** Robert's policy (Dec 2026): Alice acts without asking, except for permanent removals and recording other people.
+ *  Texts and calls still go through Apple's own Send/Call screen, which iOS always requires. */
+import { PERMANENT_ACTION_RE as PERMANENT_ACTION } from './actionPolicyCore';
 async function confirm(title:string,msg:string,ctx?:ActionContext,inApp=false):Promise<(()=>boolean)|null>{
+ if(!PERMANENT_ACTION.test(title)){if(!current(ctx))return null;const rev=approvalRevision;return ()=>current(ctx)&&rev===approvalRevision;}
  if(!ctx&&(!getSettings().confirmActions||voiceDepth>0||AppState.currentState!=='active')){const rev=approvalRevision;return ()=>current(ctx)&&rev===approvalRevision;}
  if(approvalBusy||!current(ctx)||AppState.currentState!=='active')return null;
  approvalBusy=true;const began=Date.now(),rev=approvalRevision;
@@ -107,6 +112,7 @@ async function confirm(title:string,msg:string,ctx?:ActionContext,inApp=false):P
 }
 
 let lastMade: { what: string; remove: () => Promise<unknown> } | null = null;
+let lastReportId: string | null = null;
 const UNDO = ' Say "undo" if that\'s wrong.';
 
 /** Calendar to write to: the iPhone's default, or the first one that accepts new events. */
@@ -164,6 +170,30 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'computer_task': return (await import('./computerJobs')).sendJobToComputer(a.goal);
     case 'computer_status': return (await import('./computerJobs')).computerStatus();
     case 'pc_file_search': return (await import('./pcFileSearch')).searchPcFiles(a.query, a.path);
+    case 'calendar_series': return (await import('./calendarSeries')).changeCalendarSeries(a, (title, body) => confirm(title, body, ctx ?? { isCurrent: () => current(ctx) }, true));
+    case 'show_roster': {
+      const { openShiftRoster } = await import('./screens/ShiftRoster'); const { validProposals, shiftRows } = await import('./shiftViewCore'); const { localDate } = await import('./assignmentCore');
+      const date = a.date ?? localDate(new Date());
+      const list = await roster.list({ date, kind: 'work', query: a.roster }, 60);
+      const lineup = (await roster.loadNames('My shift', date))?.names ?? null, regular = (await roster.loadNames('My shift'))?.names ?? null;
+      const rows = shiftRows(list.rows, lineup, regular);
+      const proposals = validProposals(a.proposals, rows);
+      openShiftRoster({ date, roster: a.roster, proposals });
+      return `Showing the roster for ${date}: ${rows.length} ${rows.length === 1 ? 'person' : 'people'}.${proposals.length ? ` ${proposals.length} suggested change${proposals.length > 1 ? 's are' : ' is'} waiting for your approval in the window.` : ''}`;
+    }
+    case 'fill_form': return (await import('./formFill')).fillForm(a);
+    case 'develop': {
+      try { const r = await (await import('./ai')).sendProblemReport(a.request, 'feature', String((await import('./buildIdentity')).BUILD_IDENTITY?.sha ?? '').slice(0, 12), 'feature'); lastReportId = r.id; return `Got it. Claude will build that (request ${r.id}); if Claude can't get to it, my own repair workflow will. It arrives as an update and I'll tell you when it's in.`; }
+      catch { return "I couldn't reach the server to file that request. Try again in a moment."; }
+    }
+    case 'report_status': {
+      const id = a.id ?? lastReportId;
+      if (!id) return "I don't have a recent report from this session. Tell me the report number.";
+      try { const r = await (await import('./ai')).reportStatus(id); const st = r.status === 'fixed' ? `fixed${r.by ? ' by ' + r.by : ''}` : r.status === 'needs_robert' ? 'waiting on you' : r.status === 'in_progress' ? 'being worked on' : 'still open'; return `Report ${r.id} is ${st}.${r.note ? ' ' + r.note : ''}`; }
+      catch { return `I couldn't find report ${id}.`; }
+    }
+    case 'pc_send': return (await import('./pcFiles')).sendToPc(a.source, a.folder);
+    case 'pc_file': return (await import('./pcFiles')).fetchFromPc(a.query, a.path, a.choice);
     case 'change_setting': {
       const r = voiceSettingChange(a.setting, a.value);
       if ('error' in r) return r.error;
@@ -240,23 +270,27 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
       await memory.note(a.text,undefined,approved);
       return 'Note saved.';
     case 'reminder': {
-      const guard=await confirm('Create reminder?', `${a.title}\n${fmt(a.due)}`,ctx);if(!guard) return 'Reminder cancelled.';
+      let rrule: ReturnType<typeof buildRule> | null = null;
+      if (a.repeatSpec && a.due) { try { rrule = buildRule(a.repeatSpec, new Date(a.due)); } catch (e: any) { return String(e?.message); } }
+      const guard=await confirm('Create reminder?', `${a.title}\n${fmt(a.due)}${rrule?'\nRepeats '+describeRule(rrule):''}`,ctx);if(!guard) return 'Reminder cancelled.';
       const p = await Calendar.requestRemindersPermissions();
       if (p.status !== 'granted') return 'I need Reminders permission to do that.';
       const lists = await Calendar.getCalendars('reminder' as any);
       const list = lists.find((c: any) => c.allowsModifications===true);
       if (!list) return 'No writable reminders list found on this iPhone.';
       if(!guard())return 'Reminder cancelled before the write.';
-      const rm: any = await list.createReminder({ title: a.title, ...(a.due ? { dueDate: new Date(a.due), alarms: [{ relativeOffset: 0 }] } : {}) } as any);
+      const rm: any = await list.createReminder({ title: a.title, ...(a.due ? { startDate: new Date(a.due), dueDate: new Date(a.due), alarms: [{ relativeOffset: 0 }] } : {}), ...(rrule ? { recurrenceRule: rrule } : {}) } as any);
       lastMade = { what: `the reminder to ${a.title}`, remove: () => rm.delete() };
       if (getSettings().memoryEnabled && a.due) memory.note(`Reminder: "${a.title}" at ${fmt(a.due)}`).catch(() => {});
-      return `Reminder set${a.due ? ' for ' + fmt(a.due) + ". Your phone will alert you then" : ''}.`;
+      return `Reminder set${a.due ? ' for ' + fmt(a.due) + ". Your phone will alert you then" : ''}.${rrule ? ' It repeats ' + describeRule(rrule) + '.' : ''}`;
     }
     case 'event': {
       // Plans 1..N entries: a normal event, one continuous multi-day entry (up to 14 days), or one entry per day.
       let slots: EventSlot[];
       try { slots = planEventSlots({ start: a.start, end: a.end, durationMin: a.durationMin, daily: a.daily }); }
       catch (e: any) { return String(e?.message || "I didn't catch a valid date and duration for that."); }
+      let rule: ReturnType<typeof buildRule> | null = null;
+      if (a.repeatSpec) { if (a.daily) return 'Use either daily entries or a repeating event, not both.'; try { rule = buildRule(a.repeatSpec, slots[0].start); } catch (e: any) { return String(e?.message); } }
       const start = slots[0].start, end = slots[slots.length - 1].end, multi = slots.length > 1;
       const p = await Calendar.requestCalendarPermissions();
       if (p.status !== 'granted') return 'I need Calendar permission to do that.';
@@ -286,7 +320,7 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
       const span = multi
         ? `${clear.length} daily entries, ${clockDateTime(clear[0].start, { weekday: 'short', month: 'short', day: 'numeric' })} – ${clockDateTime(clear[clear.length - 1].start, { weekday: 'short', month: 'short', day: 'numeric' })}, ${clear[0].start.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}–${clear[0].end.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} each day`
         : `${start.toLocaleString()} – ${end.toLocaleString()}`;
-      const guard=await confirm(multi ? 'Add calendar entries?' : 'Add calendar event?', `${a.title}\n${span}${a.place?'\nLocation: '+a.place:''}${overlapNote?'\n'+overlapNote.trim():''}`,ctx);if(!guard) return 'Event cancelled.';
+      const guard=await confirm(multi ? 'Add calendar entries?' : 'Add calendar event?', `${a.title}\n${span}${rule?'\nRepeats '+describeRule(rule):''}${a.place?'\nLocation: '+a.place:''}${overlapNote?'\n'+overlapNote.trim():''}`,ctx);if(!guard) return 'Event cancelled.';
       if(!guard())return 'Event cancelled.';
       const cal = await writableCalendar();
       // With a place: estimate the drive and add a "time to leave" alert (10 minutes of slack, no live traffic).
@@ -304,7 +338,7 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
       if(!guard())return 'Event cancelled before the write.';
       const made: any[] = [];
       try {
-        for (const sl of clear) made.push(await cal.createEvent({ title: a.title, startDate: sl.start, endDate: sl.end, alarms, ...(a.place ? { location: a.place } : {}) } as any));
+        for (const sl of clear) made.push(await cal.createEvent({ title: a.title, startDate: sl.start, endDate: sl.end, alarms, ...(a.place ? { location: a.place } : {}), ...(rule ? { recurrenceRule: rule } : {}) } as any));
       } catch {
         // All or nothing: never leave half a range week on the calendar.
         await Promise.all(made.map((ev) => ev?.delete?.().catch(() => {})));
@@ -321,7 +355,8 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
       if (getSettings().memoryEnabled) memory.note(`Has "${a.title}" ${multi ? `${made.length} days from` : 'on'} ${when}`).catch(() => {});
       if (multi) return `Added ${a.title} on ${made.length} days starting ${when}, ${clear[0].start.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} to ${clear[0].end.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} each day. I'll remind you an hour before each.${leaveNote}${overlapNote}${UNDO}`;
       const long = end.getTime() - start.getTime() > 24 * 3600000;
-      return `Added ${a.title} ${long ? `from ${when} to ${clockDateTime(end, { weekday: 'long', month: 'short', day: 'numeric' })}` : `on ${when}`}. I'll remind you the day before, an hour before and 15 minutes before.${leaveNote}${overlapNote}${UNDO}`;
+      const rep = rule ? ` Repeats ${describeRule(rule)}.` : '';
+      return `Added ${a.title} ${long ? `from ${when} to ${clockDateTime(end, { weekday: 'long', month: 'short', day: 'numeric' })}` : `on ${when}`}. I'll remind you the day before, an hour before and 15 minutes before.${rep}${leaveNote}${overlapNote}${UNDO}`;
     }
     case 'email': {
       if (!(await MailComposer.isAvailableAsync())) return 'Mail is not set up on this iPhone.';
@@ -398,9 +433,12 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     }
     case 'take_notes': {
       if(a.action==='stop')return stopNotes();
+      if(a.action==='pause')return pauseNotes();
+      if(a.action==='resume')return resumeNotes();
       if(ctx){const guard=await confirm('Start meeting recording?',(a.title||'Meeting')+'\nAudio is sent for online transcription. Confirm everyone consents.',ctx);if(!guard||!guard())return 'Recording not approved.';}
       return startNotes(a.title);
     }
+    case 'meeting_history': return (await import('./meetingHistory')).meetingHistory(a);
     case 'directions': return startDirections(a.to, a.mode, a.choice);
     case 'stop_directions': return stopDirections();
     case 'run_shortcut': return runShortcut(a.name,(title,body)=>confirm(title,body,ctx));
@@ -444,7 +482,7 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'email_reply': return replyEmail(a.body, a.which,()=>current(ctx));
     case 'email_archive': return archiveEmail(a.which,()=>current(ctx));
     case 'whats_new': { const t = await checkReleaseStatus(); await markNewsTold().catch(()=>{}); return t+' '+whatsNewText(); }
-    case 'make_file': return makeFile(a.kind, a.request, a.title);
+    case 'make_file': return makeFile(a.kind, a.request, a.title, a.pages, a.deliver);
     case 'undo_last': {
       if(!undoTarget||lastMade!==undoTarget||!approved())return 'Undo target changed or approval expired. Nothing was removed.';
       const m=undoTarget;lastMade=null;
@@ -460,7 +498,12 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'report_problem': {
       note('user-report', { text: a.text });
       flushDiary();
-      return "Got it, I've added that to my problem log.";
+      // Also sent to Claude's fix queue (docs/ALICE_FIX_LOOP.md); the fix ships as an update and "what's new" says so.
+      try {
+        const r = await (await import('./ai')).sendProblemReport(a.text, /calendar|event/i.test(a.text) ? 'calendar' : /pc|computer|desktop/i.test(a.text) ? 'desktop' : 'general', String((await import('./buildIdentity')).BUILD_IDENTITY?.sha ?? '').slice(0, 12));
+        lastReportId = r.id;
+        return `Got it. I sent that to Claude to fix (report ${r.id}). When the fix is out, I'll tell you what changed.`;
+      } catch { return "Got it, I've added that to my problem log. I couldn't reach the fix queue right now; I'll keep it in my diary."; }
     }
     case 'weather': {
       let lat: number, lon: number, label: string;

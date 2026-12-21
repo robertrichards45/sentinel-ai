@@ -1,9 +1,9 @@
 // Short-lived, zero-permanent-retention File Transfer Relay between paired phone and Windows desktop.
-// Auto-expires entries after 5 minutes; enforces 15 MB cap and SHA-256 integrity.
+// Auto-expires entries after 5 minutes; enforces 50 MB cap and SHA-256 integrity.
 import { randomBytes, createHash } from 'node:crypto';
 
 const RELAY_TTL_MS = 5 * 60 * 1000;
-const MAX_TRANSFER_BYTES = 15 * 1024 * 1024;
+const MAX_TRANSFER_BYTES = 50 * 1024 * 1024;
 const ALLOWED_OPS = new Set(['roots', 'list', 'search', 'download', 'upload']);
 
 export function createFileRelay(nowFn = () => Date.now()) {
@@ -21,7 +21,7 @@ export function createFileRelay(nowFn = () => Date.now()) {
     if (op === 'upload') {
       const b64 = String(payload.base64 || '');
       const approxBytes = Math.floor((b64.length * 3) / 4);
-      if (approxBytes > MAX_TRANSFER_BYTES) return { ok: false, error: 'File exceeds 15 MB transfer limit.' };
+      if (approxBytes > MAX_TRANSFER_BYTES) return { ok: false, error: 'File exceeds 50 MB transfer limit.' };
     }
     const reqId = randomBytes(10).toString('hex');
     requests.set(reqId, { installId, op, at: now, status: 'pending', result: null });
@@ -34,7 +34,7 @@ export function createFileRelay(nowFn = () => Date.now()) {
     if (!r || r.installId !== installId) return { ok: false, error: 'Transfer request not found or expired.' };
     if (result?.base64) {
       const buf = Buffer.from(String(result.base64), 'base64');
-      if (buf.length > MAX_TRANSFER_BYTES) return { ok: false, error: 'File exceeds 15 MB transfer limit.' };
+      if (buf.length > MAX_TRANSFER_BYTES) return { ok: false, error: 'File exceeds 50 MB transfer limit.' };
       const computed = createHash('sha256').update(buf).digest('hex');
       if (result.sha256 && result.sha256 !== computed) {
         return { ok: false, error: 'Cryptographic integrity check failed (SHA-256 mismatch).' };

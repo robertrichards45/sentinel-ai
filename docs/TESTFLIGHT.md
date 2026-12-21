@@ -17,8 +17,8 @@ To install: App Store Connect -> Alice Sentinel AI -> TestFlight -> Internal Tes
 ## Every build after that
 
 - By hand: Run workflow with **testflight** ticked.
-- Automatically on every push to main: Settings -> Secrets and variables -> Actions -> **Variables** ->
-  `TESTFLIGHT_ON_PUSH` = `true`. Each upload uses about 2x the Mac minutes of an unsigned build.
+- Automatically on every push to main (on by default since Dec 20, 2026). To pause: Settings -> Secrets and variables ->
+  Actions -> **Variables** -> `TESTFLIGHT_ON_PUSH` = `false`. Each upload uses about 2x the Mac minutes of an unsigned build.
 
 Build numbers are 100000 + the workflow run number, the same number as that run's unsigned IPA, so every upload is new.
 Over-the-air updates keep working in the TestFlight app (same runtime version).

@@ -3,7 +3,7 @@
 // page from her server, running in a hidden panel window that keeps listening for throws and talking. Clicking
 // the orb opens that panel as a compact floating window; it tucks away again when you click elsewhere.
 // The page can ask this app for a fixed set of PC actions (src/actions.js), nothing else.
-const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, shell, session, desktopCapturer, screen, clipboard, globalShortcut, Notification, powerMonitor, crashReporter, safeStorage } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, shell, session, desktopCapturer, screen, clipboard, globalShortcut, Notification, powerMonitor, powerSaveBlocker, crashReporter, safeStorage } = require('electron');
 try { crashReporter.start({ uploadToServer: false }); } catch {} // crash dumps stay on this PC (Alice folder\\Crashpad)
 const path = require('node:path');
 const fs = require('node:fs');
@@ -29,7 +29,7 @@ app.setAppUserModelId('com.robert.alice.desktop');
 const DEFAULTS = {
   orbSize: 44, orbOpacity: 1, clickThrough: false, orbHidden: false, autoHideFullScreen: false, pinned: false,
   privacy: false, paused: false, sleeping: false, micMuted: false, screenAware: true, orbSpot: null, startWithWindows: undefined,
-  wakeWord: true, wakePhrase: 'hey alice', wakeConfidence: 0.8, settingsVersion: 2,
+  wakeWord: true, wakePhrase: 'hey alice', wakeConfidence: 0.8, settingsVersion: 2, keepAwake: true,
   shortcuts: { panel: 'Control+Alt+A', talk: 'Control+Alt+Space', stop: 'Control+Alt+X' },
 };
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
@@ -291,6 +291,15 @@ function orbMenu() {
   ]);
 }
 
+// Keep the PC reachable from the phone: while plugged in, Windows isn't allowed to sleep (the screen still turns off).
+// On battery the normal sleep settings apply, so a laptop doesn't drain.
+let awakeBlocker = null;
+function applyKeepAwake() {
+  const want = settings.keepAwake !== false && !(powerMonitor.isOnBatteryPower?.() ?? false);
+  if (want && (awakeBlocker === null || !powerSaveBlocker.isStarted(awakeBlocker))) { awakeBlocker = powerSaveBlocker.start('prevent-app-suspension'); log('keeping the PC awake for the phone (plugged in)'); }
+  else if (!want && awakeBlocker !== null) { try { powerSaveBlocker.stop(awakeBlocker); } catch {} awakeBlocker = null; log('normal sleep allowed'); }
+}
+function setKeepAwake(on) { save({ keepAwake: on }); applyKeepAwake(); buildTray(); }
 function startWithWindows(on) { app.setLoginItemSettings({ openAtLogin: on, args: ['--hidden'] }); save({ startWithWindows: on }); buildTray(); }
 function buildTray() {
   if (!tray) { tray = new Tray(icon().resize({ width: 16, height: 16 })); tray.on('click', () => showPanel()); }
@@ -305,6 +314,7 @@ function buildTray() {
     { label: 'Stop everything', click: () => emergencyStop() },
     { type: 'separator' },
     { label: 'Start with Windows', type: 'checkbox', checked: on, click: (m) => startWithWindows(m.checked) },
+    { label: 'Keep PC awake for my phone (when plugged in)', type: 'checkbox', checked: settings.keepAwake !== false, click: (m) => setKeepAwake(m.checked) },
     settings.sleeping ? { label: 'Turn Alice on', click: () => turnOn('tray') } : { label: 'Turn Alice off (your phone can wake her)', click: turnOff },
     { label: 'Quit completely', click: () => { quitting = true; app.quit(); } },
   ]));
@@ -417,10 +427,11 @@ ipcMain.handle('alice:files-list', (e, dirPath, opts) => {
   const roots = filesMod.defaultRoots();
   const options = opts || {};
   if (options.query && String(options.query).trim() && (options.recursive !== false || !dirPath)) {
-    return filesMod.searchFiles(options.query, roots, { ...options, path: dirPath || '' });
+    return filesMod.searchFilesDetailed(options.query, roots, { ...options, path: dirPath || '' });
   }
   return filesMod.listDirectory(dirPath || roots[0]?.path, roots, options);
 });
+ipcMain.handle('alice:files-search', (e, query) => fromAlice(e) ? filesMod.searchSmart(query, filesMod.defaultRoots()) : null);
 ipcMain.handle('alice:files-hash', (e, filePath) => {
   if (!fromAlice(e)) return null;
   return filesMod.fileHashSha256(filePath, filesMod.defaultRoots());
@@ -558,6 +569,9 @@ app.whenReady().then(() => {
   });
   session.defaultSession.setPermissionCheckHandler((wc, permission, origin) => origin === ORIGIN && (permission === 'media' || permission === 'notifications'));
   if (settings.startWithWindows === undefined) startWithWindows(true); else buildTray();
+  applyKeepAwake();
+  powerMonitor.on('on-ac', applyKeepAwake);
+  powerMonitor.on('on-battery', applyKeepAwake);
   log('Alice started', app.getVersion());
   firstLoadSetup = setupCodeFromInstaller();
   // Why did Alice start? A run file says whether the last run ended normally; the installer leaves its name behind.

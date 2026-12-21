@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const { searchFiles, resolveInsideRoots } = require('../src/files');
+const { searchFilesDetailed, resolveInsideRoots } = require('../src/files');
 
 test('searchFiles finds synthetic Fultz files recursively by name and content (case-insensitive)', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'alice-fultz-'));
@@ -19,7 +19,7 @@ test('searchFiles finds synthetic Fultz files recursively by name and content (c
     fs.writeFileSync(unrelated, 'Nothing relevant here.');
 
     const roots = [{ name: 'Documents', path: docs }];
-    const res = searchFiles('Fultz', roots, { includeContents: true });
+    const res = searchFilesDetailed('Fultz', roots, { includeContents: true });
     assert.equal(res.ok, true);
     assert.equal(res.items.length, 2);
     const names = res.items.map((x) => x.name).sort();
@@ -42,12 +42,12 @@ test('searchFiles distinguishes zero matches from permission/root denial', () =>
     fs.writeFileSync(path.join(docs, 'sample.txt'), 'hello world');
     const roots = [{ name: 'Documents', path: docs }];
 
-    const empty = searchFiles('Fultz', roots);
+    const empty = searchFilesDetailed('Fultz', roots);
     assert.equal(empty.ok, true);
     assert.equal(empty.items.length, 0);
     assert.equal(empty.scannedCount, 1);
 
-    assert.throws(() => searchFiles('Fultz', roots, { path: outside }), /Access denied/);
+    assert.throws(() => searchFilesDetailed('Fultz', roots, { path: outside }), /Access denied/);
     assert.throws(() => resolveInsideRoots(outside, roots), /Access denied/);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

@@ -15,9 +15,9 @@ import { setPhoneMic } from './micState';
 import { note } from './diary';
 import {getSettings,contextRevision,onSettings} from './settings';
 import {isolated} from './contextScopeCore';
-import {MeetingChunk,orderedTranscript,meetingAllowed,summaryInput} from './meetingCore';
+import {MeetingChunk,orderedTranscript,meetingAllowed,summaryInput,type MeetingSegment,type MeetingMinutes,parseMinutes,minutesText,timestampedTranscript} from './meetingCore';
 
-export type Meeting = { id: string; title: string; started: number; ended?: number; transcript: string; summary?: string };
+export type Meeting = { id: string; title: string; started: number; ended?: number; transcript: string; summary?: string; segments?: MeetingSegment[]; minutes?: MeetingMinutes; pausedMs?: number; interrupted?: boolean };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let talking = false;
@@ -37,6 +37,9 @@ let chunks:MeetingChunk[]=[];
 let sequence=0,meetingScope=0,policyRevision=0,sessionPolicy=0;
 let stopping:Promise<string>|null=null,rotation:Promise<void>|null=null,startup:Promise<void>|null=null;
 let stopRequested=false;
+let paused=false,pausedAt=0,chunkStartMs=0;
+/** Meeting time so far, pauses excluded. */
+const meetingClock=(m:Meeting)=>Date.now()-m.started-(m.pausedMs??0)-(paused?Date.now()-pausedAt:0);
 let lastPolicy=JSON.stringify([getSettings().privacyMode,contextRevision(),getSettings().serverUrl]);
 const allowed=()=>meetingAllowed(meetingScope,contextRevision(),getSettings().privacyMode,isolated(getSettings()))&&sessionPolicy===policyRevision;
 onSettings(()=>{const next=JSON.stringify([getSettings().privacyMode,contextRevision(),getSettings().serverUrl]);if(next!==lastPolicy){lastPolicy=next;policyRevision++;if(current)void stopNotes().catch(()=>{});}});
@@ -45,9 +48,10 @@ const changed = () => listeners.forEach((l) => {try{l();}catch{}});
 
 export const onMeetings = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
 export const takingNotes = () => !!current;
+export const notesPaused = () => !!current && paused;
 export const currentMeeting = () => current;
 let loading:Promise<Meeting[]>|null=null;
-export async function listMeetings() {if(loaded)return meetings;if(loading)return loading;loading=readJsonStrict<Meeting[]>('meetings.json',[]).then(value=>{if(!Array.isArray(value)||value.some(m=>!m||typeof m.id!=='string'||typeof m.title!=='string'||typeof m.transcript!=='string'||!Number.isFinite(m.started)))throw Error('Meeting history could not be read safely. Existing data was not overwritten.');meetings=value;loaded=true;return meetings;}).finally(()=>{loading=null;});return loading;}
+export async function listMeetings() {if(loaded)return meetings;if(loading)return loading;loading=readJsonStrict<Meeting[]>('meetings.json',[]).then(value=>{if(!Array.isArray(value)||value.some(m=>!m||typeof m.id!=='string'||typeof m.title!=='string'||typeof m.transcript!=='string'||!Number.isFinite(m.started)))throw Error('Meeting history could not be read safely. Existing data was not overwritten.');for(const m of value)if(!m.ended){m.ended=m.started+Math.max(0,...(m.segments??[]).map(x=>x.atMs+CHUNK_MS));m.interrupted=true;if(!m.summary)m.summary='Recording was interrupted (the app closed). The transcript up to that point is saved.';}meetings=value;loaded=true;return meetings;}).finally(()=>{loading=null;});return loading;}
 let saveTail:Promise<unknown>=Promise.resolve();
 const save=()=>{const snapshot=meetings.slice(-100).map(m=>({...m}));const next=saveTail.then(()=>writeJson('meetings.json',snapshot)).then(changed);saveTail=next.catch(()=>{});return next;};
 
@@ -58,6 +62,7 @@ async function newRecorder(valid:()=>boolean) {
   try { const b = r.getAvailableInputs().find((i) => /builtin|built-in|iphone/i.test(`${i.type} ${i.name}`)); if (b) r.setInput(b.uid); } catch {}
   if(!valid()){try{await r.stop();}catch{}throw Error('Recording start cancelled.');}
   r.record();
+  if(current)chunkStartMs=meetingClock(current);
   return r;
 }
 
@@ -73,8 +78,8 @@ function rotate(final=false):Promise<void>{
  rec=null;
  const work=(async()=>{
   let stopped=true;try{await old.stop();}catch{stopped=false;}
-  const uri=old.uri,index=sequence++;
-  const capture=(chunk:MeetingChunk)=>{if(!meetings.includes(m))return;chunks.push(chunk);m.transcript=orderedTranscript(chunks);return save();};
+  const uri=old.uri,index=sequence++,atMs=chunkStartMs;
+  const capture=(chunk:MeetingChunk)=>{if(!meetings.includes(m))return;chunks.push(chunk);m.transcript=orderedTranscript(chunks);m.segments=[...(m.segments??[]).filter(x=>x.sequence!==chunk.sequence),{sequence:chunk.sequence,atMs,text:chunk.text,status:chunk.status}].sort((a,b)=>a.sequence-b.sequence);return save();};
   const task=(async()=>{
    if(!stopped||!uri){await capture({sequence:index,text:'',status:'failed'});return;}
    if(!allowed()){await capture({sequence:index,text:'',status:'skipped'});return;}
@@ -84,7 +89,7 @@ function rotate(final=false):Promise<void>{
    await capture(result);
   })().catch(()=>{note('notes-error',{step:'persist-chunk'});});
   pending.push(task);
-  if(!final&&!stopRequested&&current===m&&allowed()){
+  if(!final&&!paused&&!stopRequested&&current===m&&allowed()){
    try{rec=await newRecorder(()=>current===m&&!stopRequested&&allowed());}
    catch{note('notes-error',{step:'restart'});}
    if(rec&&!stopRequested&&allowed())scheduleRotation();
@@ -101,7 +106,7 @@ export async function startNotes(title = 'Meeting'): Promise<string> {
   if(isolated(getSettings())||getSettings().privacyMode)return 'Meeting recording requires personal conversation with privacy mode off for transcription.';
   await listMeetings();
   if(policy!==policyRevision||scope!==contextRevision()||isolated(getSettings())||getSettings().privacyMode||current||stopping||startup)return 'Meeting recording was not started.';
-  meetingScope=scope;sessionPolicy=policyRevision;stopRequested=false;chunks=[];sequence=0;
+  meetingScope=scope;sessionPolicy=policyRevision;stopRequested=false;chunks=[];sequence=0;paused=false;pausedAt=0;chunkStartMs=0;
   setPhoneMic(true); // keeps "Hey Alice" out of the way
   current = { id: Date.now().toString(36), title: title.slice(0, 80) || 'Meeting', started: Date.now(), transcript: '' };
   const m=current;
@@ -131,12 +136,30 @@ export async function startNotes(title = 'Meeting'): Promise<string> {
   return 'Preparing to record. Press the glasses button or tap Stop notes when done. Make sure everyone consents to recording and online transcription.';
 }
 
-const SUMMARY = `You turn a meeting transcript into notes. Reply in plain text, no markdown symbols:
-A one-line title on the first line.
-Then "Summary:" with 2 to 5 short sentences.
-Then "Decisions:" as lines starting with "- " (or "- None").
-Then "Action items:" as lines starting with "- ", each with who and when if said (or "- None").
-Use only what is in the transcript. The transcript comes from speech recognition and may have errors.`;
+const SUMMARY = `You turn a meeting transcript into minutes. Reply with JSON only, no markdown:
+{"title":"short title","summary":"2 to 5 short sentences","decisions":["..."],"actionItems":[{"task":"...","owner":"name if said","due":"deadline if said, e.g. Jan 6 or Friday"}],"unresolved":["open questions"]}
+Use only what is in the transcript (timestamps in [m:ss] are for reference). Leave out small talk. The transcript comes from speech recognition and may have errors.`;
+/** Structured minutes when the model returns usable JSON; otherwise its plain text as the summary. */
+function applySummary(m:Meeting,text:string,partial:boolean){
+ const parsed=parseMinutes(text);
+ if(parsed){m.minutes=parsed;m.summary=(partial?'[Partial summary: final portion of meeting only]\n':'')+minutesText(m.title,parsed);}
+ else m.summary=text.trim()?(partial?'[Partial summary: final portion of meeting only]\n':'')+text.trim():'';
+}
+const transcriptForSummary=(m:Meeting)=>m.segments?.length?timestampedTranscript(m.segments):m.transcript;
+
+/** Pause the recording (nothing is captured until resume); the meeting stays open. */
+export async function pauseNotes():Promise<string>{
+ const m=current;if(!m)return "I'm not taking notes.";if(paused)return 'Notes are already paused.';
+ await startup;paused=true;pausedAt=Date.now();if(chunkTimer)clearTimeout(chunkTimer);chunkTimer=null;
+ await rotate(true);note('notes-pause',{});changed();return 'Paused. Nothing is being recorded. Say resume when you want me to continue.';
+}
+export async function resumeNotes():Promise<string>{
+ const m=current;if(!m)return "I'm not taking notes.";if(!paused)return "I'm already recording.";
+ if(!allowed())return stopNotes();
+ m.pausedMs=(m.pausedMs??0)+(Date.now()-pausedAt);paused=false;
+ try{rec=await newRecorder(()=>current===m&&!stopRequested&&allowed());scheduleRotation();}catch{note('notes-error',{step:'resume'});paused=true;pausedAt=Date.now();changed();return "I couldn't restart the microphone. Notes are still paused.";}
+ note('notes-resume',{});changed();return 'Recording again.';
+}
 
 export function stopNotes():Promise<string>{
  if(stopping)return stopping;
@@ -150,6 +173,7 @@ export function stopNotes():Promise<string>{
    await rotation;
    await rotate(true);
    current=null;setPhoneMic(false);
+   if(paused){m.pausedMs=(m.pausedMs??0)+(Date.now()-pausedAt);paused=false;}
    m.ended=Date.now();
    await Promise.allSettled(pending);
    await save();
@@ -158,11 +182,12 @@ export function stopNotes():Promise<string>{
    if(!m.transcript.trim())return 'Recording stopped. No transcript was available.';
    const hasText=chunks.some(c=>c.status==='ok'&&c.text.trim());
    if(!hasText)return 'Recording stopped, but transcription was unavailable. Check your saved meeting.';
-   const input=summaryInput(m.transcript);
+   if(paused){m.pausedMs=(m.pausedMs??0)+(Date.now()-pausedAt);paused=false;}
+   const input=summaryInput(transcriptForSummary(m));
    try{
     const r=await respond('general',SUMMARY+(input.truncated?' Only the final portion of the transcript is supplied. State that the summary is partial.':''),[],input.text);
     if(!allowed()||!meetings.includes(m))return 'Transcript saved. Summary cancelled.';
-    m.summary=r.text.trim()?(input.truncated?'[Partial summary: final portion of meeting only]\n':'')+r.text.trim():'';
+    applySummary(m,r.text,input.truncated);
    }catch{note('notes-error',{step:'summary'});}
    await save();
    if(!allowed())return 'Meeting transcript saved. Further processing cancelled.';
@@ -170,6 +195,7 @@ export function stopNotes():Promise<string>{
    note('notes-done',{chars:m.transcript.length});
    return m.summary?'Meeting notes saved on the Memory tab.'+(gaps?' Some segments could not be transcribed.':'')+(input.truncated?' The summary covers only the final portion.':''):'Transcript saved, but summary unavailable. You can retry it from the Memory tab.';
   }finally{
+   paused=false;
    if(current===m)current=null;
    setPhoneMic(false);changed();
   }
@@ -186,10 +212,10 @@ export async function resummarize(id:string){
  if(!valid())throw Error('Online summaries are unavailable in privacy or isolated mode.');
  const m=(await listMeetings()).find(x=>x.id===id);
  if(!m?.transcript||!valid()||!meetings.includes(m))return;
- const input=summaryInput(m.transcript);
+ const input=summaryInput(transcriptForSummary(m));
  const r=await respond('general',SUMMARY+(input.truncated?' Only the final portion is supplied; label the summary partial.':''),[],input.text);
  if(!valid()||!meetings.includes(m))return;
- m.summary=(input.truncated?'[Partial summary: final portion of meeting only]\n':'')+r.text.trim();
+ applySummary(m,r.text,input.truncated);
  await save();
 }
 export async function deleteMeeting(id:string){

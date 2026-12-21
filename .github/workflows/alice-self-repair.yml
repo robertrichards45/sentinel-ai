@@ -1,0 +1,98 @@
+# Alice fixes herself when Claude hasn't: every 3 hours, picks up Robert's reports and feature requests that are
+# still open after 6 hours (Claude's fix loop gets them first), runs a coding agent scoped to this repository,
+# checks the result with the full test suite, and ships it to main (over-the-air update). If checks fail it opens a
+# pull request instead. No secrets in GitHub: it borrows the server's OpenAI key (docs/ALICE_SELF_REPAIR.md).
+name: Alice self-repair
+
+on:
+  schedule:
+    - cron: '17 */3 * * *'
+  workflow_dispatch:
+    inputs:
+      request:
+        description: 'Optional: a problem or feature for Alice to work on right now'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: alice-self-repair
+  cancel-in-progress: false
+
+jobs:
+  work:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      count: ${{ steps.collect.outputs.count }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - name: Collect open reports
+        id: collect
+        env:
+          MANUAL_REQUEST: ${{ inputs.request }}
+        run: node scripts/alice-self-repair/collect.mjs
+      - name: Install dependencies
+        if: steps.collect.outputs.count != '0'
+        run: npm ci && npm ci --prefix desktop-app
+      - name: Repair agent (Codex, sandboxed to this checkout, no network)
+        if: steps.collect.outputs.count != '0'
+        uses: openai/codex-action@v1
+        with:
+          # A 2-hour session token from Alice's server, which forwards to OpenAI with its own key (stays on Railway).
+          openai-api-key: ${{ steps.collect.outputs.session }}
+          responses-api-endpoint: https://alice-server-production-4be3ccd5.up.railway.app/v1/owner/openai/responses
+          prompt-file: .alice/prompt.md
+          permission-profile: ':workspace'
+          safety-strategy: drop-sudo
+      - name: Package the change
+        if: steps.collect.outputs.count != '0'
+        run: |
+          git add -A -- . ':!.alice/prompt.md'
+          git diff --cached --binary > .alice/change.patch
+          ls -la .alice
+      - uses: actions/upload-artifact@v4
+        if: steps.collect.outputs.count != '0'
+        with: { name: alice-change, path: .alice/, include-hidden-files: true, retention-days: 7 }
+
+  ship:
+    needs: work
+    if: needs.work.outputs.count != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/download-artifact@v4
+        with: { name: alice-change, path: .alice }
+      - name: Apply the change (workflows and repair scripts stay untouched)
+        run: |
+          if [ -s .alice/change.patch ]; then git apply --index --exclude='.github/*' --exclude='scripts/alice-self-repair/*' --exclude='.alice/*' .alice/change.patch; fi
+          git reset -q -- .alice || true
+      - run: npm ci && npm ci --prefix desktop-app
+      - name: Verify with the full test suite
+        id: verify
+        continue-on-error: true
+        run: bash scripts/alice-self-repair/verify.sh
+      - name: Ship or open a pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFIED: ${{ steps.verify.outcome == 'success' }}
+        run: |
+          printf '.alice/\n' >> .git/info/exclude
+          node scripts/alice-self-repair/ship.mjs

@@ -16,3 +16,7 @@ export function activationBlocked(error:unknown):boolean {
 export function wakeRecoveryDelay(failures:number):number {
  return Math.min(300000,5000*2**Math.min(6,Math.max(0,failures-1)));
 }
+/** Background retries after iOS refused the microphone: frequent at first, then at most once a minute. */
+export function backgroundRetryDelay(failures:number):number {
+ return Math.min(60000,5000*2**Math.min(4,Math.max(0,failures-1)));
+}

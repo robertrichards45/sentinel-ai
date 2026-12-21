@@ -39,6 +39,7 @@ import { startAutoUpdates } from './src/otaUpdates';
 import { onTour } from './src/triggers';
 import { startGlasses, activeGlasses as glassesInfoActive } from './src/glasses/connector';
 import { maybeHeadsUp } from './src/headsUp';
+import { ShiftRosterModal } from './src/screens/ShiftRoster';
 import {startWatchReviews} from './src/watchSchedule';
 import {startPageWatchScheduler} from './src/pageWatch';
 import { getSettings, onSettings, updateSettings } from './src/settings';
@@ -240,6 +241,7 @@ function Shell() {
           : ready && fontsLoaded ? <FadeIn k={tab}>{screens[tab]}</FadeIn> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><Orb size={140} /></View>}
       </View>
       {ready && fontsLoaded && !needsSetup && !tour && !(lay.cover && !coverFull) ? <ActivityBanner /> : null}
+      {ready && fontsLoaded && !needsSetup ? <ShiftRosterModal /> : null}
       {ready && fontsLoaded && !needsSetup && !tour && !lay.wide && !(lay.cover && !coverFull)
         ? <TabBar tab={tab} setTab={openTab} /> : null}
     </View>

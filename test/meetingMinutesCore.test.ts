@@ -30,3 +30,16 @@ test('meetingMinutesCore filters banter while preserving safety/decisions and ex
   const csv = formatMeetingExport(rec, 'action_report', 'csv');
   assert.ok(csv.includes('"Submit gate work order","Sgt. Fultz","2026-12-21"'));
 });
+
+import { timestampedTranscript, parseMinutes, minutesText, searchMeetings, clock } from '../src/meetingCore';
+test('meeting segments, structured minutes and search', () => {
+  assert.equal(clock(65000), '1:05'); assert.equal(clock(3725000), '1:02:05');
+  const t = timestampedTranscript([{ sequence: 1, atMs: 120000, text: 'Range moves to Friday.', status: 'ok' }, { sequence: 0, atMs: 0, text: 'Start.', status: 'ok', speaker: 'Sgt Lee' }, { sequence: 2, atMs: 240000, text: '', status: 'failed' }]);
+  assert.equal(t, '[0:00] Sgt Lee: Start.\n[2:00] Range moves to Friday.\n[4:00] [Transcription unavailable]');
+  const m = parseMinutes('Here: {"summary":"Range week moved.","decisions":["Range on Friday"],"actionItems":[{"task":"Book lanes","owner":"Smith","due":"Jan 6"},{"task":""}],"unresolved":[]}');
+  assert.ok(m); assert.equal(m!.actionItems.length, 1); assert.match(minutesText('Ops', m!), /Book lanes — Smith \(due Jan 6\)/);
+  assert.equal(parseMinutes('no json'), null);
+  const list = [{ id: 'a', title: 'Ops', started: 1, transcript: 'rifle range friday' }, { id: 'b', title: 'Budget', started: 2, transcript: 'overtime' }];
+  assert.deepEqual(searchMeetings(list, 'range').map((x) => x.id), ['a']);
+  assert.deepEqual(searchMeetings(list, '').map((x) => x.id), ['b', 'a']);
+});
