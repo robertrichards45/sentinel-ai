@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Modal, ScrollView, Text, TextInput, View } from 'react-native';
+import { readJsonStrict, writeJson } from '../storage';
 import { emptyDirectory, setDirectoryAddress, type CommunicationDirectory } from '../commsDirectoryCore';
 import { classifyRoutine, IPHONE_CAPABILITY_REGISTRY, type AutomationRoutine } from '../iphoneControlCore';
 import { Btn, C, Card, F, Glass, Pill, S, Title } from '../ui';
@@ -21,9 +22,17 @@ export function CommsAndAutomationsModal({ visible, onClose }: { visible: boolea
   ]);
   const [msg, setMsg] = useState<string | null>(null);
 
+  React.useEffect(() => {
+    if (!visible) return;
+    void readJsonStrict<CommunicationDirectory>('comms-dir-v1.json', emptyDirectory()).then(setDir).catch(() => {});
+    void readJsonStrict<AutomationRoutine[]>('iphone-routines-v1.json', routines).then((r) => { if (Array.isArray(r) && r.length) setRoutines(r); }).catch(() => {});
+  }, [visible]);
+
   const saveEmail = (kind: 'personal' | 'work', value: string) => {
     try {
-      setDir((prev) => setDirectoryAddress(prev, kind, value));
+      const next = setDirectoryAddress(dir, kind, value);
+      setDir(next);
+      void writeJson('comms-dir-v1.json', next).catch(() => {});
       setMsg(`Saved ${kind} email destination.`);
     } catch (e) {
       setMsg(String((e as Error)?.message ?? e));
@@ -63,7 +72,11 @@ export function CommsAndAutomationsModal({ visible, onClose }: { visible: boolea
                     <Pill dot text={info.executableDirectly ? 'Direct API' : 'Shortcut Handoff'} color={info.executableDirectly ? C.mint : C.amber} />
                   </View>
                   <Text style={S.dim}>{info.summary}</Text>
-                  <Btn kind="ghost" title={rt.enabled ? 'Disable' : 'Enable'} onPress={() => setRoutines((prev) => prev.map((x) => (x.id === rt.id ? { ...x, enabled: !x.enabled } : x)))} />
+                  <Btn kind="ghost" title={rt.enabled ? 'Disable' : 'Enable'} onPress={() => {
+                    const next = routines.map((x) => (x.id === rt.id ? { ...x, enabled: !x.enabled } : x));
+                    setRoutines(next);
+                    void writeJson('iphone-routines-v1.json', next).catch(() => {});
+                  }} />
                 </Glass>
               );
             })}

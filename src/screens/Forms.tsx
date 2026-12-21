@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Modal, ScrollView, Text, TextInput, View } from 'react-native';
 import * as Sharing from 'expo-sharing';
 import { File, Paths } from 'expo-file-system';
+import { readJsonStrict, writeJson } from '../storage';
 import {
   createFormDraft,
   finalizeFormDraft,
@@ -40,18 +41,30 @@ export function FormsModal({ visible, onClose }: { visible: boolean; onClose: ()
   const [activeId, setActiveId] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
+  React.useEffect(() => {
+    if (!visible) return;
+    void readJsonStrict<FormDraft[]>('forms-drafts-v1.json', []).then((list) => {
+      if (Array.isArray(list)) setDrafts(list);
+    }).catch(() => {});
+  }, [visible]);
+
+  const persistDrafts = (next: FormDraft[]) => {
+    setDrafts(next);
+    void writeJson('forms-drafts-v1.json', next).catch(() => {});
+  };
+
   const activeDraft = drafts.find((d) => d.id === activeId) ?? null;
   const activeTpl = activeDraft ? templates.find((t) => t.id === activeDraft.templateId) ?? null : null;
 
   const startFromTemplate = (tpl: FormTemplate) => {
     const d = createFormDraft(tpl, { ownerName: 'Lt. Richards', ownerRank: 'Lt.', ownerOrg: 'MCPD MCLB Albany' });
-    setDrafts((prev) => [d, ...prev]);
+    persistDrafts([d, ...drafts]);
     setActiveId(d.id);
     setMsg('Started new draft from preserved blank template.');
   };
 
   const updateDraft = (next: FormDraft) => {
-    setDrafts((prev) => prev.map((d) => (d.id === next.id ? next : d)));
+    persistDrafts(drafts.map((d) => (d.id === next.id ? next : d)));
   };
 
   const exportDraft = async () => {
