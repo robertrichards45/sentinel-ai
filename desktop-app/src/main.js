@@ -3,7 +3,7 @@
 // page from her server, running in a hidden panel window that keeps listening for throws and talking. Clicking
 // the orb opens that panel as a compact floating window; it tucks away again when you click elsewhere.
 // The page can ask this app for a fixed set of PC actions (src/actions.js), nothing else.
-const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, shell, session, desktopCapturer, screen, clipboard, globalShortcut, Notification, powerMonitor, crashReporter } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, shell, session, desktopCapturer, screen, clipboard, globalShortcut, Notification, powerMonitor, crashReporter, safeStorage } = require('electron');
 try { crashReporter.start({ uploadToServer: false }); } catch {} // crash dumps stay on this PC (Alice folder\\Crashpad)
 const path = require('node:path');
 const fs = require('node:fs');
@@ -12,6 +12,7 @@ const input = require('./input');
 const place = require('./placement');
 const { createGovernance } = require('./governance');
 const filesMod = require('./files');
+const { createDesktopCalendar } = require('./calendar');
 const { startWake } = require('./wake');
 const { autoUpdater } = require('electron-updater');
 
@@ -34,6 +35,13 @@ const DEFAULTS = {
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 let settings = { ...DEFAULTS };
 const gov = createGovernance(path.join(app.getPath('userData'), 'governance.json'));
+const desktopCal = createDesktopCalendar({
+  filePath: path.join(app.getPath('userData'), 'calendar-cache.json'),
+  credPath: path.join(app.getPath('userData'), 'icloud-caldav.cred'),
+  safeStorage,
+});
+// Background calendar sync independent of active voice/panel (every 5 min when connected)
+setInterval(() => { if (desktopCal.snapshot().sync.connected && !settings.privacy) desktopCal.syncNow().catch(() => {}); }, 5 * 60 * 1000);
 
 // ---------- a small log (Alice folder\alice.log) so problems like "she keeps turning off" can be traced ----------
 // Only events and errors: never what's said, typed or on screen.
@@ -381,6 +389,14 @@ ipcMain.handle('alice:files-hash', (e, filePath) => {
   if (!fromAlice(e)) return null;
   return filesMod.fileHashSha256(filePath, filesMod.defaultRoots());
 });
+ipcMain.handle('alice:cal-get', (e) => fromAlice(e) ? desktopCal.snapshot() : null);
+ipcMain.handle('alice:cal-upsert', (e, ev) => fromAlice(e) ? desktopCal.upsertEvent(ev || {}) : null);
+ipcMain.handle('alice:cal-delete', (e, uid) => fromAlice(e) ? desktopCal.deleteEvent(uid) : false);
+ipcMain.handle('alice:cal-prefs', (e, patch) => fromAlice(e) ? desktopCal.setPrefs(patch || {}) : null);
+ipcMain.handle('alice:cal-toggle', (e, id) => fromAlice(e) ? desktopCal.toggleCalendarVisibility(id) : null);
+ipcMain.handle('alice:cal-sync', async (e) => fromAlice(e) ? await desktopCal.syncNow() : null);
+ipcMain.handle('alice:cal-connect', (e, creds) => fromAlice(e) ? desktopCal.saveIcloudCredentials(creds || {}) : null);
+ipcMain.handle('alice:cal-disconnect', (e) => fromAlice(e) ? desktopCal.disconnectIcloud() : null);
 ipcMain.handle('alice:context', (e) => {
   if (!fromAlice(e) || !settings.screenAware || settings.privacy || !lastForeground) return null;
   if (gov.isExcluded(lastForeground.process) || gov.isExcluded(lastForeground.title)) {

@@ -1259,21 +1259,31 @@ Rules: never type passwords or one-time codes; if a sign-in is needed, fail with
     pv.innerHTML = '<div class="note">Loading…</div>';
     try {
       if (tab === 'calendar') {
-        const calKey = 'alice.desktop.calendar';
-        let events = []; try { events = JSON.parse(localStorage.getItem(calKey) || '[]'); } catch {}
+        const snap = host?.calGet ? await host.calGet() : null;
+        let events = snap ? snap.events : [];
+        let cals = snap ? snap.calendars : [{ id: 'personal', name: 'Personal', color: '#B07AFF', visible: true }];
+        let prefs = snap ? snap.prefs : { weekStart: 0, time24h: localStorage.getItem('alice.cal.24h') === '1', theme: 'dark' };
         let viewMode = localStorage.getItem('alice.cal.view') || 'agenda';
-        let milTime = localStorage.getItem('alice.cal.24h') === '1';
+        let q = (window.__calSearch || '').toLowerCase();
+        const visibleIds = new Set(cals.filter((c) => c.visible).map((c) => c.id));
+        const filtered = events.filter((e) => visibleIds.has(e.calendarId) && (!q || e.title.toLowerCase().includes(q) || (e.location || '').toLowerCase().includes(q)));
         const fmtT = (iso) => {
           const d = new Date(iso);
-          return Number.isNaN(d.getTime()) ? iso : d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: !milTime });
+          return Number.isNaN(d.getTime()) ? iso : d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: !prefs.time24h });
         };
+        const syncBadge = snap?.sync?.connected ? `iCloud Connected${snap.sync.lastLatencyMs ? ` (${snap.sync.lastLatencyMs}ms)` : ''}` : 'Local Cache';
         pv.innerHTML = `
           <div class="row" style="justify-content:space-between;align-items:center">
-            <b>Alice Calendar (Default)</b>
+            <b>Alice Calendar · ${syncBadge}</b>
             <div class="row">
-              ${['day','week','month','agenda'].map((v) => `<button type="button" class="${viewMode===v?'':'ghost'}" data-cv="${v}">${v[0].toUpperCase()+v.slice(1)}</button>`).join('')}
-              <button type="button" class="ghost" id="cal24">${milTime?'24h':'12h'}</button>
+              ${['day','week','month','year','agenda'].map((v) => `<button type="button" class="${viewMode===v?'':'ghost'}" data-cv="${v}">${v[0].toUpperCase()+v.slice(1)}</button>`).join('')}
+              <button type="button" class="ghost" id="cal24">${prefs.time24h?'24h':'12h'}</button>
+              ${host?.calSync ? '<button type="button" class="ghost" id="calSyncBtn">Sync</button>' : ''}
             </div>
+          </div>
+          <div class="row" style="justify-content:space-between">
+            <div class="row">${cals.map((c) => `<button type="button" class="${c.visible?'':'ghost'}" data-ct="${c.id}" style="border-left:4px solid ${c.color}">${c.name}</button>`).join('')}</div>
+            <input id="calQ" type="text" placeholder="Search calendar…" value="${(window.__calSearch || '').replace(/"/g,'&quot;')}" style="width:140px">
           </div>
           <div class="row">
             <input id="evTitle" type="text" placeholder="New event title…" style="flex:1;min-width:120px">
@@ -1282,20 +1292,22 @@ Rules: never type passwords or one-time codes; if a sign-in is needed, fail with
           </div>
           <div id="calList" style="display:flex;flex-direction:column;gap:6px"></div>`;
         pv.querySelectorAll('[data-cv]').forEach((b) => b.onclick = () => { localStorage.setItem('alice.cal.view', b.dataset.cv); renderTab('calendar'); });
-        pv.querySelector('#cal24').onclick = () => { localStorage.setItem('alice.cal.24h', milTime ? '0' : '1'); renderTab('calendar'); };
-        pv.querySelector('#evAdd').onclick = () => {
+        pv.querySelectorAll('[data-ct]').forEach((b) => b.onclick = async () => { if (host?.calToggle) await host.calToggle(b.dataset.ct); renderTab('calendar'); });
+        pv.querySelector('#cal24').onclick = async () => { if (host?.calPrefs) await host.calPrefs({ time24h: !prefs.time24h }); else localStorage.setItem('alice.cal.24h', prefs.time24h ? '0' : '1'); renderTab('calendar'); };
+        pv.querySelector('#calQ').oninput = (e) => { window.__calSearch = e.target.value; renderTab('calendar'); };
+        pv.querySelector('#calSyncBtn')?.addEventListener('click', async () => { const r = await host.calSync(); add('note', r.ok ? `Synced ${r.pushed} change(s) in ${r.latencyMs}ms.` : r.error); renderTab('calendar'); });
+        pv.querySelector('#evAdd').onclick = async () => {
           const title = pv.querySelector('#evTitle').value.trim();
           const when = pv.querySelector('#evWhen').value.trim() || new Date().toISOString().slice(0, 16).replace('T', ' ');
           if (!title) return;
-          events.push({ id: 'ev-' + Date.now(), title, startIso: when.replace(' ', 'T'), cal: 'Personal' });
-          localStorage.setItem(calKey, JSON.stringify(events.slice(-200)));
+          if (host?.calUpsert) await host.calUpsert({ title, startIso: when.replace(' ', 'T'), calendarId: 'personal' });
           renderTab('calendar');
         };
         const cl = pv.querySelector('#calList');
-        cl.innerHTML = events.length ? '' : `<div class="note">No local events yet (${viewMode} view). Direct iCloud CalDAV sync ready when configured.</div>`;
-        for (const ev of events.slice(-20).reverse()) {
+        cl.innerHTML = filtered.length ? '' : `<div class="note">No matching events (${viewMode} view).</div>`;
+        for (const ev of filtered.slice(-25).reverse()) {
           const row = document.createElement('div'); row.className = 'kv';
-          row.innerHTML = `<span><b>${ev.title.replace(/</g,'&lt;')}</b> · ${fmtT(ev.startIso)}</span><span class="pill">${ev.cal || 'Personal'}</span>`;
+          row.innerHTML = `<span><b>${ev.title.replace(/</g,'&lt;')}</b> · ${fmtT(ev.startIso)}${ev.pendingSync ? ' ⏳' : ''}</span><span class="pill">${ev.calendarId || 'personal'}</span>`;
           cl.appendChild(row);
         }
       } else if (tab === 'roster') {
