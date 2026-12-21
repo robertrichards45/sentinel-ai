@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyProviderFailure, createIntegrationRuntime, isRetryableProviderFailure, taskSignature } from '../src/integrationCore.mjs';
+import { classifyProviderFailure, createIntegrationRuntime, createTaskContinuityStore, isRetryableProviderFailure, taskSignature } from '../src/integrationCore.mjs';
 
 test('provider failures are classified without treating bad requests as failover-safe', () => {
   assert.equal(classifyProviderFailure({ status: 429 }), 'rate_limit');
@@ -36,4 +36,14 @@ test('task signatures are stable and bounded', () => {
   const a = taskSignature({ installId: 'i', operation: 'respond', idempotencyKey: 'k', text: 'hello' });
   assert.equal(a, taskSignature({ installId: 'i', operation: 'respond', idempotencyKey: 'k', text: 'hello' }));
   assert.match(a, /^[a-f0-9]{32}$/);
+});
+
+test('task continuity reuses completed work and blocks concurrent duplicates', () => {
+  let now = 0; const tasks = createTaskContinuityStore({ now: () => now, ttlMs: 100 });
+  assert.equal(tasks.begin('same-key').state, 'claimed');
+  assert.equal(tasks.begin('same-key').state, 'running');
+  tasks.complete('same-key', { text: 'done' });
+  assert.deepEqual(tasks.begin('same-key'), { state: 'completed', response: { text: 'done' } });
+  now = 101;
+  assert.equal(tasks.begin('same-key').state, 'claimed');
 });

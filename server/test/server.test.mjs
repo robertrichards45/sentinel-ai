@@ -37,6 +37,17 @@ test('integration dashboard is authenticated, bounded, and supports manual provi
   assert.equal(JSON.stringify(after).includes('test-secret-not-for-production'), false);
 });
 
+test('repair integration endpoint exposes Codex authorization state and does not pretend to connect', async () => {
+  const { issueToken } = await import('../src/auth.mjs');
+  const repairToken = issueToken('repair-integration-test').token;
+  const before = await (await fetch(base + '/v1/repair/integration', { headers: { Authorization: `Bearer ${repairToken}` } })).json();
+  assert.equal(before.selectedProvider, 'auto');
+  assert.equal(before.connections.find((x) => x.provider === 'codex').connection, 'not_authorized');
+  const testConnection = await fetch(base + '/v1/repair/integration', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${repairToken}` }, body: JSON.stringify({ action: 'test', provider: 'codex' }) });
+  assert.equal(testConnection.status, 409);
+  assert.equal((await testConnection.json()).ok, false);
+});
+
 test('photo review forwards a bounded photo set to the provider', async () => {
   const { issueToken } = await import('../src/auth.mjs');
   const photoToken = issueToken('photo-review-test').token;
@@ -76,6 +87,17 @@ test('respond routes by mode, uses search where configured, reports cost', async
   const t = await (await post('/v1/respond', { mode: 'translator', text: 'hola' }, token)).json();
   assert.equal(t.provider, 'openai');
   assert.doesNotMatch(t.text, /\[search\]/);
+});
+
+test('response idempotency replays a completed result instead of running duplicate work', async () => {
+  const { issueToken } = await import('../src/auth.mjs');
+  const duplicateToken = issueToken('duplicate-response-test').token;
+  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${duplicateToken}`, 'Idempotency-Key': 'response-key-001' };
+  const body = JSON.stringify({ mode: 'general', text: 'same logical request', history: [] });
+  const a = await (await fetch(base + '/v1/respond', { method: 'POST', headers, body })).json();
+  const b = await (await fetch(base + '/v1/respond', { method: 'POST', headers, body })).json();
+  assert.equal(b.text, a.text);
+  assert.equal(b.provider, a.provider);
 });
 
 test('research mode uses the research tier model', () => {

@@ -24,6 +24,23 @@ export function taskSignature({ installId = '', operation = '', idempotencyKey =
   return createHash('sha256').update([installId, operation, idempotencyKey, requestText].map((v) => text(v, 200)).join('\0')).digest('hex').slice(0, 32);
 }
 
+/** In-process idempotency for retryable AI requests. It prevents a client retry from starting a second call. */
+export function createTaskContinuityStore({ now = () => Date.now(), ttlMs = 10 * 60_000, maxEntries = 200 } = {}) {
+  const tasks = new Map();
+  const purge = () => { for (const [key, value] of tasks) if (now() - value.at > ttlMs) tasks.delete(key); while (tasks.size > maxEntries) tasks.delete(tasks.keys().next().value); };
+  return {
+    begin(key) {
+      purge(); const existing = tasks.get(text(key, 180));
+      if (existing?.state === 'completed') return { state: 'completed', response: existing.response };
+      if (existing?.state === 'running') return { state: 'running' };
+      tasks.set(text(key, 180), { state: 'running', at: now() }); return { state: 'claimed' };
+    },
+    complete(key, response) { const k = text(key, 180); if (tasks.has(k)) tasks.set(k, { state: 'completed', at: now(), response }); },
+    fail(key) { tasks.delete(text(key, 180)); },
+    size() { purge(); return tasks.size; },
+  };
+}
+
 export function createIntegrationRuntime({ providerNames, hasProvider, now = () => Date.now(), cooldownMs = 30_000, maxHistory = 50 }) {
   const state = new Map(providerNames.map((name) => [name, { failures: 0, lastFailureAt: null, lastSuccessAt: null, lastCategory: null, cooldownUntil: 0 }]));
   const history = [];
@@ -73,5 +90,6 @@ export const integrationCatalog = [
   { id: 'ollama-local', provider: 'ollama', method: 'official-api', status: 'supported', note: 'Optional local Ollama endpoint; no paid service required.' },
   { id: 'mcp-http', provider: null, method: 'mcp', status: 'documented', note: 'Use an authorized MCP endpoint with OAuth 2.1/PKCE; no arbitrary endpoint is auto-connected.' },
   { id: 'webhooks', provider: null, method: 'webhook', status: 'documented', note: 'Secure intermediary webhooks require an owner-configured endpoint and signing secret.' },
+  { id: 'codex-github-action', provider: 'codex', method: 'GitHub Actions + OpenAI Codex action', status: 'conditional', note: 'Supported only when the owner enables the repository-scoped workflow bridge; not a direct Codex account connection.' },
   { id: 'codex-chatgpt-account', provider: null, method: 'official-account-connection', status: 'external-limitation', note: 'No direct account automation is claimed; use the official API or an authorized MCP/connector.' },
 ];

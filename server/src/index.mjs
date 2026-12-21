@@ -33,7 +33,8 @@ import { createSyncStore } from './sync.mjs';
 import { createFileRelay } from './fileRelay.mjs';
 import { readPage, findPlaces } from './reader.mjs';
 import { createOta } from './ota.mjs';
-import { createIntegrationRuntime, integrationCatalog, classifyProviderFailure, isRetryableProviderFailure } from './integrationCore.mjs';
+import { createIntegrationRuntime, createTaskContinuityStore, integrationCatalog, classifyProviderFailure, isRetryableProviderFailure, taskSignature } from './integrationCore.mjs';
+import { createRepairIntegrationRuntime } from './repairIntegrationCore.mjs';
 
 const DESKTOP_INSTALLER_URL = 'https://github.com/robertrichards45/sentinel-ai/releases/download/alice-desktop-latest/Alice-Setup.exe';
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -61,6 +62,8 @@ const handleOta = createOta();
 const providerFor = (name) => (config.mock ? mock : PROVIDERS[name]);
 const hasKey = (name) => config.mock || (name === 'ollama' ? config.ollamaEnabled : !!config.keys[name]);
 const integrations = createIntegrationRuntime({ providerNames: Object.keys(PROVIDERS), hasProvider: hasKey });
+const taskContinuity = createTaskContinuityStore();
+const repairIntegrations = createRepairIntegrationRuntime();
 
 /**
  * An out-of-credit or over-quota provider shouldn't silence Alice: if the other provider has a key, the same
@@ -137,6 +140,7 @@ const clean = (s, max) => (typeof s === 'string' ? s.slice(0, max) : '');
 export const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://x');
   const ip = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '').split(',')[0].trim();
+  let continuityKey = null;
   try {
     if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true, providers: Object.keys(PROVIDERS).filter(hasKey), integrations: integrations.health(), mock: config.mock, photoReview: true, version: { sha: /^[a-f0-9]{40}$/.test(process.env.RAILWAY_GIT_COMMIT_SHA ?? '') ? process.env.RAILWAY_GIT_COMMIT_SHA : null } });
 
@@ -313,6 +317,18 @@ export const server = createServer(async (req, res) => {
       if (!integrations.select(installId, clean(b.provider, 32))) return send(res, 400, { error: 'That provider is not configured on this Alice server.' });
       return send(res, 200, { ok: true, selectedProvider: integrations.selected(installId) });
     }
+    if (url.pathname === '/v1/repair/integration') {
+      if (req.method === 'GET') return send(res, 200, repairIntegrations.snapshot(installId));
+      if (req.method === 'POST') {
+        const b = await body(req); const provider = clean(b.provider, 20); const action = clean(b.action, 20);
+        if (action === 'select') return repairIntegrations.select(installId, provider) ? send(res, 200, repairIntegrations.snapshot(installId)) : send(res, 400, { error: 'Choose auto, codex or claude.' });
+        if (action === 'connect') { const result = repairIntegrations.connect(provider); return send(res, result.ok ? 200 : 409, result); }
+        if (action === 'reconnect') { const result = repairIntegrations.reconnect(provider); return send(res, result.ok ? 200 : 409, result); }
+        if (action === 'disconnect') return send(res, 200, repairIntegrations.disconnect(installId, provider));
+        if (action === 'test') { const result = repairIntegrations.test(provider); return send(res, result.ok ? 200 : 409, result); }
+      }
+      return send(res, 404, { error: 'Unknown repair integration operation.' });
+    }
 
     if (req.method === 'POST' && url.pathname === '/v1/desktop/task') {
       if (!take('dtask:' + installId, 60)) return send(res, 429, { error: 'Too many computer jobs today.' });
@@ -413,13 +429,14 @@ export const server = createServer(async (req, res) => {
       const b = await body(req);
       const text = clean(b.text, 1000).trim();
       if (!text) return send(res, 400, { error: 'Describe the problem.' });
-      const rec = reports.add({ kind: b.kind === 'feature' ? 'feature' : 'problem', text, area: clean(b.area, 40) || 'general', app: clean(b.app, 40), device: desktopId ? 'desktop' : 'phone' });
+      const requestedProvider = ['auto', 'codex', 'claude'].includes(b.provider) ? b.provider : 'auto';
+      const rec = reports.add({ kind: b.kind === 'feature' ? 'feature' : 'problem', text, area: clean(b.area, 40) || 'general', app: clean(b.app, 40), device: desktopId ? 'desktop' : 'phone', provider: requestedProvider });
       console.log('ALICE_REPORT ' + JSON.stringify(rec));
       return send(res, 200, { ok: true, id: rec.id, deduped: rec.deduped === true });
     }
     if (req.method === 'GET' && url.pathname === '/v1/report') {
       const r = reports.get(clean(url.searchParams.get('id'), 40));
-      return r ? send(res, 200, { id: r.id, status: r.status, by: r.by ?? '', note: r.note ?? '', kind: r.kind }) : send(res, 404, { error: 'No such report.' });
+      return r ? send(res, 200, { id: r.id, status: r.status, by: r.by ?? '', note: r.note ?? '', kind: r.kind, provider: r.provider ?? 'auto' }) : send(res, 404, { error: 'No such report.' });
     }
 
     // Diagnostic diary from the app: events only (no conversation text), printed to the server log.
@@ -483,6 +500,13 @@ export const server = createServer(async (req, res) => {
     const isAI = req.method === 'POST' && (url.pathname === '/v1/respond' || url.pathname === '/v1/transcribe');
     if (!isAI) return send(res, 404, { error: 'Not found' });
     const b = await body(req);
+    const requestKey = clean(req.headers['idempotency-key'], 120);
+    if (url.pathname === '/v1/respond' && /^[A-Za-z0-9._:-]{8,120}$/.test(requestKey)) {
+      continuityKey = taskSignature({ installId, operation: 'respond', idempotencyKey: requestKey });
+      const claim = taskContinuity.begin(continuityKey);
+      if (claim.state === 'completed') return send(res, 200, claim.response);
+      if (claim.state === 'running') return send(res, 409, { error: 'This response is already in progress. Reuse the same request result when it completes.' });
+    }
     const limits=[['global',config.limits.globalPerDay],['i:'+installId,config.limits.perInstallPerDay]];
     if(url.pathname==='/v1/respond'&&route(clean(b.mode,32)||'general',b.provider,installId).tier==='research')limits.push(['research:'+installId,config.researchDailyLimit]);
     if(!takeTogether(limits))return send(res,429,{error:'You have reached today\'s limit (AI or research requests). It resets at midnight UTC.'});
@@ -545,8 +569,11 @@ export const server = createServer(async (req, res) => {
       outTokens: r.usage?.out ?? 0,
       costUsd: estimate,
     });
-    return send(res, 200, { text: r.text, heard, provider: used, model, tier: rt.tier, ms: Date.now() - t0, usage: r.usage, costUsd: estimate, sources: r.sources, ...(photos ? { photosReviewed: photos.length } : {}) });
+    const response = { text: r.text, heard, provider: used, model, tier: rt.tier, ms: Date.now() - t0, usage: r.usage, costUsd: estimate, sources: r.sources, ...(photos ? { photosReviewed: photos.length } : {}) };
+    if (continuityKey) taskContinuity.complete(continuityKey, response);
+    return send(res, 200, response);
   } catch (e) {
+    if (continuityKey) taskContinuity.fail(continuityKey);
     const status = e.status && e.status >= 400 && e.status < 600 ? (e.status === 401 || e.status === 403 ? 502 : e.status) : 500;
     console.error(new Date().toISOString(), req.method, url.pathname, status, 'request-failed'); // never logs bodies or keys
     if (status === 413) res.setHeader('Connection', 'close'); // the rest of the oversized body is still on the socket: don't reuse it

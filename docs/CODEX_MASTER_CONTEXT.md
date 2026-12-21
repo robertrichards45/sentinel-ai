@@ -15,6 +15,8 @@
 - Added authenticated server/mobile integration dashboard paths and a Settings card. Added active-report signature deduplication so a repair loop reuses an open issue and fixed issues remain archived rather than being re-fixed.
 - Verification: server `59/59`, root `npx tsc --noEmit` passed, root mobile suite `114/114` passed on rerun. The first broad run had one timing-only noise-gate benchmark miss; an isolated rerun passed at 1,385 ms, so physical performance remains unverified.
 - User-facing log policy: preserve raw history; clear/archive only the resolved active queue item after a verified fix. No phone log was accessed or cleared because no physical iPhone surface was connected.
+- Codex repair boundary: the existing GitHub Actions `openai/codex-action@v1` workflow is now exposed as a conditional repository-scoped bridge. Alice reports `not_authorized` until `CODEX_REPAIR_ENABLED=true` and the owner-configured server key are present; no direct Codex account connection is claimed. Repair reports carry `auto`, `codex` or `claude`, and structured intents/tools support provider selection without phrase-specific triggers.
+- A GitHub backlog issue was created for the remaining live acceptance gap: [#116](https://github.com/robertrichards45/sentinel-ai/issues/116).
 
 ## Operating rules
 
