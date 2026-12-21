@@ -33,9 +33,9 @@ import { config } from './config.mjs';
 
 const PAIR_TTL_MS = 10 * 60 * 1000;
 const EVENT_TTL_MS = 2 * 60 * 1000;
-// Keep the long-poll below common platform/proxy idle limits. A 25 s response plus network
-// buffering was observed as a ~30 s disconnect in the desktop log, causing a reconnect loop.
-const POLL_MS = 15 * 1000;
+// Keep the long-poll well below common platform/proxy idle limits. The deployed edge was
+// observed dropping the 15 s response at its boundary, causing a reconnect loop.
+const POLL_MS = 5 * 1000;
 const ONLINE_MS = 60 * 1000;
 const MAX_HISTORY = 24;
 
