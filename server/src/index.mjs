@@ -33,6 +33,8 @@ import { createSyncStore } from './sync.mjs';
 import { createFileRelay } from './fileRelay.mjs';
 import { readPage, findPlaces } from './reader.mjs';
 import { createOta } from './ota.mjs';
+import { createIntegrationRuntime, createTaskContinuityStore, integrationCatalog, classifyProviderFailure, isRetryableProviderFailure, taskSignature } from './integrationCore.mjs';
+import { createRepairIntegrationRuntime } from './repairIntegrationCore.mjs';
 
 const DESKTOP_INSTALLER_URL = 'https://github.com/robertrichards45/sentinel-ai/releases/download/alice-desktop-latest/Alice-Setup.exe';
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -59,29 +61,43 @@ const fileRelay = createFileRelay();
 const handleOta = createOta();
 const providerFor = (name) => (config.mock ? mock : PROVIDERS[name]);
 const hasKey = (name) => config.mock || (name === 'ollama' ? config.ollamaEnabled : !!config.keys[name]);
+const integrations = createIntegrationRuntime({ providerNames: Object.keys(PROVIDERS), hasProvider: hasKey });
+const taskContinuity = createTaskContinuityStore();
+const repairIntegrations = createRepairIntegrationRuntime();
 
 /**
  * An out-of-credit or over-quota provider shouldn't silence Alice: if the other provider has a key, the same
  * request is retried there. Only account problems switch providers; a bad request still fails normally.
  */
 export const isAccountProblem = (e) => [402, 429].includes(e?.status) || /credit|quota|billing|RESOURCE_EXHAUSTED|insufficient/i.test(String(e?.message ?? ''));
-const other = (name) => Object.keys(PROVIDERS).find((n) => n !== name && hasKey(n));
-async function withFailover(name, fn) {
-  try { return { r: await fn(providerFor(name), name), name }; }
-  catch (e) {
-    const alt = other(name);
-    if (!alt || !isAccountProblem(e)) throw e;
-    console.error(new Date().toISOString(), 'failover', name, '->', alt, Number(e?.status)||'provider-error');
-    return { r: await fn(providerFor(alt), alt), name: alt };
+export { classifyProviderFailure, isRetryableProviderFailure };
+async function withFailover(name, fn, operation = 'request') {
+  const choices = integrations.candidates(name);
+  let firstError;
+  for (const candidate of choices) {
+    try {
+      const result = await fn(providerFor(candidate), candidate);
+      integrations.recordSuccess(candidate);
+      if (candidate !== name) integrations.recordFailover(name, candidate, classifyProviderFailure(firstError), operation);
+      return { r: result, name: candidate };
+    } catch (e) {
+      const category = integrations.recordFailure(candidate, e, operation);
+      firstError ??= e;
+      const next = choices[choices.indexOf(candidate) + 1];
+      if (!next || !isRetryableProviderFailure(e)) throw e;
+      console.error(new Date().toISOString(), 'AI_FAILOVER', JSON.stringify({ from: candidate, to: next, category, operation: String(operation).slice(0, 40) }));
+    }
   }
+  throw firstError ?? new Error('No AI provider is configured.');
 }
 
 const reports = createReportStore();
 const repairSessions = createRepairSessions();
-export function route(mode, override) {
+export function route(mode, override, installId) {
   const supported=n=>typeof n==='string'&&Object.hasOwn(PROVIDERS,n);
   const configured=Object.hasOwn(config.routes,mode)?config.routes[mode]:config.routes.default;
-  let name=config.allowProviderOverride&&supported(override)?override:supported(configured)?configured:'gemini';
+  const selected = integrations.selected(installId);
+  let name=config.allowProviderOverride&&supported(override)?override:selected&&supported(selected)?selected:supported(configured)?configured:'gemini';
   if (!hasKey(name)) name = Object.keys(PROVIDERS).find(hasKey) ?? name; // fall back to any provider with a key
   const tier = mode!=='isolated'&&config.researchModes.includes(mode) ? 'research' : 'fast';
   return { name, model: config.models[name][tier], search: mode!=='isolated'&&config.searchModes.includes(mode), tier };
@@ -124,8 +140,9 @@ const clean = (s, max) => (typeof s === 'string' ? s.slice(0, max) : '');
 export const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://x');
   const ip = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '').split(',')[0].trim();
+  let continuityKey = null;
   try {
-    if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true, providers: Object.keys(PROVIDERS).filter(hasKey), mock: config.mock, photoReview: true, version: { sha: /^[a-f0-9]{40}$/.test(process.env.RAILWAY_GIT_COMMIT_SHA ?? '') ? process.env.RAILWAY_GIT_COMMIT_SHA : null } });
+    if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true, providers: Object.keys(PROVIDERS).filter(hasKey), integrations: integrations.health(), mock: config.mock, photoReview: true, version: { sha: /^[a-f0-9]{40}$/.test(process.env.RAILWAY_GIT_COMMIT_SHA ?? '') ? process.env.RAILWAY_GIT_COMMIT_SHA : null } });
 
     if (url.pathname.startsWith('/ota/') && await handleOta(req, res, url)) return;
     if (handleGateway(req, url, (code, data) => send(res, code, data))) return;
@@ -292,6 +309,27 @@ export const server = createServer(async (req, res) => {
     if (!installId) return send(res, 401, { error: 'Not signed in. Reopen the app.' });
     if (desktopId && !((req.method === 'POST' && ['/v1/respond', '/v1/speak', '/v1/transcribe', '/v1/live', '/v1/sync'].includes(url.pathname)) || (req.method === 'GET' && ['/v1/sync', '/v1/budget'].includes(url.pathname)))) return send(res, 403, { error: 'Not available on a paired computer.' });
 
+    if (req.method === 'GET' && url.pathname === '/v1/integrations') {
+      return send(res, 200, { services: integrationCatalog, providers: integrations.health(), selectedProvider: integrations.selected(installId), activeProvider: route('general', undefined, installId).name, failoverHistory: integrations.history(), usage: usageSnapshot() });
+    }
+    if (req.method === 'POST' && url.pathname === '/v1/integrations/select') {
+      const b = await body(req);
+      if (!integrations.select(installId, clean(b.provider, 32))) return send(res, 400, { error: 'That provider is not configured on this Alice server.' });
+      return send(res, 200, { ok: true, selectedProvider: integrations.selected(installId) });
+    }
+    if (url.pathname === '/v1/repair/integration') {
+      if (req.method === 'GET') return send(res, 200, repairIntegrations.snapshot(installId));
+      if (req.method === 'POST') {
+        const b = await body(req); const provider = clean(b.provider, 20); const action = clean(b.action, 20);
+        if (action === 'select') return repairIntegrations.select(installId, provider) ? send(res, 200, repairIntegrations.snapshot(installId)) : send(res, 400, { error: 'Choose auto, codex or claude.' });
+        if (action === 'connect') { const result = repairIntegrations.connect(provider); return send(res, result.ok ? 200 : 409, result); }
+        if (action === 'reconnect') { const result = repairIntegrations.reconnect(provider); return send(res, result.ok ? 200 : 409, result); }
+        if (action === 'disconnect') return send(res, 200, repairIntegrations.disconnect(installId, provider));
+        if (action === 'test') { const result = repairIntegrations.test(provider); return send(res, result.ok ? 200 : 409, result); }
+      }
+      return send(res, 404, { error: 'Unknown repair integration operation.' });
+    }
+
     if (req.method === 'POST' && url.pathname === '/v1/desktop/task') {
       if (!take('dtask:' + installId, 60)) return send(res, 429, { error: 'Too many computer jobs today.' });
       const b = await body(req);
@@ -376,7 +414,7 @@ export const server = createServer(async (req, res) => {
     }
 
     if (req.method === 'GET' && url.pathname === '/v1/status') {
-      return send(res, 200, { usage: usageSnapshot(), routes: config.routes, models: config.models, search: config.searchModes, voices: config.voices, defaultVoice: config.defaultVoice, providers: Object.keys(PROVIDERS).filter(hasKey) });
+      return send(res, 200, { usage: usageSnapshot(), routes: config.routes, models: config.models, search: config.searchModes, voices: config.voices, defaultVoice: config.defaultVoice, providers: Object.keys(PROVIDERS).filter(hasKey), integrations: integrations.health(), failoverHistory: integrations.history() });
     }
 
     if(req.method==='POST'&&url.pathname==='/v1/usage'){
@@ -391,13 +429,14 @@ export const server = createServer(async (req, res) => {
       const b = await body(req);
       const text = clean(b.text, 1000).trim();
       if (!text) return send(res, 400, { error: 'Describe the problem.' });
-      const rec = reports.add({ kind: b.kind === 'feature' ? 'feature' : 'problem', text, area: clean(b.area, 40) || 'general', app: clean(b.app, 40), device: desktopId ? 'desktop' : 'phone' });
+      const requestedProvider = ['auto', 'codex', 'claude'].includes(b.provider) ? b.provider : 'auto';
+      const rec = reports.add({ kind: b.kind === 'feature' ? 'feature' : 'problem', text, area: clean(b.area, 40) || 'general', app: clean(b.app, 40), device: desktopId ? 'desktop' : 'phone', provider: requestedProvider });
       console.log('ALICE_REPORT ' + JSON.stringify(rec));
-      return send(res, 200, { ok: true, id: rec.id });
+      return send(res, 200, { ok: true, id: rec.id, deduped: rec.deduped === true });
     }
     if (req.method === 'GET' && url.pathname === '/v1/report') {
       const r = reports.get(clean(url.searchParams.get('id'), 40));
-      return r ? send(res, 200, { id: r.id, status: r.status, by: r.by ?? '', note: r.note ?? '', kind: r.kind }) : send(res, 404, { error: 'No such report.' });
+      return r ? send(res, 200, { id: r.id, status: r.status, by: r.by ?? '', note: r.note ?? '', kind: r.kind, provider: r.provider ?? 'auto' }) : send(res, 404, { error: 'No such report.' });
     }
 
     // Diagnostic diary from the app: events only (no conversation text), printed to the server log.
@@ -461,8 +500,15 @@ export const server = createServer(async (req, res) => {
     const isAI = req.method === 'POST' && (url.pathname === '/v1/respond' || url.pathname === '/v1/transcribe');
     if (!isAI) return send(res, 404, { error: 'Not found' });
     const b = await body(req);
+    const requestKey = clean(req.headers['idempotency-key'], 120);
+    if (url.pathname === '/v1/respond' && /^[A-Za-z0-9._:-]{8,120}$/.test(requestKey)) {
+      continuityKey = taskSignature({ installId, operation: 'respond', idempotencyKey: requestKey });
+      const claim = taskContinuity.begin(continuityKey);
+      if (claim.state === 'completed') return send(res, 200, claim.response);
+      if (claim.state === 'running') return send(res, 409, { error: 'This response is already in progress. Reuse the same request result when it completes.' });
+    }
     const limits=[['global',config.limits.globalPerDay],['i:'+installId,config.limits.perInstallPerDay]];
-    if(url.pathname==='/v1/respond'&&route(clean(b.mode,32)||'general',b.provider).tier==='research')limits.push(['research:'+installId,config.researchDailyLimit]);
+    if(url.pathname==='/v1/respond'&&route(clean(b.mode,32)||'general',b.provider,installId).tier==='research')limits.push(['research:'+installId,config.researchDailyLimit]);
     if(!takeTogether(limits))return send(res,429,{error:'You have reached today\'s limit (AI or research requests). It resets at midnight UTC.'});
     const t0 = Date.now();
 
@@ -471,7 +517,7 @@ export const server = createServer(async (req, res) => {
       if (!b.audioBase64) return send(res, 400, { error: 'No audio' });
       let name = config.transcribeProvider;
       if (!hasKey(name)) name = Object.keys(PROVIDERS).find(hasKey) ?? name;
-      const { r, name: used } = await withFailover(name, (p) => p.transcribe({ audioBase64: b.audioBase64, mime, hint: clean(b.hint, 1500) || undefined }));
+      const { r, name: used } = await withFailover(name, (p) => p.transcribe({ audioBase64: b.audioBase64, mime, hint: clean(b.hint, 1500) || undefined }), 'transcribe');
       return send(res, 200, { text: r.text, provider: used, model: r.model, ms: Date.now() - t0 });
     }
 
@@ -488,7 +534,7 @@ export const server = createServer(async (req, res) => {
       if (!valid || b.file || b.audio || b.imageBase64) return send(res, 400, { error: 'Send one to four JPEG photos, up to 8 MB total encoded, without other attachments.' });
     }
     if(mode==='isolated'){const safe=isolatedInput(b);for(const k of Object.keys(b))delete b[k];Object.assign(b,safe);}
-    const rt = route(mode, b.provider);
+    const rt = route(mode, b.provider, installId);
     let audio = b.audio && typeof b.audio.base64 === 'string' && AUDIO_TYPES.includes(b.audio.mime) ? { mime: b.audio.mime, base64: b.audio.base64 } : undefined;
     let heard;
     if (audio && rt.name !== 'gemini') { // only Gemini takes audio directly; others transcribe first
@@ -509,7 +555,7 @@ export const server = createServer(async (req, res) => {
         return p.respond({ ...args, model: config.models[n][rt.tier], text: heard, audio: undefined });
       }
       return p.respond({ ...args, model: config.models[n][rt.tier] });
-    });
+    }, 'respond');
     const model = config.models[used][rt.tier];
     const estimate=costUsd(model,r.usage);
     recordAnswerUsage(installId,rt.tier,estimate);
@@ -523,8 +569,11 @@ export const server = createServer(async (req, res) => {
       outTokens: r.usage?.out ?? 0,
       costUsd: estimate,
     });
-    return send(res, 200, { text: r.text, heard, provider: used, model, tier: rt.tier, ms: Date.now() - t0, usage: r.usage, costUsd: estimate, sources: r.sources, ...(photos ? { photosReviewed: photos.length } : {}) });
+    const response = { text: r.text, heard, provider: used, model, tier: rt.tier, ms: Date.now() - t0, usage: r.usage, costUsd: estimate, sources: r.sources, ...(photos ? { photosReviewed: photos.length } : {}) };
+    if (continuityKey) taskContinuity.complete(continuityKey, response);
+    return send(res, 200, response);
   } catch (e) {
+    if (continuityKey) taskContinuity.fail(continuityKey);
     const status = e.status && e.status >= 400 && e.status < 600 ? (e.status === 401 || e.status === 403 ? 502 : e.status) : 500;
     console.error(new Date().toISOString(), req.method, url.pathname, status, 'request-failed'); // never logs bodies or keys
     if (status === 413) res.setHeader('Connection', 'close'); // the rest of the oversized body is still on the socket: don't reuse it

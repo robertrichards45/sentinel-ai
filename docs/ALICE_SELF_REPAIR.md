@@ -1,12 +1,14 @@
 # Alice self-repair (fallback fixer)
 
-Claude is Robert's default fixer (scheduled "Alice fix loop", every 3 hours). When Claude hasn't handled a report or
-feature request within 6 hours (for example, out of usage), Alice's own workflow does:
+Alice can route a report to `auto`, `codex` or `claude`. The repository-scoped fallback is the GitHub Actions Codex
+workflow below. The historical Claude fix loop is not an authenticated in-app connection; a report explicitly routed
+to Claude is left for an owner-configured Claude bridge and is never duplicated by Codex.
 
 1. `.github/workflows/alice-self-repair.yml` runs every 3 hours (or on demand: Actions → Alice self-repair → Run
    workflow, with an optional request).
-2. It proves its identity to Alice's server with GitHub OIDC (no shared secret) and reads open reports
-   (`GET /v1/owner/reports?minAgeHours=6`). Reports already in `docs/ALICE_REPORTS.md` are marked fixed by Claude.
+2. It proves its identity to Alice's server with GitHub OIDC (no shared secret) and reads eligible open reports
+   (`GET /v1/owner/reports?minAgeHours=6`). Reports already in `docs/ALICE_REPORTS.md` are marked fixed by the
+   existing ledger; reports explicitly routed to Claude are skipped.
 3. The OpenAI Codex action works in a sandbox limited to this checkout with no network, following
    `.github/codex/prompts/alice-self-repair.md`.
 4. A separate job applies the change (workflows and repair scripts can't be modified by the agent), runs the full

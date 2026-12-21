@@ -29,6 +29,7 @@ import { showTour } from '../triggers';
 import { Repwright } from './Repwright';
 import {CompanionPortals} from './CompanionPortals';
 import {UsageCard} from './UsageCard';
+import {IntegrationCard} from './IntegrationCard';
 import {TransferCard} from './TransferCard';
 import {DesktopCard} from './DesktopCard';
 import {NotificationsCard} from './NotificationsCard';
@@ -317,6 +318,7 @@ export default function Settings({openTraining=false,onTrainingOpened}:{openTrai
       </Card>
 
       <UsageCard />
+      <IntegrationCard />
 
       <Card title="Diagnostics">
         <Text style={S.dim}>Commands to glasses: {WRITES_ENABLED ? 'on' : 'off (read-only)'}. Firmware-update service: always blocked. Packets logged: {glasses.log.length}.</Text>

@@ -19,7 +19,33 @@ test('health reports providers without secrets', async () => {
   const j = await (await fetch(base + '/health')).json();
   assert.equal(j.ok, true);
   assert.equal(j.photoReview, true);
+  assert.ok(Array.isArray(j.integrations));
   assert.ok(!JSON.stringify(j).includes('test-secret'));
+});
+
+test('integration dashboard is authenticated, bounded, and supports manual provider selection', async () => {
+  const { issueToken } = await import('../src/auth.mjs');
+  const integrationToken = issueToken('integration-test').token;
+  assert.equal((await fetch(base + '/v1/integrations')).status, 401);
+  const before = await (await fetch(base + '/v1/integrations', { headers: { Authorization: `Bearer ${integrationToken}` } })).json();
+  assert.equal(before.selectedProvider, null);
+  assert.ok(before.services.some((s) => s.id === 'mcp-http'));
+  const selected = await (await post('/v1/integrations/select', { provider: 'openai' }, integrationToken)).json();
+  assert.equal(selected.ok, true);
+  const after = await (await fetch(base + '/v1/integrations', { headers: { Authorization: `Bearer ${integrationToken}` } })).json();
+  assert.equal(after.selectedProvider, 'openai');
+  assert.equal(JSON.stringify(after).includes('test-secret-not-for-production'), false);
+});
+
+test('repair integration endpoint exposes Codex authorization state and does not pretend to connect', async () => {
+  const { issueToken } = await import('../src/auth.mjs');
+  const repairToken = issueToken('repair-integration-test').token;
+  const before = await (await fetch(base + '/v1/repair/integration', { headers: { Authorization: `Bearer ${repairToken}` } })).json();
+  assert.equal(before.selectedProvider, 'auto');
+  assert.equal(before.connections.find((x) => x.provider === 'codex').connection, 'not_authorized');
+  const testConnection = await fetch(base + '/v1/repair/integration', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${repairToken}` }, body: JSON.stringify({ action: 'test', provider: 'codex' }) });
+  assert.equal(testConnection.status, 409);
+  assert.equal((await testConnection.json()).ok, false);
 });
 
 test('photo review forwards a bounded photo set to the provider', async () => {
@@ -61,6 +87,17 @@ test('respond routes by mode, uses search where configured, reports cost', async
   const t = await (await post('/v1/respond', { mode: 'translator', text: 'hola' }, token)).json();
   assert.equal(t.provider, 'openai');
   assert.doesNotMatch(t.text, /\[search\]/);
+});
+
+test('response idempotency replays a completed result instead of running duplicate work', async () => {
+  const { issueToken } = await import('../src/auth.mjs');
+  const duplicateToken = issueToken('duplicate-response-test').token;
+  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${duplicateToken}`, 'Idempotency-Key': 'response-key-001' };
+  const body = JSON.stringify({ mode: 'general', text: 'same logical request', history: [] });
+  const a = await (await fetch(base + '/v1/respond', { method: 'POST', headers, body })).json();
+  const b = await (await fetch(base + '/v1/respond', { method: 'POST', headers, body })).json();
+  assert.equal(b.text, a.text);
+  assert.equal(b.provider, a.provider);
 });
 
 test('research mode uses the research tier model', () => {

@@ -68,12 +68,13 @@ async function call(path:string,body:unknown,timeoutMs=60000,method:'POST'|'GET'
  const origin=server();if(!origin)throw new AIError('Configure a valid HTTPS server origin in Settings.');
  const rev=revision,t0=Date.now();
  let rejected:string|undefined;
+ const idempotencyKey = path === '/v1/respond' ? Crypto.randomUUID() : undefined;
  try{
   for(let attempt=0;attempt<2;attempt++){
    const token=await credential(origin,rev,rejected);assertOnline(rev,origin);
    const ctl=new AbortController();activeRequests.add(ctl);const timer=setTimeout(()=>ctl.abort(),timeoutMs);
    try{
-    const r=await fetch(origin+path,{method,signal:ctl.signal,redirect:'error',headers:{...(method==='POST'?{'Content-Type':'application/json'}:{}),Authorization:'Bearer '+token},...(method==='POST'?{body:JSON.stringify(body)}:{})});
+    const r=await fetch(origin+path,{method,signal:ctl.signal,redirect:'error',headers:{...(method==='POST'?{'Content-Type':'application/json'}:{}),...(idempotencyKey?{'Idempotency-Key':idempotencyKey}:{}),Authorization:'Bearer '+token},...(method==='POST'?{body:JSON.stringify(body)}:{})});
     const j=await r.json().catch(()=>({}));assertOnline(rev,origin);
     if(r.status===401&&attempt===0){rejected=token;continue;}
     if(!r.ok)throw new AIError(typeof j.error==='string'?j.error.slice(0,300):'Alice server request failed ('+r.status+').',r.status);
@@ -141,6 +142,14 @@ export async function reviewPhotos(system: string, text: string, photos: string[
 }
 
 export async function fetchInstallUsage(){return parseInstallUsage(await call('/v1/usage',{},10000));}
+export type IntegrationService = {id:string;provider:string|null;method:string;status:string;note:string};
+export type IntegrationSnapshot = {services:IntegrationService[];providers:{name:string;configured:boolean;status:string;consecutiveFailures:number;lastFailureAt:string|null;lastSuccessAt:string|null;lastCategory:string|null;cooldownUntil:string|null}[];selectedProvider:string|null;activeProvider:string;failoverHistory:{at:string;from:string;to:string;category:string;operation:string}[]};
+export async function fetchIntegrations():Promise<IntegrationSnapshot>{return await call('/v1/integrations',undefined,15000,'GET');}
+export async function selectIntegration(provider:string):Promise<{ok:boolean;selectedProvider:string|null}>{return await call('/v1/integrations/select',{provider},15000);}
+export type RepairIntegration = {id:string;provider:'codex'|'claude';connection:string;authentication:string;permissions:string[];available:boolean;lastSuccessfulCommunication:string|null;note:string};
+export type RepairIntegrationSnapshot = {selectedProvider:'auto'|'codex'|'claude';connections:RepairIntegration[];fallback:string[];at:string};
+export async function fetchRepairIntegration():Promise<RepairIntegrationSnapshot>{return await call('/v1/repair/integration',undefined,15000,'GET');}
+export async function repairIntegrationAction(action:'select'|'connect'|'disconnect'|'reconnect'|'test',provider:'auto'|'codex'|'claude'):Promise<any>{return await call('/v1/repair/integration',{action,provider},15000);}
 /** Desktop Alice (server/src/desktop.mjs): pair a computer, throw the conversation to it, see if it's open. */
 export async function desktopClaim(code:string):Promise<void>{await call('/v1/desktop/claim',{code},15000);}
 /** Hand a job to Alice on the paired computer (background only). */
@@ -161,8 +170,8 @@ export async function desktopDevices():Promise<{id:string;name:string;platform:s
 export async function desktopRevoke():Promise<void>{await call('/v1/desktop/revoke',{},10000);}
 export async function desktopRemoteCommand(command:'screenshot'|'emergency_stop'|'status'|'open_file',path?:string):Promise<{ok:boolean;cmdId:string;delivered:boolean;online:boolean}>{return await call('/v1/desktop/command',{command,...(path?{path}:{})},10000);}
 export async function desktopRemoteCommandResult(cmdId:string):Promise<{ready:boolean;ok?:boolean;text?:string;imageBase64?:string}>{return await call('/v1/desktop/command-result?cmdId='+encodeURIComponent(cmdId),{},10000,'GET');}
-export async function sendProblemReport(text:string,area='general',app='',kind:'problem'|'feature'='problem'):Promise<{ok:boolean;id:string}>{return await call('/v1/report',{text,area,app,kind},20000);}
-export async function reportStatus(id:string):Promise<{id:string;status:string;by:string;note:string;kind:string}>{return await call('/v1/report?id='+encodeURIComponent(id),undefined,15000,'GET');}
+export async function sendProblemReport(text:string,area='general',app='',kind:'problem'|'feature'='problem',provider:'auto'|'codex'|'claude'='auto'):Promise<{ok:boolean;id:string;deduped?:boolean}>{return await call('/v1/report',{text,area,app,kind,provider},20000);}
+export async function reportStatus(id:string):Promise<{id:string;status:string;by:string;note:string;kind:string;provider?:string}>{return await call('/v1/report?id='+encodeURIComponent(id),undefined,15000,'GET');}
 export async function desktopFilesRequest(op:'roots'|'list'|'search'|'download'|'upload',payload:Record<string,unknown>={}):Promise<{reqId:string;delivered:boolean;online:boolean}>{return await call('/v1/desktop/files/request',{op,...payload},15000);}
 export async function desktopFilesResult(reqId:string):Promise<{found:boolean;ready:boolean;op?:string;result?:any}>{return await call('/v1/desktop/files/result?reqId='+encodeURIComponent(reqId),{},15000,'GET');}
 export async function syncPull(since=0){return await call('/v1/sync?since='+encodeURIComponent(String(since)),{},15000,'GET');}

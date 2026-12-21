@@ -20,6 +20,17 @@ test('reports survive a restart, give Claude first turn, and can be marked', () 
   assert.equal(b.mark(r.id, 'bogus'), null);
 });
 
+test('duplicate active reports reuse the queue item; fixed reports do not block a new report', () => {
+  const a = createReportStore();
+  const first = a.add({ kind: 'problem', text: 'voice reconnect loop', area: 'mobile', app: 'alice' });
+  const duplicate = a.add({ kind: 'problem', text: 'voice reconnect loop', area: 'mobile', app: 'alice' });
+  assert.equal(duplicate.id, first.id);
+  assert.equal(duplicate.deduped, true);
+  a.mark(first.id, 'fixed', 'test');
+  const next = a.add({ kind: 'problem', text: 'voice reconnect loop', area: 'mobile', app: 'alice' });
+  assert.notEqual(next.id, first.id);
+});
+
 test('GitHub OIDC: only this repository, main branch and audience are accepted', async () => {
   const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'k1', alg: 'RS256' };

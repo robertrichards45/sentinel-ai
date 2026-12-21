@@ -13,6 +13,8 @@ import { checkedCalendarChange, checkedCalendarTarget, type CalendarChange, type
 import { WatchKind,watchKinds,validDays } from './watchCore';
 import { VOICE_SETTING_NAMES } from './settingsVoiceCore';
 
+export type RepairProvider = 'auto' | 'codex' | 'claude';
+
 export type Action =
   | {type:'watch_draft';title:string;kind:WatchKind;days?:number;expires?:string}
   | {type:'watch_review'}
@@ -31,8 +33,9 @@ export type Action =
   | { type: 'pc_file'; query?: string; path?: string; choice?: number }
   | { type: 'show_roster'; date?: string; roster?: string; proposals?: unknown }
   | { type: 'fill_form'; action: 'start' | 'answer' | 'skip' | 'review' | 'finish'; source?: 'attachment' | 'pick' | 'pc'; query?: string; text?: string; saveTo?: 'phone' | 'pc'; folder?: string }
-  | { type: 'develop'; request: string }
+  | { type: 'develop'; request: string; provider?: RepairProvider }
   | { type: 'report_status'; id?: string }
+  | { type: 'repair_provider'; provider: RepairProvider }
   | { type: 'pc_send'; source: 'latest_photo' | 'photo' | 'file'; folder?: string }
   | { type: 'repwright_status' }
   | { type: 'assignment_update'; ref:string; status?:AssignmentStatus; due?:string|null; followUp?:string|null; nextStep?:string; priority?:AssignmentPriority; dependsOn?:string[] }
@@ -91,7 +94,7 @@ export type Action =
   | { type: 'navigate'; destination: string; mode: 'walking' | 'driving' | 'transit' }
   | { type: 'where_am_i' }
   | { type: 'weather'; place?: string; days?: number }
-  | { type: 'report_problem'; text: string }
+  | { type: 'report_problem'; text: string; provider?: RepairProvider }
   | { type: 'stop_listening' }
   | { type: 'look_up'; query: string }
   | { type: 'briefing' }
@@ -153,8 +156,9 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
       const saveTo = a.saveTo === 'pc' || a.saveTo === 'phone' ? a.saveTo : undefined;
       return { type: 'fill_form', action, ...(source ? { source } : {}), ...(query ? { query } : {}), ...(text ? { text } : {}), ...(saveTo ? { saveTo } : {}), ...(folder ? { folder } : {}) };
     }
-    case 'develop': { const request = str(a.request, 1000); return request ? { type: 'develop', request } : null; }
+    case 'develop': { const request = str(a.request, 1000), provider = ['auto','codex','claude'].includes(a.provider) ? a.provider as RepairProvider : undefined; return request ? { type: 'develop', request, ...(provider ? { provider } : {}) } : null; }
     case 'report_status': { const id = str(a.id, 40); return { type: 'report_status', ...(id ? { id } : {}) }; }
+    case 'repair_provider': return ['auto','codex','claude'].includes(a.provider) ? { type: 'repair_provider', provider: a.provider as RepairProvider } : null;
     case 'pc_send': {
       const source = a.source === 'photo' || a.source === 'file' ? a.source : 'latest_photo', folder = str(a.folder, 300);
       return { type: 'pc_send', source, ...(folder ? { folder } : {}) };
@@ -328,7 +332,7 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
     case 'look_up': { const query = str(a.query, 300); return query ? { type: 'look_up', query } : null; }
     case 'save_spot': { const label = str(a.label, 60); return label ? { type: 'save_spot', label } : { type: 'save_spot' }; }
     case 'find_spot': { const label = str(a.label, 60); return label ? { type: 'find_spot', label } : { type: 'find_spot' }; }
-    case 'report_problem': { const text = str(a.text, 600); return text ? { type: 'report_problem', text } : null; }
+    case 'report_problem': { const text = str(a.text, 600), provider = ['auto','codex','claude'].includes(a.provider) ? a.provider as RepairProvider : undefined; return text ? { type: 'report_problem', text, ...(provider ? { provider } : {}) } : null; }
     case 'set_mode': return knownModes.includes(a.mode) ? { type: 'set_mode', mode: a.mode } : null;
     case 'document': {
       const title = str(a.title, 120), content = str(a.content, 40000);
@@ -371,6 +375,7 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"fill_form","action":"start","source":"attachment|pick|pc","query":"leave request form"}   "fill this form out for me"; then action "answer" with text for each reply, "skip", "review", "finish" (shows it in full to print/send; saveTo pc)
 {"type":"develop","request":"add a button that ..."}   new feature or change to Alice herself ("Alice, add …", "build yourself …"); Claude builds it, or Alice's own repair workflow if Claude hasn't
 {"type":"report_status","id":"R…"}   "did my fix go through?", "what happened with my report?"
+{"type":"repair_provider","provider":"codex|claude|auto"}   change the preferred repair provider; use the integration status and never claim the selected provider is connected unless the status says so
 {"type":"pc_send","source":"latest_photo|photo|file","folder":"Desktop"}   "send this photo / my last picture / a file to my computer", "put it in Documents"; photo/file opens a picker
 {"type":"pc_file","query":"rifle range roster"}   "grab / send me / I need the ___ file from my computer"; searches the whole PC and sends it to the phone. If it lists matches, call again with "choice" (number) or "path"
 {"type":"change_setting","setting":"clock","value":"24"}   when the user asks you to change one of your own settings. setting is one of: ${VOICE_SETTING_NAMES.join(", ")}. value is what they asked for (e.g. "24" or "military" for the clock, "off", "short", "faster"). For anything else, tell them where it is in Settings.
