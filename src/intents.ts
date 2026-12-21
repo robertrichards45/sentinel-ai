@@ -18,6 +18,8 @@ export type Action =
   | {type:'watch_review'}
   | { type: 'assignment_create'; title:string; due?:string; followUp?:string; nextStep?:string; priority?:AssignmentPriority; dependsOn?:string[] }
   | { type: 'assignment_list' }
+  | { type: 'command_center' }
+  | { type: 'universal_search'; query: string; scopes?: string[] }
   | ({ type: 'roster_add' } & RosterInput)
   | { type: 'roster_list'; query?: string; date?: string; kind?: RosterKind; offset?: number }
   | { type: 'names_save'; label?: string; names: string[]; date?: string; append?: boolean }
@@ -130,6 +132,8 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
     case 'watch_review': return {type:'watch_review'};
     case 'watch_draft': {const title=str(a.title,120);if(!title||!watchKinds.includes(a.kind)||(a.days!==undefined&&!validDays(a.days))||(a.expires!==undefined&&!validDue(a.expires)))return null;return {type:'watch_draft',title,kind:a.kind,...(a.days!==undefined?{days:a.days}:{}),...(a.expires?{expires:a.expires}:{})};}
     case 'assignment_list': return {type:'assignment_list'};
+    case 'command_center': return { type: 'command_center' };
+    case 'universal_search': { const q = str(a.query, 200); return q ? { type: 'universal_search', query: q } : null; }
     case 'computer_task': return typeof a.goal === 'string' && a.goal.trim() && a.goal.length <= 500 ? { type: 'computer_task', goal: a.goal.trim() } : null;
     case 'computer_status': return { type: 'computer_status' };
     case 'pc_file_search': { const q = str(a.query, 200); const p = str(a.path, 300); return q ? { type: 'pc_file_search', query: q, ...(p ? { path: p } : {}) } : null; }
@@ -357,6 +361,8 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 "actions" may be empty. Allowed actions (use ISO 8601 with the user's UTC offset for times):
 {"type":"assignment_create","title":"Follow up on application","due":"2026-12-15","nextStep":"Check reply"} only when explicitly asked to track an ongoing assignment; due, followUp (separate local YYYY-MM-DD date), nextStep, priority (low/normal/high), and dependsOn (array of exact existing assignment titles) optional, due local YYYY-MM-DD. Tracking does not perform external actions.
 {"type":"assignment_list"} "show my assignments"
+{"type":"command_center"}   "open my command center", "show my overview / dashboard"
+{"type":"universal_search","query":"Fultz"}   search across all saved Alice records (meetings, assignments, notes, roster)
 {"type":"computer_task","goal":"the whole job in plain words"}   when the user wants their computer to do something ("have my computer download…", "on my PC, research…", "get my computer to check…"). It runs in the background on the computer and the user is told when it finishes.
 {"type":"computer_status"}   "what is my computer doing?", "is my computer done?"
 {"type":"pc_file_search","query":"Fultz","path":"optional folder"}   search authorized folders and file contents on the user's paired Windows PC ("find the file containing Fultz on my PC", "search my computer for…").

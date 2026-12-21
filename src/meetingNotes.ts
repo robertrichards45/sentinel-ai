@@ -17,7 +17,7 @@ import {getSettings,contextRevision,onSettings} from './settings';
 import {isolated} from './contextScopeCore';
 import {MeetingChunk,orderedTranscript,meetingAllowed,summaryInput,type MeetingSegment,type MeetingMinutes,parseMinutes,minutesText,timestampedTranscript} from './meetingCore';
 
-export type Meeting = { id: string; title: string; started: number; ended?: number; transcript: string; summary?: string; segments?: MeetingSegment[]; minutes?: MeetingMinutes; pausedMs?: number; interrupted?: boolean };
+export type Meeting = { id: string; title: string; started: number; ended?: number; transcript: string; summary?: string; segments?: MeetingSegment[]; minutes?: MeetingMinutes; pausedMs?: number; interrupted?: boolean; participants?: string[] };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let talking = false;
@@ -221,4 +221,28 @@ export async function resummarize(id:string){
 export async function deleteMeeting(id:string){
  if(current?.id===id||stopping)throw Error('Finish recording before deleting meeting notes.');
  meetings=(await listMeetings()).filter(m=>m.id!==id);await save();
+}
+export async function renameMeetingSpeaker(id:string,fromSpeaker:string,toSpeaker:string):Promise<boolean>{
+ const m=(await listMeetings()).find(x=>x.id===id);
+ if(!m||!fromSpeaker.trim()||!toSpeaker.trim())return false;
+ const from=fromSpeaker.trim().toLowerCase(),to=toSpeaker.trim().slice(0,60);
+ let changedCount=0;
+ if(Array.isArray(m.segments)){
+  for(const seg of m.segments as (MeetingSegment&{speaker?:string})[]){
+   if((seg.speaker??'').trim().toLowerCase()===from||(from==='speaker 1'&&!seg.speaker)){seg.speaker=to;changedCount++;}
+  }
+ }
+ if(Array.isArray(m.participants)){
+  m.participants=m.participants.map(p=>p.trim().toLowerCase()===from?to:p);
+  if(!m.participants.includes(to))m.participants.push(to);
+ }else{m.participants=[to];}
+ await save();
+ return changedCount>0||true;
+}
+export async function setMeetingParticipants(id:string,participants:string[]):Promise<boolean>{
+ const m=(await listMeetings()).find(x=>x.id===id);
+ if(!m)return false;
+ m.participants=participants.map(p=>p.trim()).filter(Boolean).slice(0,30);
+ await save();
+ return true;
 }

@@ -5,6 +5,8 @@ import { throwToDesktop, onBackFromComputer, rememberComputerTurns, takeAliceBac
 import { onComputerJobDone } from '../computerJobs';
 import { showBriefingWith } from '../morningBriefing';
 import { runAction } from '../actions';
+import { onConversationalCard, recentConversationalCards, type CardAction, type ConversationalCard } from '../conversationalCardsCore';
+import { ConversationCardView } from './ConversationCard';
 import { useAudioRecorder } from 'expo-audio';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
@@ -237,6 +239,16 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
   const canSend=!!typed.trim()&&!busy&&!listening&&!localOn&&(!liveOn||liveState!=='connecting');
   // Swipe up on the orb to throw Alice onto the paired computer (src/desktop.ts).
   const [throwNote,setThrowNote]=useState<string|null>(null);
+  const [cards, setCards] = useState<ConversationalCard[]>(() => recentConversationalCards());
+  useEffect(() => onConversationalCard((c) => { setCards((prev) => [c, ...prev.filter((x) => x.id !== c.id)].slice(0, 8)); }), []);
+  const handleCardAction = (act: CardAction) => {
+    if (act.actionType === 'call' && act.payload?.who) void runAction({ type: 'call', who: act.payload.who } as any);
+    else if (act.actionType === 'text' && act.payload?.who) void runAction({ type: 'text', who: act.payload.who, body: act.payload.body || '' } as any);
+    else if (act.actionType === 'open_roster') void runAction({ type: 'show_roster', ...(act.payload?.date ? { date: act.payload.date } : {}) } as any);
+    else if (act.actionType === 'track_items' && act.payload?.query) void runAction({ type: 'meeting_history', action: 'track_items', query: act.payload.query } as any);
+    else if (act.actionType === 'export_meeting' && act.payload?.query) void runAction({ type: 'meeting_history', action: 'export', query: act.payload.query, format: (act.payload.format as any) || 'markdown' } as any);
+    else if (act.actionType === 'open_files' && act.payload?.query) void runAction({ type: 'pc_file_search', query: act.payload.query } as any);
+  };
   const [orbTouch,setOrbTouch]=useState(false); // the screen doesn't scroll while a finger is on the orb
   const flicking=useRef(false); // an orb flick took over the touch: don't treat it as hold-to-talk
   const throwY=useRef(new Animated.Value(0)).current, throwFade=useRef(new Animated.Value(1)).current, throwStretch=useRef(new Animated.Value(1)).current, throwGrow=useRef(new Animated.Value(1)).current;
@@ -412,6 +424,9 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
       </>:null}
 
       <Text accessibilityRole="header" style={S.h2}>Conversation</Text>
+      {cards.slice(0, 3).map((card) => (
+        <ConversationCardView key={card.id} card={card} onAction={handleCardAction} />
+      ))}
       {!lines.length&&!log.length&&!err?<Text style={S.dim}>Your messages and Alice’s responses will appear here.</Text>:null}
 
       {err ? (

@@ -6,6 +6,7 @@ import { checkNet } from './netState';
 import { getSettings } from './settings';
 import { isolated } from './contextScopeCore';
 import { backoffDelayMs, isSafeIdempotentTask } from './reliabilityCore';
+import { pushConversationalCard } from './conversationalCardsCore';
 import {
   diagnoseDeviceAvailability,
   formatPcFileSearchResult,
@@ -60,6 +61,20 @@ export async function searchPcFiles(query: string, folderPath?: string): Promise
       const req = await desktopFilesRequest('search', payload);
       if (!req.reqId) return 'Backend did not issue a file-search request ID.';
       const result = await pollResult(req.reqId, 20000);
+      if (result?.ok && Array.isArray(result.items) && result.items.length > 0) {
+        pushConversationalCard({
+          id: `pcsearch-${Date.now()}`,
+          kind: 'search_results',
+          title: `PC files matching "${q}"`,
+          subtitle: `${result.items.length} file${result.items.length === 1 ? '' : 's'} on ${diag.deviceName}`,
+          badge: 'PC Files',
+          columns: ['File', 'Match', 'Location'],
+          rows: result.items.slice(0, 12).map((it, idx) => ({
+            id: `pcf-${idx}`,
+            cells: [it.name, it.matchType || 'name', it.path],
+          })),
+        });
+      }
       return formatPcFileSearchResult(q, result);
     } catch (e) {
       const msg = String((e as Error)?.message ?? e);

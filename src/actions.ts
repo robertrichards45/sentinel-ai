@@ -167,6 +167,8 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'watch_draft': {const r=await watchtower.draft(a);return r.created?'Drafted '+r.rule.title+'. Review and enable it on the Home screen. It is not active.':'A rule with that name already exists; review it on Home.';}
     case 'watch_review': return watchtower.describe();
     case 'assignment_list': return assignments.describe();
+    case 'command_center': return (await import('./commandCenterActions')).openCommandCenterBrief();
+    case 'universal_search': return (await import('./universalSearch')).searchEverything(a.query, a.scopes as any);
     case 'computer_task': return (await import('./computerJobs')).sendJobToComputer(a.goal);
     case 'computer_status': return (await import('./computerJobs')).computerStatus();
     case 'pc_file_search': return (await import('./pcFileSearch')).searchPcFiles(a.query, a.path);
@@ -206,6 +208,9 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
         // Work questions: the lineup, roster, regular crew AND that day's calendar, all at once.
         const date = a.date ?? localDate(new Date());
         const sources = await roster.shiftSources(date);
+        const { emitRosterCard } = await import('./commandCenterActions');
+        const combined = [...(sources.lineup ?? []), ...(sources.scheduled ?? []), ...(sources.regular ?? [])];
+        if (combined.length) emitRosterCard(date, combined, 'My Shift');
         let calendar: string | null = null, calendarProblem: string | undefined;
         try {
           calendar = await calendarAnswer(date, date, undefined, 0, true);
