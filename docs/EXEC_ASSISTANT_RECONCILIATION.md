@@ -85,3 +85,10 @@ ordering and privacy guards are on `main`.
   transcript), EA-MTG-10 voice search of meeting history, action items → assignments, EA-MTG-05 partial (a meeting
   left open by a crash is closed and labelled interrupted on next launch, transcript kept). Status: automated-test
   passed · physical-device required. Still open: EA-MTG-08 speaker labels; resuming recording after a crash.
+- 2026-12-20 (Claude): EA-ROS-02/06 and EA-VIS-01 (roster) — `show_roster` opens a full-screen roster window from
+  real data (work roster, lineup, regular crew, leave from the calendar) with day navigation, inline edit/add/remove
+  and Alice's proposed changes shown for approval. Forms: `fill_form` fills real fillable PDFs and Word forms
+  (content controls, "Label: ____" blanks, empty cells beside labels, "Label:" lines) with per-box checks, follow-up
+  questions and a full preview to print/send/save to the PC. Flat/scanned PDFs are not filled in place yet.
+  `make_file` takes page targets and can deliver to the PC and open it there. Status: automated-test passed ·
+  physical-device required.

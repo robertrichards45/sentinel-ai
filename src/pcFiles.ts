@@ -10,7 +10,7 @@ import { Query, AssetField, MediaType, requestPermissionsAsync } from 'expo-medi
 import { pickFile, resolvePcFolder, type Item } from './pcFilesCore';
 const OFFLINE = "I can't reach your PC right now. It's probably off, asleep, or the Alice desktop app isn't running.";
 
-async function ask(op: 'search' | 'download' | 'roots' | 'upload', payload: Record<string, unknown>, timeoutMs: number): Promise<any> {
+export async function pcAsk(op: 'search' | 'download' | 'roots' | 'upload', payload: Record<string, unknown>, timeoutMs: number): Promise<any> {
   const r = await desktopFilesRequest(op, payload);
   if (!r.online) throw Error(OFFLINE);
   const deadline = Date.now() + timeoutMs;
@@ -31,13 +31,13 @@ export async function fetchFromPc(query?: string, path?: string, choice?: number
     if (path) target = { name: path.split(/[\\/]/).pop() || 'file', path };
     else {
       if (!query?.trim()) return 'Which file do you need from your PC?';
-      const found = await ask('search', { query: query.trim() }, 20000);
+      const found = await pcAsk('search', { query: query.trim() }, 20000);
       const files: Item[] = (found.items || []).filter((i: Item) => !i.isDir);
       if (!files.length) return `I couldn't find anything on your PC matching "${query}". Try a word that's in the file or its name.${found.partial ? ' The search ran out of time; try more exact words.' : ''}`;
       target = choice && files[choice - 1] ? files[choice - 1] : pickFile(files, query);
       if (!target) return `I found ${files.length} matches on your PC. Which one?\n` + files.slice(0, 6).map((f, i) => `${i + 1}. ${f.name} (${[size(f.size), when(f.modifiedAt), (f as any).match === 'contents' ? 'matched inside the file' : ''].filter(Boolean).join(', ')}) — ${f.path}`).join('\n') + '\nSay the number or the name, and I\'ll send it.';
     }
-    const got = await ask('download', { path: target.path }, 90000);
+    const got = await pcAsk('download', { path: target.path }, 90000);
     const dir = new Directory(Paths.document, 'From PC');
     if (!dir.exists) dir.create({ intermediates: true });
     const local = new File(dir, String(got.name || target.name).replace(/[\\/:*?"<>|]/g, '_'));
@@ -74,11 +74,11 @@ export async function sendToPc(source: 'latest_photo' | 'photo' | 'file' = 'late
     }
     const f = new File(uri);
     if ((f.size ?? 0) > 50 * 1048576) return `That file is ${Math.round((f.size ?? 0) / 1048576)} MB; the limit to the PC is 50 MB.`;
-    const roots = (await ask('roots', {}, 15000)).roots || [];
+    const roots = (await pcAsk('roots', {}, 15000)).roots || [];
     const dir = resolvePcFolder(roots, folder);
     if (!dir) return `I couldn't find a folder called "${folder}" on your PC. Try Desktop, Documents or Downloads.`;
     const dest = dir + '\\' + name.replace(/[\\/:*?"<>|]/g, '_');
-    const res = await ask('upload', { path: dest, base64: await f.base64(), conflictPolicy: 'keep_both' }, 90000);
+    const res = await pcAsk('upload', { path: dest, base64: await f.base64(), conflictPolicy: 'keep_both' }, 90000);
     return `Sent ${name} to your PC: ${res.path || dest}.`;
   } catch (e: any) {
     return String(e?.message || e).slice(0, 300);

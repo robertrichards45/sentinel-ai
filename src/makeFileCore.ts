@@ -39,3 +39,6 @@ export function parseSlidesReply(text: string): { standard: string; title: strin
   const slides = j.slides.slice(0, 50).map((s: any) => ({ title: String(s?.title ?? '').slice(0, 120), bullets: Array.isArray(s?.bullets) ? s.bullets.slice(0, 9).map((b: any) => String(b).slice(0, 200)) : [], ...(s?.notes ? { notes: String(s.notes).slice(0, 1000) } : {}) })).filter((s: any) => s.title || s.bullets.length);
   return slides.length ? { standard: String(j.standard ?? ''), title: String(j.title ?? '').slice(0, 120), slides } : null;
 }
+
+/** Words for a page target: ~500 per single-spaced page (11–12 pt), ~275 when the standard is double-spaced (school papers, APA/MLA). */
+export const wordsForPages = (pages: number, request: string) => Math.round(pages * (/\b(paper|essay|apa|mla|chicago|double[- ]spaced|report for (?:school|class))\b/i.test(request) ? 275 : 500));

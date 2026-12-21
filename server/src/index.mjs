@@ -313,7 +313,7 @@ export const server = createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/v1/desktop/command') {
       if (!take('dcmd:' + installId, 120)) return send(res, 429, { error: 'Too many remote commands today.' });
       const b = await body(req);
-      const r = sendRemoteCommand(installId, b.command);
+      const r = sendRemoteCommand(installId, b.command, Date.now(), b.path);
       return r.ok ? send(res, 200, r) : send(res, 400, { error: r.error });
     }
     if (req.method === 'GET' && url.pathname === '/v1/desktop/command-result') {

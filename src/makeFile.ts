@@ -14,7 +14,7 @@ import { getSettings } from './settings';
 import { lastAttachment } from './attachments';
 import { documentHtml, fileNameFor } from './docCore';
 import { markdownToDocx, sheetsToXlsx, slidesToPptx, Sheet, Slide } from './officeCore';
-import { parseDocReply, parseSheetsReply, parseSlidesReply } from './makeFileCore';
+import { parseDocReply, parseSheetsReply, parseSlidesReply, wordsForPages } from './makeFileCore';
 import { note } from './diary';
 
 export type FileKind = 'word' | 'pdf' | 'excel' | 'powerpoint';
@@ -37,7 +37,8 @@ const MIME: Record<FileKind, string> = {
 };
 const UTI: Record<FileKind, string> = { word: 'org.openxmlformats.wordprocessingml.document', excel: 'org.openxmlformats.spreadsheetml.sheet', powerpoint: 'org.openxmlformats.presentationml.presentation', pdf: 'com.adobe.pdf' };
 
-export async function makeFile(kind: FileKind, request: string, title?: string): Promise<string> {
+export async function makeFile(kind: FileKind, request: string, title?: string, pages?: number, deliver?: 'phone' | 'pc'): Promise<string> {
+  if (pages && pages > 0 && pages <= 40 && (kind === 'word' || kind === 'pdf')) request += `\nLength: ${pages} page${pages > 1 ? 's' : ''} — write about ${wordsForPages(pages, request)} words of real content (count them), using the spacing the format requires. Do not pad with filler.`;
   const att = lastAttachment();
   const me = getSettings().memoryEnabled ? memory.prompt() : '';
   const system = [`You are Alice making a ${kind === 'word' ? 'Word document' : kind === 'pdf' ? 'PDF document' : kind === 'excel' ? 'Excel spreadsheet' : 'PowerPoint deck'} for the user.`, STANDARDS, PROMPTS[kind], `Today is ${new Date().toDateString()}.`, me ? `What you know about the user (use it to fill in their details):\n${me}` : ''].filter(Boolean).join('\n\n');
@@ -77,5 +78,18 @@ export async function makeFile(kind: FileKind, request: string, title?: string):
   const label = kind === 'word' ? 'Word document' : kind === 'excel' ? 'Excel spreadsheet' : kind === 'powerpoint' ? 'PowerPoint' : 'PDF';
   const std = standard && !/^none/i.test(standard) ? ` I followed ${standard.replace(/\.$/, '')}.` : '';
   const holes = /\[[^\]]{2,40}\]/.test(r.text) ? ' Fill in the parts in square brackets.' : '';
+  if (deliver === 'pc') {
+    try {
+      const { pcAsk } = await import('./pcFiles'); const { resolvePcFolder } = await import('./pcFilesCore'); const { desktopRemoteCommand } = await import('./ai');
+      const roots = (await pcAsk('roots', {}, 15000)).roots || [];
+      const folder = resolvePcFolder(roots, 'Documents') ?? resolvePcFolder(roots, 'Desktop');
+      if (!folder) throw Error('no folder');
+      const up = await pcAsk('upload', { path: folder + '\\' + name, base64: await dest.base64(), conflictPolicy: 'keep_both' }, 90000);
+      const where = up.path || folder + '\\' + name;
+      await desktopRemoteCommand('open_file', where).catch(() => null);
+      return `Your ${label}, "${finalTitle}", is ready.${std}${holes} I saved it on your PC (${where}) and opened it in ${kind === 'word' ? 'Word' : kind === 'excel' ? 'Excel' : kind === 'powerpoint' ? 'PowerPoint' : 'your PDF viewer'}. A copy is on your phone too.`;
+    } catch { /* fall through to the phone copy */ }
+    return `Your ${label}, "${finalTitle}", is ready on your phone, but I couldn't reach your PC to open it there. It's in Files, On My iPhone, Alice, Alice Documents.`;
+  }
   return `Your ${label}, "${finalTitle}", is ready.${std}${holes} It's in Files, On My iPhone, Alice, Alice Documents, and the share sheet is open so you can send or save it.`;
 }

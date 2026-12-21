@@ -35,7 +35,7 @@ jobs:
         env: { G2_FIXTURES: test/fixtures }
       - run: npx tsx test/wiring.test.ts
       - run: npx tsx test/wakeWordCore.test.ts
-      - run: npx tsx --test test/council.test.ts test/trainingImport.test.ts test/trainingCalendar.test.ts test/otaCore.test.ts test/musicCore.test.ts test/crashCore.test.ts test/calendarZone.test.ts test/storageCore.test.ts test/transferCore.test.ts test/whoIsWorking.test.ts test/settingsVoice.test.ts test/eventPlan.test.ts test/calendarPersonnelConflict.test.ts test/pcFiles.test.ts test/meetingMinutesCore.test.ts test/recurrence.test.ts
+      - run: npx tsx --test test/council.test.ts test/trainingImport.test.ts test/trainingCalendar.test.ts test/otaCore.test.ts test/musicCore.test.ts test/crashCore.test.ts test/calendarZone.test.ts test/storageCore.test.ts test/transferCore.test.ts test/whoIsWorking.test.ts test/settingsVoice.test.ts test/eventPlan.test.ts test/calendarPersonnelConflict.test.ts test/pcFiles.test.ts test/meetingMinutesCore.test.ts test/recurrence.test.ts test/formFill.test.ts test/shiftView.test.ts
       - run: node --test test/ota.test.mjs
       - run: node scripts/secret-scan.mjs
       - run: node --test test/secretScan.test.mjs

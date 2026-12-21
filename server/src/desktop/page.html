@@ -393,6 +393,7 @@
             try {
               if (e.command === 'emergency_stop') { haltEverything(); res = { cmdId: e.cmdId, ok: true, text: 'All desktop tasks and voice stopped.' }; }
               else if (e.command === 'status') { res = { cmdId: e.cmdId, ok: true, text: describeTasks() }; }
+              else if (e.command === 'open_file' && e.path && host) { const r = await host.act({ type: 'open_file', path: e.path }); res = { cmdId: e.cmdId, ok: !!r?.ok, text: r?.text || 'Opened.' }; }
               else if (e.command === 'screenshot' && host) {
                 const shot = await host.act({ type: 'screenshot' });
                 res = { cmdId: e.cmdId, ok: !!shot?.ok, text: shot?.text || 'Failed', imageBase64: shot?.imageBase64 };

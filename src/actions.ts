@@ -170,6 +170,17 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'computer_task': return (await import('./computerJobs')).sendJobToComputer(a.goal);
     case 'computer_status': return (await import('./computerJobs')).computerStatus();
     case 'calendar_series': return (await import('./calendarSeries')).changeCalendarSeries(a, (title, body) => confirm(title, body, ctx ?? { isCurrent: () => current(ctx) }, true));
+    case 'show_roster': {
+      const { openShiftRoster } = await import('./screens/ShiftRoster'); const { validProposals, shiftRows } = await import('./shiftViewCore'); const { localDate } = await import('./assignmentCore');
+      const date = a.date ?? localDate(new Date());
+      const list = await roster.list({ date, kind: 'work', query: a.roster }, 60);
+      const lineup = (await roster.loadNames('My shift', date))?.names ?? null, regular = (await roster.loadNames('My shift'))?.names ?? null;
+      const rows = shiftRows(list.rows, lineup, regular);
+      const proposals = validProposals(a.proposals, rows);
+      openShiftRoster({ date, roster: a.roster, proposals });
+      return `Showing the roster for ${date}: ${rows.length} ${rows.length === 1 ? 'person' : 'people'}.${proposals.length ? ` ${proposals.length} suggested change${proposals.length > 1 ? 's are' : ' is'} waiting for your approval in the window.` : ''}`;
+    }
+    case 'fill_form': return (await import('./formFill')).fillForm(a);
     case 'develop': {
       try { const r = await (await import('./ai')).sendProblemReport(a.request, 'feature', String((await import('./buildIdentity')).BUILD_IDENTITY?.sha ?? '').slice(0, 12), 'feature'); lastReportId = r.id; return `Got it. Claude will build that (request ${r.id}); if Claude can't get to it, my own repair workflow will. It arrives as an update and I'll tell you when it's in.`; }
       catch { return "I couldn't reach the server to file that request. Try again in a moment."; }
@@ -470,7 +481,7 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'email_reply': return replyEmail(a.body, a.which,()=>current(ctx));
     case 'email_archive': return archiveEmail(a.which,()=>current(ctx));
     case 'whats_new': { const t = await checkReleaseStatus(); await markNewsTold().catch(()=>{}); return t+' '+whatsNewText(); }
-    case 'make_file': return makeFile(a.kind, a.request, a.title);
+    case 'make_file': return makeFile(a.kind, a.request, a.title, a.pages, a.deliver);
     case 'undo_last': {
       if(!undoTarget||lastMade!==undoTarget||!approved())return 'Undo target changed or approval expired. Nothing was removed.';
       const m=undoTarget;lastMade=null;

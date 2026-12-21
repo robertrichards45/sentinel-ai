@@ -26,6 +26,8 @@ export type Action =
   | { type: 'computer_task'; goal: string }
   | { type: 'computer_status' }
   | { type: 'pc_file'; query?: string; path?: string; choice?: number }
+  | { type: 'show_roster'; date?: string; roster?: string; proposals?: unknown }
+  | { type: 'fill_form'; action: 'start' | 'answer' | 'skip' | 'review' | 'finish'; source?: 'attachment' | 'pick' | 'pc'; query?: string; text?: string; saveTo?: 'phone' | 'pc'; folder?: string }
   | { type: 'develop'; request: string }
   | { type: 'report_status'; id?: string }
   | { type: 'pc_send'; source: 'latest_photo' | 'photo' | 'file'; folder?: string }
@@ -80,7 +82,7 @@ export type Action =
   | { type: 'email_archive'; which?: string }
   | { type: 'shop'; item: string; store?: string; fulfillment?: 'delivery' | 'pickup'; brand?: string }
   | { type: 'recall'; query: string; last?: number; who?: 'user' | 'assistant' | 'any' }
-  | { type: 'make_file'; kind: 'word' | 'pdf' | 'excel' | 'powerpoint'; request: string; title?: string }
+  | { type: 'make_file'; kind: 'word' | 'pdf' | 'excel' | 'powerpoint'; request: string; title?: string; pages?: number; deliver?: 'phone' | 'pc' }
   | { type: 'photo_file'; target: 'auto' | 'note' | 'calendar' | 'reminder'; fromLibrary?: boolean }
   | { type: 'email'; to?: string; subject: string; body: string }
   | { type: 'navigate'; destination: string; mode: 'walking' | 'driving' | 'transit' }
@@ -134,6 +136,16 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
       const day = /^\d{4}-\d{2}-\d{2}$/, n = Number(a.shiftDays), newStart = str(a.newStart, 10);
       if (!title || !from || !day.test(from) || (through && !day.test(through)) || !op) return null;
       return { type: 'calendar_series', title, from, op, ...(through ? { through } : {}), ...(Number.isInteger(n) && n !== 0 ? { shiftDays: n } : {}), ...(newStart && day.test(newStart) ? { newStart } : {}) };
+    }
+    case 'show_roster': {
+      const date = str(a.date, 10), rosterName = str(a.roster, 120);
+      return { type: 'show_roster', ...(date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? { date } : {}), ...(rosterName ? { roster: rosterName } : {}), ...(Array.isArray(a.proposals) ? { proposals: a.proposals.slice(0, 30) } : {}) };
+    }
+    case 'fill_form': {
+      const action = ['start','answer','skip','review','finish'].includes(a.action) ? a.action : 'start';
+      const source = ['attachment','pick','pc'].includes(a.source) ? a.source : undefined, query = str(a.query, 200), text = str(a.text, 2000), folder = str(a.folder, 300);
+      const saveTo = a.saveTo === 'pc' || a.saveTo === 'phone' ? a.saveTo : undefined;
+      return { type: 'fill_form', action, ...(source ? { source } : {}), ...(query ? { query } : {}), ...(text ? { text } : {}), ...(saveTo ? { saveTo } : {}), ...(folder ? { folder } : {}) };
     }
     case 'develop': { const request = str(a.request, 1000); return request ? { type: 'develop', request } : null; }
     case 'report_status': { const id = str(a.id, 40); return { type: 'report_status', ...(id ? { id } : {}) }; }
@@ -213,7 +225,8 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
       const kind = /xls|excel|sheet|spread/.test(k) ? 'excel' : /ppt|power|slide|deck|present/.test(k) ? 'powerpoint' : /pdf/.test(k) ? 'pdf' : 'word';
       const request = str(a.request, 4000) || str(a.content, 4000);
       const title = str(a.title, 120);
-      return request ? { type: 'make_file', kind, request, ...(title ? { title } : {}) } : null;
+      const pages = Number(a.pages), deliver = a.deliver === 'pc' ? 'pc' : undefined;
+      return request ? { type: 'make_file', kind, request, ...(title ? { title } : {}), ...(Number.isFinite(pages) && pages > 0 && pages <= 40 ? { pages: Math.round(pages) } : {}), ...(deliver ? { deliver } : {}) } : null;
     }
     case 'recall': { const n = Number(a.last); const who = ['user', 'assistant', 'any'].includes(a.who) ? a.who : undefined; return { type: 'recall', query: str(a.query, 200) ?? '', ...(Number.isInteger(n) && n > 0 ? { last: Math.min(30, n) } : {}), ...(who ? { who } : {}) }; }
     case 'self_check': return { type: 'self_check' };
@@ -345,6 +358,8 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"computer_task","goal":"the whole job in plain words"}   when the user wants their computer to do something ("have my computer download…", "on my PC, research…", "get my computer to check…"). It runs in the background on the computer and the user is told when it finishes.
 {"type":"computer_status"}   "what is my computer doing?", "is my computer done?"
 {"type":"calendar_series","title":"Richards rifle range","from":"2027-01-04","through":"2027-01-08","op":"move","shiftDays":7}   move or cancel every day of a multi-day assignment at once (op remove to cancel; newStart YYYY-MM-DD instead of shiftDays)
+{"type":"show_roster","date":"YYYY-MM-DD","proposals":[{"op":"add|update|remove","person":"...","role":"...","assignment":"..."}]}   "show me my shift roster" opens the roster window; proposals = changes for Robert to approve there
+{"type":"fill_form","action":"start","source":"attachment|pick|pc","query":"leave request form"}   "fill this form out for me"; then action "answer" with text for each reply, "skip", "review", "finish" (shows it in full to print/send; saveTo pc)
 {"type":"develop","request":"add a button that ..."}   new feature or change to Alice herself ("Alice, add …", "build yourself …"); Claude builds it, or Alice's own repair workflow if Claude hasn't
 {"type":"report_status","id":"R…"}   "did my fix go through?", "what happened with my report?"
 {"type":"pc_send","source":"latest_photo|photo|file","folder":"Desktop"}   "send this photo / my last picture / a file to my computer", "put it in Documents"; photo/file opens a picker

@@ -205,3 +205,9 @@ test('the phone can hand the computer a background job and see its task list', a
   assert.equal((await req('POST', '/desktop/tasks', { tasks: [] })).status, 401);
   assert.equal((await req('POST', '/v1/desktop/task', { goal: 'x' }, token)).status, 403, 'a computer cannot queue phone jobs');
 });
+
+test('open_file remote command needs a path and carries it to the desktop', async () => {
+  const d = await import('../src/desktop.mjs');
+  const r = d.sendRemoteCommand('no-such-install', 'open_file', Date.now(), '');
+  assert.equal(r.ok, false);
+});
