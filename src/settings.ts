@@ -77,7 +77,8 @@ export const DEFAULTS: Settings = {
   autoLearn:false,
   learningConsentAt:0,
   proactiveMemory:false,
-  diagnosticsUpload:false,
+  // Sanitized diagnostic events only: no conversation text, recordings or secrets.
+  diagnosticsUpload:true,
   privacyMode: false,
   announceRecording: true,
   buttonTriggersAssistant: false,
@@ -150,6 +151,9 @@ export async function loadSettings() {
     cache = { ...cache, voice: mv(cache.voice) as string, modeVoices: Object.fromEntries(Object.entries(cache.modeVoices ?? {}).map(([k, v]) => [k, mv(v as string) ?? ''])), bgSetup: 2 };
     await persist(cache);
   }
+  // 0.24: background repair telemetry is enabled so Codex/Claude can fix Alice without a manual export.
+  // The uploader still sends only the diagnostic allowlist and pauses completely in privacy mode.
+  if ((cache.bgSetup ?? 0) < 3) { cache = { ...cache, diagnosticsUpload: true, bgSetup: 3 }; await persist(cache); }
   publish();
   return cache;
 }
