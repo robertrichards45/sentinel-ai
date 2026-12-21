@@ -5,6 +5,7 @@ import { desktopDevices, desktopFilesRequest, desktopFilesResult } from './ai';
 import { checkNet } from './netState';
 import { getSettings } from './settings';
 import { isolated } from './contextScopeCore';
+import { backoffDelayMs, isSafeIdempotentTask } from './reliabilityCore';
 import {
   diagnoseDeviceAvailability,
   formatPcFileSearchResult,
@@ -39,9 +40,9 @@ export async function searchPcFiles(query: string, folderPath?: string): Promise
   let devices = await desktopDevices().catch(() => []);
   let diag = diagnoseDeviceAvailability(devices, true);
 
-  // Step 4 & 5: If reconnecting/temporarily unavailable, wait briefly and re-verify before failing
+  // Step 4 & 5: If reconnecting/temporarily unavailable, wait with bounded backoff and re-verify before failing
   if (!diag.canSearch && (diag.state === 'reconnecting' || diag.state === 'no_device')) {
-    await new Promise((res) => setTimeout(res, 2000));
+    await new Promise((res) => setTimeout(res, backoffDelayMs(1, 1500, 5000)));
     devices = await desktopDevices().catch(() => []);
     diag = diagnoseDeviceAvailability(devices, true);
   }
@@ -65,8 +66,17 @@ export async function searchPcFiles(query: string, folderPath?: string): Promise
       if (/401|unpaired|revoked/i.test(msg)) {
         return 'Authentication failed for your paired PC. Re-pair it in Settings → Desktop Alice.';
       }
-      if (attempt === 1 && msg === 'TIMEOUT') {
-        // Re-check device state before retrying once
+      if (attempt === 1 && msg === 'TIMEOUT' && isSafeIdempotentTask({
+        id: 'pc-file-search',
+        actionType: 'pc_file_search',
+        kind: 'background',
+        permission: 'read',
+        mutating: false,
+        irreversible: false,
+        goal: q,
+      })) {
+        // Re-check device state and apply bounded backoff before retrying once
+        await new Promise((res) => setTimeout(res, backoffDelayMs(attempt, 1000, 4000)));
         const latest = await desktopDevices().catch(() => []);
         const recheck = diagnoseDeviceAvailability(latest, true);
         if (!recheck.canSearch) return `${recheck.reason} ${recheck.guidance}`.trim();

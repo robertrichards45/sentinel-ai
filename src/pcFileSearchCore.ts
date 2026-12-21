@@ -4,6 +4,7 @@
  */
 
 import { classifyDeviceState, type DeviceConnectionState, type RemoteFileItem } from './remoteFilesCore';
+import { classifyReconnectState, type ConnectionHealthState } from './reliabilityCore';
 
 export interface DesktopDeviceInfo {
   id: string;
@@ -20,6 +21,7 @@ export interface DesktopDeviceInfo {
 export interface DeviceDiagnosis {
   canSearch: boolean;
   state: DeviceConnectionState | 'backend_unreachable' | 'no_device';
+  health: ConnectionHealthState;
   deviceName: string;
   version: string | null;
   lastHeartbeatAt: number | null;
@@ -36,6 +38,7 @@ export function diagnoseDeviceAvailability(
     return {
       canSearch: false,
       state: 'backend_unreachable',
+      health: classifyReconnectState(1, false),
       deviceName: 'Windows PC',
       version: null,
       lastHeartbeatAt: null,
@@ -47,6 +50,7 @@ export function diagnoseDeviceAvailability(
     return {
       canSearch: false,
       state: 'no_device',
+      health: classifyReconnectState(1, true),
       deviceName: 'Windows PC',
       version: null,
       lastHeartbeatAt: null,
@@ -73,6 +77,7 @@ export function diagnoseDeviceAvailability(
     return {
       canSearch: true,
       state,
+      health: classifyReconnectState(0, true),
       deviceName,
       version,
       lastHeartbeatAt,
@@ -87,6 +92,7 @@ export function diagnoseDeviceAvailability(
     return {
       canSearch: false,
       state,
+      health: classifyReconnectState(1, true),
       deviceName,
       version,
       lastHeartbeatAt,
@@ -99,6 +105,7 @@ export function diagnoseDeviceAvailability(
     return {
       canSearch: false,
       state,
+      health: classifyReconnectState(0, false),
       deviceName,
       version,
       lastHeartbeatAt,
@@ -112,6 +119,7 @@ export function diagnoseDeviceAvailability(
   return {
     canSearch: false,
     state,
+    health: classifyReconnectState(state === 'reconnecting' ? 1 : 0, state === 'reconnecting'),
     deviceName,
     version,
     lastHeartbeatAt,

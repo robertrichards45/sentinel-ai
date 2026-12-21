@@ -12,6 +12,7 @@ import { allModes } from './modeStore';
 import { responsePolicy, effectiveStyle } from './responseStyleCore';
 import { selfKnowledge } from './whatsNew';
 import { pushDesktopContext } from './desktopContext';
+import { coalesceHistory } from './reliabilityCore';
 
 const DESKTOP_RULES = [
   'You are Alice, now on the user’s computer screen. The user just moved this conversation here from their iPhone by swiping you up; carry on naturally from the conversation so far.',
@@ -30,7 +31,8 @@ export function desktopHandoff() {
   ].filter(Boolean).join('\n\n');
   // Only the conversation you're in right now (last 20 minutes), so she doesn't pick up old topics on the computer.
   const since = Date.now() - 20 * 60 * 1000;
-  const history = s.memoryEnabled ? memory.history().filter((h) => (h.t ?? 0) >= since).slice(-16).map((h) => ({ role: h.role, text: h.text })) : [];
+  const rawHistory = s.memoryEnabled ? memory.history().filter((h) => (h.t ?? 0) >= since).slice(-16).map((h) => ({ role: h.role, text: h.text })) : [];
+  const history = coalesceHistory(rawHistory, 16, 2000);
   return { system, history, voice: s.voice === 'iphone' ? '' : s.voice, mode: 'general' };
 }
 

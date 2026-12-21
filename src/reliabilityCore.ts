@@ -10,6 +10,10 @@ export interface TaskCandidate {
   goal: string;
   kind?: 'background' | 'screen' | string;
   status?: string;
+  actionType?: string;
+  permission?: 'read' | 'write' | 'execute' | 'external' | 'destructive' | string;
+  mutating?: boolean;
+  irreversible?: boolean;
 }
 
 export interface HistoryTurn {
@@ -44,16 +48,33 @@ export function classifyReconnectState(fails: number, online: boolean): Connecti
   return 'connected';
 }
 
+const READ_ONLY_ACTIONS = new Set([
+  'pc_file_search', 'pc_file', 'computer_status', 'agenda', 'weather', 'briefing',
+  'health_summary', 'foresight', 'list_read', 'roster_list', 'names_list', 'recall', 'assignment_list',
+]);
+const NON_IDEMPOTENT_ACTIONS = new Set([
+  'email_send', 'email_reply', 'text', 'call', 'call_911', 'shop', 'ifttt',
+  'webhook', 'calendar_remove', 'pc_send', 'delete',
+]);
 const NON_IDEMPOTENT_PATTERN =
   /\b(buy|purchase|pay|checkout|order|send\s+email|send\s+message|text\s+|call\s+|delete|remove|erase|transfer|wire|submit|post|publish|install|uninstall)\b/i;
 
 /**
  * Determine whether an interrupted task is safe for automatic idempotent recovery.
- * Irreversible, external-communication, destructive, or financial goals require explicit user resume.
+ * Evaluates structured command types, permissions, and execution metadata first;
+ * falls back to keyword screening only when structured metadata is absent.
  */
 export function isSafeIdempotentTask(task: TaskCandidate): boolean {
   if (!task || typeof task.goal !== 'string' || !task.goal.trim()) return false;
   if (task.kind === 'screen') return false;
+  if (task.irreversible === true || task.mutating === true) return false;
+  if (task.permission && task.permission !== 'read') return false;
+  if (task.actionType) {
+    if (NON_IDEMPOTENT_ACTIONS.has(task.actionType)) return false;
+    if (READ_ONLY_ACTIONS.has(task.actionType) && task.permission !== 'write' && task.permission !== 'external' && task.permission !== 'destructive') {
+      return true;
+    }
+  }
   return !NON_IDEMPOTENT_PATTERN.test(task.goal);
 }
 
@@ -61,13 +82,13 @@ export function isSafeIdempotentTask(task: TaskCandidate): boolean {
  * Trim conversation history to bounded turns and characters while removing consecutive duplicates
  * to avoid wasted AI tokens.
  */
-export function coalesceHistory(
-  history: HistoryTurn[],
+export function coalesceHistory<T extends HistoryTurn>(
+  history: T[],
   maxTurns = 10,
   maxCharsPerTurn = 1500,
-): HistoryTurn[] {
+): T[] {
   if (!Array.isArray(history) || maxTurns <= 0) return [];
-  const deduped: HistoryTurn[] = [];
+  const deduped: T[] = [];
   for (const item of history) {
     if (!item || typeof item.text !== 'string') continue;
     const text = item.text.trim().slice(0, Math.max(1, maxCharsPerTurn));
@@ -75,7 +96,7 @@ export function coalesceHistory(
     const role = item.role || 'user';
     const prev = deduped[deduped.length - 1];
     if (prev && prev.role === role && prev.text === text) continue;
-    deduped.push({ role, text });
+    deduped.push({ ...item, role, text } as T);
   }
   return deduped.slice(-maxTurns);
 }

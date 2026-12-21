@@ -7,6 +7,7 @@ import * as Crypto from 'expo-crypto';
 import { secret } from './storage';
 import { getSettings,onSettings,contextRevision } from './settings';
 import {parseInstallUsage} from './usageCore';
+import { coalesceHistory } from './reliabilityCore';
 import {DEFAULT_SERVER,serverOrigin,credentialRecord,SingleFlight,safeLiveEndpoints} from './serverScopeCore';
 export {DEFAULT_SERVER} from './serverScopeCore';
 
@@ -128,7 +129,8 @@ export type ChatMsg = { role: 'user' | 'assistant'; text: string };
 export type Attachment = { mime: string; base64: string; name: string };
 
 export async function respond(mode: string, system: string, history: ChatMsg[], text: string, imageBase64?: string, file?: Attachment, audio?: { mime: string; base64: string }): Promise<AIAnswer> {
-  const j = await call('/v1/respond', { mode, system, history, text, imageBase64, file, audio, provider: getSettings().providerOverride || undefined }, file ? 120000 : 60000);
+  const compactHistory = coalesceHistory(history, 24, 3000) as ChatMsg[];
+  const j = await call('/v1/respond', { mode, system, history: compactHistory, text, imageBase64, file, audio, provider: getSettings().providerOverride || undefined }, file ? 120000 : 60000);
   return { heard: typeof j.heard === 'string' ? j.heard : undefined, text: String(j.text ?? ''), provider: j.provider ?? '?', model: j.model ?? '?', ms: j.ms ?? 0, sources: Array.isArray(j.sources) ? j.sources : [], costUsd: j.costUsd ?? null };
 }
 

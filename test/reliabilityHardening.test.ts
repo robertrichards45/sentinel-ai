@@ -25,12 +25,14 @@ test('classifyReconnectState never reports connected when fails > 0 or offline',
   assert.equal(classifyReconnectState(4, false), 'offline');
 });
 
-test('isSafeIdempotentTask blocks irreversible, financial, and external-send tasks from auto-retry', () => {
-  assert.equal(isSafeIdempotentTask({ id: 1, kind: 'background', goal: 'Check weather forecast for tomorrow' }), true);
-  assert.equal(isSafeIdempotentTask({ id: 2, kind: 'screen', goal: 'Check weather forecast' }), false);
-  assert.equal(isSafeIdempotentTask({ id: 3, kind: 'background', goal: 'Buy dog food on Amazon' }), false);
-  assert.equal(isSafeIdempotentTask({ id: 4, kind: 'background', goal: 'Send email to commander' }), false);
-  assert.equal(isSafeIdempotentTask({ id: 5, kind: 'background', goal: 'Delete old project folder' }), false);
+test('isSafeIdempotentTask evaluates structured metadata first and blocks irreversible/mutating tasks', () => {
+  assert.equal(isSafeIdempotentTask({ id: 1, actionType: 'pc_file_search', kind: 'background', permission: 'read', mutating: false, goal: 'Search for Fultz' }), true);
+  assert.equal(isSafeIdempotentTask({ id: 2, actionType: 'pc_file_search', kind: 'background', permission: 'write', mutating: true, goal: 'Search for Fultz' }), false);
+  assert.equal(isSafeIdempotentTask({ id: 3, actionType: 'email_send', kind: 'background', permission: 'read', goal: 'Follow up' }), false);
+  assert.equal(isSafeIdempotentTask({ id: 4, kind: 'screen', goal: 'Check weather forecast' }), false);
+  assert.equal(isSafeIdempotentTask({ id: 5, kind: 'background', goal: 'Buy dog food on Amazon' }), false);
+  assert.equal(isSafeIdempotentTask({ id: 6, kind: 'background', goal: 'Send email to commander' }), false);
+  assert.equal(isSafeIdempotentTask({ id: 7, kind: 'background', goal: 'Delete old project folder' }), false);
 });
 
 test('coalesceHistory deduplicates consecutive identical turns and bounds payload size', () => {
