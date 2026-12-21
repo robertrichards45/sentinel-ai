@@ -278,6 +278,7 @@ export function desktopPage() {
 }
 /** Lets an open desktop page notice a newer version and reload itself while idle. */
 export function desktopPageVersion() { desktopPage(); return pageVersion; }
+export function desktopAudioInputWorklet() { return readFileSync(new URL('./desktop/audio-input-worklet.js', import.meta.url), 'utf8'); }
 
 export function recordDesktopHeartbeat(installId, body = {}, now = Date.now()) {
   const prev = deviceMeta.get(installId) || {};

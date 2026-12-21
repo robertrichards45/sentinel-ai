@@ -52,7 +52,7 @@ function setupPage(code, live) {
 main{max-width:520px;padding:32px}h1{font-size:28px;margin:0 0 8px}.btn{display:inline-block;margin:18px 0;padding:14px 22px;border-radius:14px;background:linear-gradient(135deg,#8C5BEA,#B07AFF);color:#fff;text-decoration:none;font-weight:600}
 .dim{color:#A9A3C9;font-size:14px}li{margin:6px 0}</style></head><body><main>${body}</main></body></html>`;
 }
-import { startPairing, pairingResult, claimPairing, throwToDesktop, waitForEvents, desktopStatus, desktopPage, desktopPageVersion, startSetup, setupLive, claimSetup, validSetupCode, setPhoneContext, phoneContext, sendTaskToDesktop, setDesktopTasks, desktopTasks, verifyDesktopToken, backToPhone, phoneInbox, claimAlice, listDesktopDevices, revokeDesktopDevice, sendRemoteCommand, postRemoteCommandResult, getRemoteCommandResult, recordDesktopHeartbeat, queueDesktopEvent } from './desktop.mjs';
+import { startPairing, pairingResult, claimPairing, throwToDesktop, waitForEvents, desktopStatus, desktopPage, desktopPageVersion, desktopAudioInputWorklet, startSetup, setupLive, claimSetup, validSetupCode, setPhoneContext, phoneContext, sendTaskToDesktop, setDesktopTasks, desktopTasks, verifyDesktopToken, backToPhone, phoneInbox, claimAlice, listDesktopDevices, revokeDesktopDevice, sendRemoteCommand, postRemoteCommandResult, getRemoteCommandResult, recordDesktopHeartbeat, queueDesktopEvent } from './desktop.mjs';
 
 const PROVIDERS = { gemini, openai, anthropic, ollama };
 const budget = createBudgetStore(config.budgetFile);
@@ -154,6 +154,10 @@ export const server = createServer(async (req, res) => {
       return res.end(desktopPage());
     }
     if (req.method === 'GET' && url.pathname === '/desktop/version') return send(res, 200, { version: desktopPageVersion() });
+    if (req.method === 'GET' && url.pathname === '/desktop/audio-input-worklet.js') {
+      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
+      return res.end(desktopAudioInputWorklet());
+    }
     if (req.method === 'GET' && url.pathname === '/desktop/manifest.json') {
       res.writeHead(200, { 'Content-Type': 'application/manifest+json', 'Cache-Control': 'no-cache' });
       return res.end(JSON.stringify({ name: 'Alice', short_name: 'Alice', start_url: '/desktop', display: 'standalone', background_color: '#05060F', theme_color: '#05060F' }));

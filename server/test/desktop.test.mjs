@@ -38,6 +38,9 @@ test('the desktop page is served with a strict policy', async () => {
   assert.match(r.headers.get('content-type'), /text\/html/);
   assert.match(r.headers.get('content-security-policy'), /frame-ancestors 'none'/);
   assert.match(await r.text(), /Swipe up on Alice/);
+  const worklet = await fetch(base + '/desktop/audio-input-worklet.js');
+  assert.equal(worklet.status, 200);
+  assert.match(await worklet.text(), /registerProcessor\('alice-input'/);
 });
 
 test('pairing gives the page a desktop token for that install only', async () => {
