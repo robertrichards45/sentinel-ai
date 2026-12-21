@@ -1,0 +1,51 @@
+/** Phone Alice fetches a file from the paired PC by voice: search the whole PC by name, then send it to the phone.
+ *  Works from anywhere (through Alice's server) whenever the PC is on and the desktop app is running. */
+import * as Sharing from 'expo-sharing';
+import { Directory, File, Paths } from 'expo-file-system';
+import { desktopFilesRequest, desktopFilesResult } from './ai';
+
+import { pickFile, type Item } from './pcFilesCore';
+const OFFLINE = "I can't reach your PC right now. It's probably off, asleep, or the Alice desktop app isn't running.";
+
+async function ask(op: 'search' | 'download', payload: Record<string, unknown>, timeoutMs: number): Promise<any> {
+  const r = await desktopFilesRequest(op, payload);
+  if (!r.online) throw Error(OFFLINE);
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const res = await desktopFilesResult(r.reqId);
+    if (res.ready) { if (!res.result?.ok) throw Error(res.result?.error || 'Your PC could not do that.'); return res.result; }
+    await new Promise((ok) => setTimeout(ok, 500));
+  }
+  throw Error("Your PC didn't answer in time. It may be busy or just went to sleep.");
+}
+
+const size = (b?: number) => (b ? (b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB') : '');
+const when = (t?: number) => (t ? new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '');
+
+export async function fetchFromPc(query?: string, path?: string, choice?: number): Promise<string> {
+  try {
+    let target: Item | null = null;
+    if (path) target = { name: path.split(/[\\/]/).pop() || 'file', path };
+    else {
+      if (!query?.trim()) return 'Which file do you need from your PC?';
+      const found = await ask('search', { query: query.trim() }, 20000);
+      const files: Item[] = (found.items || []).filter((i: Item) => !i.isDir);
+      if (!files.length) return `I couldn't find a file named like "${query}" on your PC.${found.partial ? ' The search ran out of time; try more exact words.' : ''}`;
+      target = choice && files[choice - 1] ? files[choice - 1] : pickFile(files, query);
+      if (!target) return `I found ${files.length} matches on your PC. Which one?\n` + files.slice(0, 6).map((f, i) => `${i + 1}. ${f.name} (${[size(f.size), when(f.modifiedAt)].filter(Boolean).join(', ')}) — ${f.path}`).join('\n') + '\nSay the number or the name, and I\'ll send it.';
+    }
+    const got = await ask('download', { path: target.path }, 90000);
+    const dir = new Directory(Paths.document, 'From PC');
+    if (!dir.exists) dir.create({ intermediates: true });
+    const local = new File(dir, String(got.name || target.name).replace(/[\\/:*?"<>|]/g, '_'));
+    local.create({ overwrite: true });
+    const bin = globalThis.atob(got.base64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    local.write(bytes);
+    Sharing.shareAsync(local.uri, { dialogTitle: local.name }).catch(() => {});
+    return `Got ${local.name} (${size(got.bytes)}) from your PC. It's saved in Files, On My iPhone, Alice, From PC, and the share sheet is open so you can send or save it.`;
+  } catch (e: any) {
+    return String(e?.message || e).slice(0, 300);
+  }
+}

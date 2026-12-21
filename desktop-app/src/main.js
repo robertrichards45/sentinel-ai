@@ -387,6 +387,7 @@ ipcMain.handle('alice:files-list', (e, dirPath, opts) => {
   const roots = filesMod.defaultRoots();
   return filesMod.listDirectory(dirPath || roots[0]?.path, roots, opts || {});
 });
+ipcMain.handle('alice:files-search', (e, query) => fromAlice(e) ? filesMod.searchFiles(query, filesMod.defaultRoots()) : null);
 ipcMain.handle('alice:files-hash', (e, filePath) => {
   if (!fromAlice(e)) return null;
   return filesMod.fileHashSha256(filePath, filesMod.defaultRoots());

@@ -5,11 +5,52 @@ const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
 
+// Robert's policy (Dec 2026): his whole user folder plus every other drive, so phone Alice can fetch anything.
 function defaultRoots(home = os.homedir()) {
-  const candidates = ['Desktop', 'Documents', 'Downloads', 'Pictures', 'Videos', 'OneDrive'];
-  return candidates
-    .map((name) => ({ name, path: path.join(home, name) }))
+  const candidates = ['Desktop', 'OneDrive/Desktop', 'Documents', 'OneDrive/Documents', 'Downloads', 'Pictures', 'Videos', 'OneDrive'];
+  const roots = candidates
+    .map((name) => ({ name: name.replace('OneDrive/', 'OneDrive '), path: path.join(home, name) }))
     .filter((r) => fs.existsSync(r.path));
+  roots.push({ name: 'Home', path: home });
+  if (process.platform === 'win32') {
+    for (const l of 'DEFGHIJKLMNOPQRSTUVWXYZ') { const d = l + ':\\'; try { if (fs.existsSync(d)) roots.push({ name: l + ': drive', path: d }); } catch {} }
+  }
+  return roots;
+}
+
+const SKIP_DIR = /^(node_modules|\.git|AppData|\$Recycle\.Bin|System Volume Information|Windows|Program Files( \(x86\))?|ProgramData|\.cache|\.npm-cache|\.nuget|dist|build|\.venv|__pycache__)$/i;
+const MAX_TRANSFER = 50 * 1024 * 1024;
+
+/** Finds files by name across all roots: best roots first (Desktop, Documents, Downloads…), newest first.
+ *  Bounded by time and folder count so a request from the phone answers within seconds. */
+function searchFiles(query, roots, opts = {}) {
+  const words = String(query || '').toLowerCase().replace(/[^a-z0-9. _-]/g, ' ').split(/\s+/).filter((w) => w.length > 1);
+  if (!words.length) throw Error('Search for what?');
+  const deadline = Date.now() + (opts.timeMs || 12000), maxDirs = opts.maxDirs || 40000, limit = opts.limit || 25;
+  const seen = new Set(), hits = [];
+  let dirs = 0;
+  for (const r of roots) {
+    const queue = [[r.path, 0]];
+    while (queue.length && Date.now() < deadline && dirs < maxDirs) {
+      const [dir, depth] = queue.shift();
+      let real; try { real = fs.realpathSync(dir).toLowerCase(); } catch { continue; }
+      if (seen.has(real)) continue; seen.add(real); dirs++;
+      let ents; try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
+      for (const ent of ents) {
+        if (ent.name.startsWith('.')) continue;
+        const full = path.join(dir, ent.name);
+        if (ent.isDirectory()) { if (!SKIP_DIR.test(ent.name) && depth < 12) queue.push([full, depth + 1]); }
+        const name = ent.name.toLowerCase();
+        if (!ent.isDirectory() && !words.every((w) => name.includes(w))) continue;
+        if (ent.isDirectory() && !words.every((w) => name.includes(w))) continue;
+        let st; try { st = fs.statSync(full); } catch { continue; }
+        hits.push({ name: ent.name, path: full, isDir: ent.isDirectory(), ext: ent.isDirectory() ? '' : path.extname(ent.name).toLowerCase(), size: ent.isDirectory() ? 0 : st.size, modifiedAt: st.mtimeMs, exact: name.replace(/\.[^.]+$/, '') === words.join(' ') });
+      }
+    }
+  }
+  const byPath = new Map(); for (const h of hits) if (!byPath.has(h.path.toLowerCase())) byPath.set(h.path.toLowerCase(), h);
+  const items = [...byPath.values()].sort((a, b) => (b.exact - a.exact) || (a.isDir - b.isDir) || (b.modifiedAt - a.modifiedAt)).slice(0, limit);
+  return { query: String(query), items, partial: Date.now() >= deadline || dirs >= maxDirs };
 }
 
 function resolveInsideRoots(targetPath, roots) {
@@ -106,13 +147,13 @@ function safeWriteTransfer(destPath, buffer, roots, conflictPolicy = 'ask') {
   return { ok: true, conflict: false, path: finalPath, backupPath, sha256, bytes: buffer.length };
 }
 
-function fileReadBase64(filePath, roots, maxBytes = 15 * 1024 * 1024) {
+function fileReadBase64(filePath, roots, maxBytes = MAX_TRANSFER) {
   const safe = resolveInsideRoots(filePath, roots);
   const stat = fs.statSync(safe);
-  if (stat.size > maxBytes) throw Error('File exceeds 15 MB transfer limit.');
+  if (stat.size > maxBytes) throw Error(`File is ${Math.round(stat.size / 1048576)} MB; the phone transfer limit is ${Math.round(maxBytes / 1048576)} MB.`);
   const buf = fs.readFileSync(safe);
   const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
   return { name: path.basename(safe), path: safe, bytes: buf.length, sha256, base64: buf.toString('base64') };
 }
 
-module.exports = { defaultRoots, resolveInsideRoots, listDirectory, fileHashSha256, fileReadBase64, safeWriteTransfer };
+module.exports = { defaultRoots, searchFiles, resolveInsideRoots, listDirectory, fileHashSha256, fileReadBase64, safeWriteTransfer };

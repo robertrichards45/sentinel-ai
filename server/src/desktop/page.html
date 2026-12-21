@@ -348,6 +348,22 @@
     if (!session) { show('chat', true); show('ask', true); $('stage').className = 'away';
       status(host ? 'Ready. Throw Alice here from your iPhone, or just talk to her.' : 'Ready. Swipe up on Alice’s orb on your iPhone to throw her here.'); }
   }
+  // Whole-PC name search for older desktop builds without filesSearch: walk the roots through filesList, bounded.
+  async function searchByWalking(query) {
+    const words = String(query).toLowerCase().split(/\s+/).filter((w) => w.length > 1), hits = [], deadline = Date.now() + 12000;
+    const queue = (await host.filesRoots()).map((r) => r.path); let n = 0;
+    while (queue.length && Date.now() < deadline && n < 3000) {
+      const dir = queue.shift(); n++;
+      let l; try { l = await host.filesList(dir, {}); } catch { continue; }
+      for (const it of l.items || []) {
+        if (it.isDir) { if (!/^(node_modules|\.git|AppData|dist|build)$/i.test(it.name)) queue.push(it.path); }
+        else if (words.every((w) => it.name.toLowerCase().includes(w))) hits.push(it);
+      }
+    }
+    hits.sort((a, b) => b.modifiedAt - a.modifiedAt);
+    return { query, items: hits.slice(0, 25), partial: Date.now() >= deadline };
+  }
+
   async function poll() {
     if (polling) return; polling = true;
     let fails = 0;
@@ -386,6 +402,7 @@
             let result = { ok: false, error: 'Unsupported file operation.' };
             try {
               if (e.op === 'roots') result = { ok: true, roots: await host.filesRoots() };
+              else if (e.op === 'search' && !e.path && e.query) result = host.filesSearch ? { ok: true, ...(await host.filesSearch(e.query)) } : { ok: true, ...(await searchByWalking(e.query)) };
               else if (e.op === 'list' || e.op === 'search') result = { ok: true, ...(await host.filesList(e.path, { query: e.query || '' })) };
               else if (e.op === 'download' && e.path) result = { ok: true, ...(await host.filesRead(e.path)) };
               else if (e.op === 'upload' && e.path && e.base64) result = await host.filesWrite(e.path, e.base64, e.conflictPolicy || 'ask');

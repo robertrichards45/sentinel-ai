@@ -167,6 +167,7 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'assignment_list': return assignments.describe();
     case 'computer_task': return (await import('./computerJobs')).sendJobToComputer(a.goal);
     case 'computer_status': return (await import('./computerJobs')).computerStatus();
+    case 'pc_file': return (await import('./pcFiles')).fetchFromPc(a.query, a.path, a.choice);
     case 'change_setting': {
       const r = voiceSettingChange(a.setting, a.value);
       if ('error' in r) return r.error;

@@ -41,3 +41,18 @@ test('files module enforces root boundaries, conflict policies, backups, and SHA
 
   fs.rmSync(tmp, { recursive: true, force: true });
 });
+
+test('searchFiles finds a file by words in its name anywhere under the roots, newest first', () => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const { searchFiles } = require('../src/files');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alice-search-'));
+  fs.mkdirSync(path.join(dir, 'a', 'b', 'node_modules'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'a', 'b', 'Rifle Range Roster.xlsx'), 'x');
+  fs.writeFileSync(path.join(dir, 'a', 'b', 'node_modules', 'rifle range.js'), 'x');
+  fs.writeFileSync(path.join(dir, 'notes.txt'), 'x');
+  const r = searchFiles('rifle range', [{ name: 'T', path: dir }]);
+  assert.equal(r.items.length, 1);
+  assert.equal(r.items[0].name, 'Rifle Range Roster.xlsx');
+  assert.throws(() => searchFiles('', [{ name: 'T', path: dir }]));
+  fs.rmSync(dir, { recursive: true, force: true });
+});

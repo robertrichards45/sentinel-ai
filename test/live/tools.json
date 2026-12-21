@@ -566,6 +566,24 @@
   }
  },
  {
+  "name": "pc_file",
+  "description": "Get a file from the user's PC onto this phone, from anywhere, e.g. \"I need the rifle range roster from my computer\", \"send me my resume from my PC\". Searches the whole PC by file name and sends it. If several match, read the short list and call again with choice (the number) or path.",
+  "parameters": {
+   "type": "OBJECT",
+   "properties": {
+    "query": {
+     "type": "STRING"
+    },
+    "choice": {
+     "type": "NUMBER"
+    },
+    "path": {
+     "type": "STRING"
+    }
+   }
+  }
+ },
+ {
   "name": "computer_status",
   "description": "What the user's computer is working on, and results of recent jobs.",
   "parameters": {
