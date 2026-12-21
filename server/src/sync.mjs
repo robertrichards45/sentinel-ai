@@ -7,7 +7,7 @@ import { dirname } from 'node:path';
 const BUCKETS = [
   'memory', 'knowledgeGraph', 'assignments', 'preferences', 'projects', 'audit',
   'notes', 'workspaces', 'personnel', 'pronunciations', 'forms', 'commsDirectory',
-  'conversations', 'reminders', 'tasks', 'filesMeta', 'proactiveHistory', 'calendarDefaults',
+  'conversations', 'reminders', 'tasks', 'filesMeta', 'proactiveHistory', 'calendarDefaults', 'recallContacts',
 ];
 const MAX_ITEMS_PER_BUCKET = 2000;
 const SECRET_KEY_RE = /^(password|passwd|secret|token|apiKey|privateKey|credential|auth)$/i;
@@ -50,6 +50,7 @@ function emptyState() {
       filesMeta: [],
       proactiveHistory: [],
       calendarDefaults: {},
+      recallContacts: [],
     },
   };
 }
