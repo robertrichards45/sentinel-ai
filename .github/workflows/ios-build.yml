@@ -207,6 +207,8 @@ jobs:
           printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8"
           chmod 600 "$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8"
           echo "ASC_KEY_PATH=$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8" >> "$GITHUB_ENV"
+      - name: Clear throwaway signing certificates from earlier builds (approved by Robert)
+        run: node scripts/asc-cleanup-certs.mjs
       - name: Archive (Release, signed by Apple automatic signing)
         run: |
           set -o pipefail
@@ -241,6 +243,9 @@ jobs:
           VER=$(node -p "require('./app.json').expo.version"); BN=$(node -p "require('./app.json').expo.ios.buildNumber")
           echo "### Uploaded Alice $VER ($BN) to TestFlight" >> "$GITHUB_STEP_SUMMARY"
           echo "Apple takes about 10-30 minutes to process it before it shows in TestFlight." >> "$GITHUB_STEP_SUMMARY"
+      - name: Clear this build's throwaway signing certificate
+        if: always()
+        run: node scripts/asc-cleanup-certs.mjs || true
       - name: Remove the key
         if: always()
         run: rm -rf "$RUNNER_TEMP/asc"
