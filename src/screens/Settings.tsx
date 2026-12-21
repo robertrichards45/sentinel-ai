@@ -324,8 +324,8 @@ export default function Settings({openTraining=false,onTrainingOpened}:{openTrai
         <Text style={S.dim}>Commands to glasses: {WRITES_ENABLED ? 'on' : 'off (read-only)'}. Firmware-update service: always blocked. Packets logged: {glasses.log.length}.</Text>
         <Btn kind="ghost" title="Share Bluetooth log" disabled={!glasses.log.length} onPress={exportLog} />
         <Btn kind="ghost" title="Share diagnostic diary" onPress={exportDiary} />
-        <Toggle label="Send limited diagnostics" hint="Off by default. Send new filtered event measurements to Alice’s server. Privacy mode pauses upload." value={s.diagnosticsUpload} onChange={v=>updateSettings({diagnosticsUpload:v})} />
-        <Text style={S.dim}>The local diary may contain raw errors or problem reports. Review sensitive content before sharing it. Optional server diagnostics send only fixed event categories and numeric or boolean measurements; no raw error text or problem reports.</Text>
+        <Toggle label="Send limited diagnostics" hint="Alice automatically shares sanitized event measurements with her repair services. Privacy mode pauses upload." value={s.diagnosticsUpload} onChange={v=>updateSettings({diagnosticsUpload:v})} />
+        <Text style={S.dim}>The local diary may contain raw errors or problem reports, but automatic repair telemetry sends only fixed event categories and numeric or boolean measurements—never conversation text, recordings, raw error messages or secrets.</Text>
       </Card>
 
       <Card title="Feature status" right={<Btn kind="ghost" title={showMatrix ? 'Hide' : 'Show'} onPress={() => setShowMatrix(!showMatrix)} />}>
