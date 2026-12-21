@@ -20,6 +20,7 @@ import {ownerAuthorized} from './ownerDevelopment.mjs';
 import {developmentQueue} from './developmentQueue.mjs';
 import {isolatedInput} from './isolated.mjs';
 import {diagnosticSummary} from './diagnostic.mjs';
+import { handleGateway, recordDiag } from './gateway.mjs';
 import { config, costUsd } from './config.mjs';
 import { issueToken, verifyToken, take,takeTogether, usageSnapshot,recordAnswerUsage,installUsage } from './auth.mjs';
 import * as gemini from './providers/gemini.mjs';
@@ -127,6 +128,7 @@ export const server = createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true, providers: Object.keys(PROVIDERS).filter(hasKey), mock: config.mock, photoReview: true, version: { sha: /^[a-f0-9]{40}$/.test(process.env.RAILWAY_GIT_COMMIT_SHA ?? '') ? process.env.RAILWAY_GIT_COMMIT_SHA : null } });
 
     if (url.pathname.startsWith('/ota/') && await handleOta(req, res, url)) return;
+    if (handleGateway(req, url, (code, data) => send(res, code, data))) return;
 
     // Desktop Alice page and pairing (no install token; the page holds its own desktop token).
     if (req.method === 'GET' && (url.pathname === '/desktop' || url.pathname === '/desktop/')) {
@@ -404,7 +406,7 @@ export const server = createServer(async (req, res) => {
       const b = await body(req);
       const events = Array.isArray(b.events) ? b.events.slice(0, 200) : [];
       let accepted=0;
-      for (const e of events) {const safe=diagnosticSummary(e);if(!safe)continue;console.log('DIAG '+JSON.stringify(safe));accepted++;}
+      for (const e of events) {const safe=diagnosticSummary(e);if(!safe)continue;recordDiag(installId.slice(0, 8), safe);console.log('DIAG '+JSON.stringify(safe));accepted++;}
       return send(res, 200, { ok: true, n: accepted });
     }
 
