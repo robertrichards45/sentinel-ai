@@ -211,7 +211,7 @@
  },
  {
   "name": "take_notes",
-  "description": "Meeting notes. action start: Alice goes quiet, records and transcribes the meeting; stop: writes summary, decisions and action items. Say the result back.",
+  "description": "Meeting notes. action start: Alice goes quiet, records and transcribes the meeting; pause/resume: pause recording and continue; stop: writes minutes with summary, decisions, action items with owners and deadlines. Say the result back.",
   "parameters": {
    "type": "OBJECT",
    "properties": {
@@ -219,11 +219,48 @@
      "type": "STRING",
      "enum": [
       "start",
+      "pause",
+      "resume",
       "stop"
      ]
     },
     "title": {
      "type": "STRING"
+    }
+   },
+   "required": [
+    "action"
+   ]
+  }
+ },
+ {
+  "name": "meeting_history",
+  "description": "Past meetings: search (by words in title, summary or transcript), action_items (read them), track_items (turn them into assignments), export (share minutes plus a timestamped transcript as markdown, text or csv). which: the number from a search result; default the newest match.",
+  "parameters": {
+   "type": "OBJECT",
+   "properties": {
+    "action": {
+     "type": "STRING",
+     "enum": [
+      "search",
+      "export",
+      "action_items",
+      "track_items"
+     ]
+    },
+    "query": {
+     "type": "STRING"
+    },
+    "which": {
+     "type": "NUMBER"
+    },
+    "format": {
+     "type": "STRING",
+     "enum": [
+      "markdown",
+      "text",
+      "csv"
+     ]
     }
    },
    "required": [

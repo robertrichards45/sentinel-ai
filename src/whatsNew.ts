@@ -20,6 +20,7 @@ export const RELEASES: { version: string; date: string; items: string[] }[] = [
     'I act right away and only ask before permanent things, like removing events or memory.',
     'Grab any file from your PC by voice from anywhere, or send a photo or file from your phone to your PC.',
     'Say "have Claude fix this" and the problem goes to Claude; I tell you here when the fix arrives.',
+    'Meeting notes: pause and resume, timestamped transcripts, minutes with decisions and action items (owners and deadlines), search past meetings, export or share them, and turn action items into assignments.',
     'Ask about a calendar event’s location, notes, recurrence, or attendee status when the calendar provides it.',
     'Save a list of names for your regular shift, a date-specific lineup, an RSVP list or any group.',
     'Live voice prepares the connection and microphone together, with short buffering to smooth uneven audio.',

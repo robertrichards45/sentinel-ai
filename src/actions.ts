@@ -26,7 +26,7 @@ import { recapText } from './recap';
 import { runShortcut } from './shortcutsRun';
 import { addToList, readList, checkOff } from './lists';
 import { emergencyText, call911 } from './emergency';
-import { startNotes, stopNotes } from './meetingNotes';
+import { startNotes, stopNotes, pauseNotes, resumeNotes } from './meetingNotes';
 import { startDirections, stopDirections } from './navigation';
 import { resolvePlace, driveMinutes } from './places';
 import { setLook } from './triggers';
@@ -407,9 +407,12 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     }
     case 'take_notes': {
       if(a.action==='stop')return stopNotes();
+      if(a.action==='pause')return pauseNotes();
+      if(a.action==='resume')return resumeNotes();
       if(ctx){const guard=await confirm('Start meeting recording?',(a.title||'Meeting')+'\nAudio is sent for online transcription. Confirm everyone consents.',ctx);if(!guard||!guard())return 'Recording not approved.';}
       return startNotes(a.title);
     }
+    case 'meeting_history': return (await import('./meetingHistory')).meetingHistory(a);
     case 'directions': return startDirections(a.to, a.mode, a.choice);
     case 'stop_directions': return stopDirections();
     case 'run_shortcut': return runShortcut(a.name,(title,body)=>confirm(title,body,ctx));
