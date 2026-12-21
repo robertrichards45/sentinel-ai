@@ -176,16 +176,19 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 75
     env:
-      # Not secret: team, key and issuer IDs (secrets of the same name override them). Only the .p8 is secret.
+      # Not secret: team, key and issuer IDs (secrets of the same name override them). Distribution signing credentials are stored in GitHub secrets.
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID || 'QMCG6Z35CN' }}
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID || 'S4FZ34CLS7' }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID || '4f5694e8-4750-4aaf-a557-565e97c97900' }}
       ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      IOS_DISTRIBUTION_P12_BASE64: ${{ secrets.IOS_DISTRIBUTION_P12_BASE64 }}
+      IOS_DISTRIBUTION_P12_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_P12_PASSWORD }}
+      IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
     steps:
       - name: Apple keys are set up
         run: |
           missing=""
-          for v in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do [ -n "${!v}" ] || missing="$missing $v"; done
+          for v in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 IOS_DISTRIBUTION_P12_BASE64 IOS_DISTRIBUTION_P12_PASSWORD IOS_PROVISIONING_PROFILE_BASE64; do [ -n "${!v}" ] || missing="$missing $v"; done
           if [ -n "$missing" ]; then echo "::error::Missing GitHub secrets:$missing (see docs/TESTFLIGHT.md)"; exit 1; fi
           echo "$ASC_KEY_P8" | grep -q "BEGIN PRIVATE KEY" || { echo "::error::ASC_KEY_P8 must be the whole .p8 file, including the BEGIN/END lines"; exit 1; }
       - uses: actions/checkout@v4
@@ -201,51 +204,10 @@ jobs:
       - name: Generate native iOS project
         run: npx expo prebuild --platform ios --clean
         env: { CI: 1 }
-      - name: Install the App Store Connect key
-        run: |
-          mkdir -p "$RUNNER_TEMP/asc"
-          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8"
-          chmod 600 "$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8"
-          echo "ASC_KEY_PATH=$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8" >> "$GITHUB_ENV"
-      - name: Inventory Apple certificates (read-only; revocation prohibited)
-        run: node scripts/asc-cleanup-certs.mjs
-      - name: Archive (Release, signed by Apple automatic signing)
-        run: |
-          set -o pipefail
-          WS=$(ls -d ios/*.xcworkspace | head -n1); SCHEME=$(basename "$WS" .xcworkspace)
-          xcodebuild -workspace "$WS" -scheme "$SCHEME" \
-            -configuration Release -destination 'generic/platform=iOS' \
-            -archivePath "$RUNNER_TEMP/Alice.xcarchive" -derivedDataPath build archive \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
-            | tail -n 120
-      - name: Upload to App Store Connect (TestFlight)
-        run: |
-          set -o pipefail
-          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0"><dict>
-            <key>method</key><string>app-store-connect</string>
-            <key>destination</key><string>upload</string>
-            <key>teamID</key><string>$APPLE_TEAM_ID</string>
-            <key>signingStyle</key><string>automatic</string>
-            <key>manageAppVersionAndBuildNumber</key><false/>
-            <key>uploadSymbols</key><true/>
-            <key>testFlightInternalTestingOnly</key><false/>
-          </dict></plist>
-          PLIST
-          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Alice.xcarchive" \
-            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
-            | tail -n 80
-          VER=$(node -p "require('./app.json').expo.version"); BN=$(node -p "require('./app.json').expo.ios.buildNumber")
-          echo "### Uploaded Alice $VER ($BN) to TestFlight" >> "$GITHUB_STEP_SUMMARY"
-          echo "Apple takes about 10-30 minutes to process it before it shows in TestFlight." >> "$GITHUB_STEP_SUMMARY"
-      - name: Remove the key
-        if: always()
-        run: rm -rf "$RUNNER_TEMP/asc"
+      - name: Test manual signing policy
+        run: python3 scripts/manual-testflight.py --self-test
+      - name: Sign, verify and upload using existing distribution identity
+        run: python3 scripts/manual-testflight.py com.robert.sentinelai
 
   android:
     # The Android version (Galaxy Z Fold and other Android phones). Output: an installable .apk.
