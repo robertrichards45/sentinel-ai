@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-const BUCKETS = ['memory', 'knowledgeGraph', 'assignments', 'preferences', 'projects', 'audit', 'notes'];
+const BUCKETS = ['memory', 'knowledgeGraph', 'assignments', 'preferences', 'projects', 'audit', 'notes', 'workspaces', 'personnel', 'pronunciations', 'forms', 'commsDirectory'];
 const MAX_ITEMS_PER_BUCKET = 2000;
 
 function emptyState() {
@@ -19,6 +19,11 @@ function emptyState() {
       projects: [],
       audit: [],
       notes: [],
+      workspaces: [],
+      personnel: [],
+      pronunciations: [],
+      forms: [],
+      commsDirectory: {},
     },
   };
 }
@@ -88,9 +93,9 @@ export function createSyncStore(file = '', nowFn = () => Date.now()) {
     for (const bucket of BUCKETS) {
       if (!(bucket in payload)) continue;
       const val = payload[bucket];
-      if (bucket === 'preferences') {
+      if (bucket === 'preferences' || bucket === 'commsDirectory') {
         if (val && typeof val === 'object' && !Array.isArray(val)) {
-          st.buckets.preferences = { ...st.buckets.preferences, ...val, _lastDevice: String(device).slice(0, 40), _updatedAt: ts };
+          st.buckets[bucket] = { ...st.buckets[bucket], ...val, _lastDevice: String(device).slice(0, 40), _updatedAt: ts };
           changed = true;
         }
       } else if (Array.isArray(val)) {
