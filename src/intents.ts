@@ -225,8 +225,8 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
       if (!title || !start) return null;
       const place = str(a.place, 200), end = a.end === undefined ? null : iso(a.end), daily = a.daily === true;
       if (a.end !== undefined && !end) return null;
-      // Multi-day assignments (range week, TAD) may run up to 14 days; daily=true means one entry per day.
-      return { type: 'event', title, start, durationMin: Number.isFinite(d) && d > 0 && d <= 20160 ? Math.round(d) : 60, ...(place ? { place } : {}), ...(end ? { end } : {}), ...(daily ? { daily: true } : {}) };
+      // Multi-day assignments (range week, TAD) may run up to 30 days; daily=true means one entry per day.
+      return { type: 'event', title, start, durationMin: Number.isFinite(d) && d > 0 && d <= 43200 ? Math.round(d) : 60, ...(place ? { place } : {}), ...(end ? { end } : {}), ...(daily ? { daily: true } : {}) };
     }
     case 'email': {
       const subject = str(a.subject, 200), body = str(a.body, 5000), to = str(a.to, 200);
@@ -346,7 +346,7 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"note","text":"..."}
 {"type":"reminder","title":"...","due":"2026-11-26T09:00:00-05:00"}
 {"type":"event","place":"optional address or place name; adds a time-to-leave alert","title":"...","start":"...","durationMin":60}
-   multi-day: add "end" (ISO) for one continuous entry up to 14 days, or "end" plus "daily":true for the same clock window each day (e.g. rifle range Mon–Fri 05:30–18:00 → start Mon 05:30, end Fri 18:00, daily true)
+   multi-day: add "end" (ISO) for one continuous entry up to 30 days, or "end" plus "daily":true for the same clock window each day (e.g. rifle range Mon–Fri 05:30–18:00 → start Mon 05:30, end Fri 18:00, daily true)
 {"type":"email","to":"optional","subject":"...","body":"..."}   (opens a draft; the user sends it)
 {"type":"navigate","destination":"...","mode":"walking|driving|transit"}
 {"type":"where_am_i"}

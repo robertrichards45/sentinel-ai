@@ -10,11 +10,12 @@ test('rifle range week 05:30-18:00 Mon-Fri becomes five daily entries', () => {
   assert.equal(slots[4].start.toISOString(), '2027-01-08T10:30:00.000Z');
 });
 
-test('one continuous multi-day entry is allowed up to 14 days (was silently cut to 60 min)', () => {
+test('one continuous multi-day entry is allowed up to 30 days (was silently cut to 60 min)', () => {
   const [s] = planEventSlots({ start: '2027-01-04T05:30:00-05:00', end: '2027-01-06T18:00:00-05:00' });
   assert.equal((s.end.getTime() - s.start.getTime()) / 60000, 60 * 60.5);
   assert.equal(eventDurationMin({ start: '2027-01-04T05:30:00-05:00', durationMin: 3 * 1440 }), 4320);
-  assert.throws(() => planEventSlots({ start: '2027-01-04T05:30:00-05:00', durationMin: 15 * 1440 }));
+  assert.equal(eventDurationMin({ start: '2027-01-04T05:30:00-05:00', durationMin: 30 * 1440 }), 43200);
+  assert.throws(() => planEventSlots({ start: '2027-01-04T05:30:00-05:00', durationMin: 31 * 1440 }));
   assert.throws(() => planEventSlots({ start: '2027-01-04T05:30:00-05:00', end: '2027-01-03T05:30:00-05:00' }));
 });
 

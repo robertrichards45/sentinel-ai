@@ -1,10 +1,10 @@
 /** Pure planning for calendar events that may span several days.
- *  - A single event can run up to 14 days (multi-day assignments such as range weeks or TAD).
+ *  - A single event can run up to 30 days (multi-day assignments such as range weeks or TAD).
  *  - `daily` splits a date range into one entry per day using the same clock window (e.g. 05:30–18:00 each day).
  *  - Conflict reports list exactly what blocked which day and offer concrete alternatives. */
 import { evaluateCalendarConflicts, type CalendarCandidate, type ConflictEvaluation } from './calendarConflictCore';
 
-export const MAX_EVENT_MIN = 14 * 24 * 60;
+export const MAX_EVENT_MIN = 30 * 24 * 60;
 export const MAX_DAILY_ENTRIES = 31;
 
 export type EventSlot = { start: Date; end: Date };
@@ -51,7 +51,7 @@ export function planEventSlots(input: EventPlanInput): EventSlot[] {
     return slots;
   }
   const mins = eventDurationMin(input);
-  if (mins === null) throw Error(input.end ? 'The end must be after the start and within 14 days.' : 'Events can be up to 14 days long.');
+  if (mins === null) throw Error(input.end ? 'The end must be after the start and within 30 days.' : 'Events can be up to 30 days long.');
   return [{ start, end: new Date(start.getTime() + mins * 60000) }];
 }
 

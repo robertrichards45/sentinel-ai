@@ -49,7 +49,7 @@
  },
  {
   "name": "event",
-  "description": "Propose an iPhone Calendar event only when explicitly requested; the user must approve the actual event on screen. start: ISO 8601 with the local UTC offset, worked out from today's date. place (optional): where it is; adds a time-to-leave alert. Multi-day: give end (ISO) for one entry up to 14 days, or end plus daily=true for the same hours each day (e.g. range week 05:30–18:00 Mon–Fri). If the result lists conflicts, read them and the options to the user. Read back the title, day and time from the result.",
+  "description": "Propose an iPhone Calendar event only when explicitly requested; the user must approve the actual event on screen. start: ISO 8601 with the local UTC offset, worked out from today's date. place (optional): where it is; adds a time-to-leave alert. Multi-day: give end (ISO) for one entry up to 30 days, or end plus daily=true for the same hours each day (e.g. range week 05:30–18:00 Mon–Fri). If the result lists conflicts, read them and the options to the user. Read back the title, day and time from the result.",
   "parameters": {
    "type": "OBJECT",
    "properties": {
