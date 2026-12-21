@@ -17,6 +17,7 @@ import { openLibrary } from './Library';
 import { PHONE_SHORTCUT_STEPS } from '../phoneShortcutGuide';
 import { CustomizeModal, ACTION_LABELS } from './Customize';
 import { actionOrder } from '../themeCore';
+import { openActivity } from './Activity';
 import { NamesCard } from './NamesCard';
 import { WatchtowerCard } from './WatchtowerCard';
 import {PageWatchCard} from './PageWatchCard';
@@ -79,6 +80,9 @@ export default function Home({ go, section, onSection, talkBeside = false, compa
     library:{detail:'Forms, Work, Home files',icon:'folder-open-outline',color:C.cyan,run:()=>openLibrary()},
     forms:{detail:'Alice fills it, you review',icon:'create-outline',color:C.mint,run:()=>ask('Help me fill out a form.')},
     briefing:{detail:'See what needs attention',icon:'calendar-outline',color:C.cyan,run:()=>ask('Give me my daily briefing.')},
+    shiftreport:{detail:'Drafted from today, you review',icon:'document-text-outline',color:C.violet,run:()=>ask('Write my end-of-shift report.')},
+    hours:{detail:'Balances and overtime',icon:'time-outline',color:C.amber,run:()=>ask('What are my leave and overtime balances?')},
+    activity:{detail:'Everything Alice did',icon:'pulse-outline',color:C.mint,run:()=>openActivity()},
     pcfiles:{detail:'Browse computer documents',icon:'desktop-outline',color:C.lavender,run:()=>setFilesOpen(true)},
     plan:{detail:'Organize your next steps',icon:'list-outline',color:C.violet,run:()=>ask('Help me make a plan.')},
     memory:{detail:'Review saved information',icon:'bookmark-outline',color:C.mint,run:()=>go('memory')},

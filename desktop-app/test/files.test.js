@@ -72,3 +72,15 @@ test('search by description: filler dropped, plurals folded, synonyms count, par
   await assert.rejects(searchSmart('the one I made', [{ name: 'T', path: dir }]));
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('overwrite keeps one file updated in place and creates the folder', () => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const { safeWriteTransfer } = require('../src/files');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alice-ow-')), roots = [{ name: 'T', path: dir }];
+  const dest = path.join(dir, 'Alice Backups', 'Alice backup.json');
+  safeWriteTransfer(dest, Buffer.from('one'), roots, 'overwrite');
+  safeWriteTransfer(dest, Buffer.from('two'), roots, 'overwrite');
+  assert.equal(fs.readFileSync(dest, 'utf8'), 'two');
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'Alice Backups')), ['Alice backup.json']);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

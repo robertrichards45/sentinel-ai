@@ -18,7 +18,7 @@ export function customPalette(primary: string): Palette | null {
   return { id: 'custom', name: 'Custom', primary, secondary: mix(0.45), soft: `rgba(${r},${g},${b},0.18)`, text: mix(0.8), focus: mix(0.2) };
 }
 
-export const HOME_ACTIONS = ['roster', 'library', 'forms', 'briefing', 'pcfiles', 'plan', 'memory', 'media', 'contacts', 'comms', 'phone'] as const;
+export const HOME_ACTIONS = ['roster', 'library', 'forms', 'briefing', 'shiftreport', 'hours', 'activity', 'pcfiles', 'plan', 'memory', 'media', 'contacts', 'comms', 'phone'] as const;
 export type HomeAction = (typeof HOME_ACTIONS)[number];
 /** Saved order, with unknown ids dropped, hidden ones removed and any new actions appended at the end. */
 export function actionOrder(saved?: string[], hidden: string[] = []): HomeAction[] {

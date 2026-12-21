@@ -31,6 +31,10 @@ export type Action =
   | { type: 'computer_status' }
   | { type: 'pc_file_search'; query: string; path?: string }
   | { type: 'pc_file'; query?: string; path?: string; choice?: number }
+  | { type: 'activity_log'; days?: number }
+  | { type: 'hours'; action: 'earn' | 'use' | 'set' | 'balance' | 'history' | 'undo'; kind?: string; hours?: number; date?: string; note?: string }
+  | { type: 'shift_report'; when: 'start' | 'end'; details?: string }
+  | { type: 'backup' }
   | { type: 'library'; action: 'save' | 'find' | 'open' | 'list' | 'create_folder' | 'move' | 'rename' | 'organize' | 'import_folder' | 'organize_phone_folder' | 'undo'; source?: 'attachment' | 'pick' | 'pc'; query?: string; folder?: string; name?: string; byYear?: boolean }
   | { type: 'phone_control'; setting: string; value?: string; request?: string }
   | { type: 'show_roster'; date?: string; roster?: string; proposals?: unknown }
@@ -148,6 +152,13 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
       if (!title || !from || !day.test(from) || (through && !day.test(through)) || !op) return null;
       return { type: 'calendar_series', title, from, op, ...(through ? { through } : {}), ...(Number.isInteger(n) && n !== 0 ? { shiftDays: n } : {}), ...(newStart && day.test(newStart) ? { newStart } : {}) };
     }
+    case 'activity_log': { const d = Number(a.days); return { type: 'activity_log', ...(Number.isInteger(d) && d > 0 && d <= 60 ? { days: d } : {}) }; }
+    case 'hours': {
+      const action = ['earn','use','set','balance','history','undo'].includes(a.action) ? a.action : 'balance', h = Number(a.hours), kind = str(a.kind, 40), date = str(a.date, 10), note = str(a.note, 120);
+      return { type: 'hours', action, ...(kind ? { kind } : {}), ...(Number.isFinite(h) ? { hours: h } : {}), ...(date ? { date } : {}), ...(note ? { note } : {}) };
+    }
+    case 'shift_report': { const details = str(a.details, 3000); return { type: 'shift_report', when: a.when === 'end' ? 'end' : 'start', ...(details ? { details } : {}) }; }
+    case 'backup': return { type: 'backup' };
     case 'library': {
       const acts = ['save','find','open','list','create_folder','move','rename','organize','import_folder','organize_phone_folder','undo'];
       const action = acts.includes(a.action) ? a.action : 'find', source = ['attachment','pick','pc'].includes(a.source) ? a.source : undefined;
@@ -380,6 +391,10 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"computer_status"}   "what is my computer doing?", "is my computer done?"
 {"type":"pc_file_search","query":"Fultz","path":"optional folder"}   search authorized folders and file contents on the user's paired Windows PC ("find the file containing Fultz on my PC", "search my computer for…").
 {"type":"calendar_series","title":"Richards rifle range","from":"2027-01-04","through":"2027-01-08","op":"move","shiftDays":7}   move or cancel every day of a multi-day assignment at once (op remove to cancel; newStart YYYY-MM-DD instead of shiftDays)
+{"type":"shift_report","when":"start|end","details":"what happened"}   "brief me for my shift" (start) / "write my end-of-shift report" (end)
+{"type":"hours","action":"earn|use|set|balance|history|undo","kind":"annual|sick|comp|military|overtime","hours":4,"date":"YYYY-MM-DD"}   leave & overtime
+{"type":"activity_log","days":1}   "what did you do today?"
+{"type":"backup"}   "back yourself up"
 {"type":"library","action":"find|open|save|list|create_folder|move|rename|organize|import_folder|organize_phone_folder|undo","query":"...","folder":"Work"}   Alice's Library of files on the phone (Forms, Work, Home, Personal, Inbox + custom folders)
 {"type":"phone_control","setting":"appearance|wifi|bluetooth|low_power|airplane|cellular|silent|flashlight|night_shift|true_tone|hotspot|brightness|volume|focus|wallpaper","value":"dark|on|off|40|work"}   iPhone settings
 {"type":"show_roster","date":"YYYY-MM-DD","proposals":[{"op":"add|update|remove","person":"...","role":"...","assignment":"..."}]}   "show me my shift roster" opens the roster window; proposals = changes for Robert to approve there

@@ -44,6 +44,8 @@ import { paletteFor, customPalette } from './src/themeCore';
 import { applyPalette } from './src/ui';
 import { LibraryModal } from './src/screens/Library';
 import { MeetingModeModal } from './src/screens/MeetingMode';
+import { ActivityModal } from './src/screens/Activity';
+import { startWeeklyBackup } from './src/weeklyBackup';
 import {startWatchReviews} from './src/watchSchedule';
 import {startPageWatchScheduler} from './src/pageWatch';
 import { getSettings, onSettings, updateSettings } from './src/settings';
@@ -181,6 +183,7 @@ function Shell() {
       setNeedsSetup(!getSettings().glassesModel);
       if (getSettings().glassesModel && !getSettings().toured) setTour(true); // existing users see the tour once
       setReady(true);
+      startWeeklyBackup();
       if (getSettings().glassesModel) {
         startGlasses(); // connects G2's data link; other glasses are plain iPhone Bluetooth audio
         if (!glassesInfoActive().caps.dataLink) maybeHeadsUp(2000);
@@ -249,7 +252,7 @@ function Shell() {
           : ready && fontsLoaded ? <FadeIn k={tab}>{screens[tab]}</FadeIn> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><Orb size={140} /></View>}
       </View>
       {ready && fontsLoaded && !needsSetup && !tour && !(lay.cover && !coverFull) ? <ActivityBanner /> : null}
-      {ready && fontsLoaded && !needsSetup ? <><ShiftRosterModal /><LibraryModal /><MeetingModeModal /></> : null}
+      {ready && fontsLoaded && !needsSetup ? <><ShiftRosterModal /><LibraryModal /><MeetingModeModal /><ActivityModal /></> : null}
       {ready && fontsLoaded && !needsSetup && !tour && !lay.wide && !(lay.cover && !coverFull)
         ? <TabBar tab={tab} setTab={openTab} /> : null}
     </View>

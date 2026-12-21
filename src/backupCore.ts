@@ -24,6 +24,10 @@ export type BackupBundle = {
     forms?: unknown[];
     preferences?: Record<string, unknown>;
     memory?: unknown[];
+    meetings?: unknown[];
+    hours?: unknown[];
+    activity?: unknown[];
+    library?: unknown[];
   };
 };
 

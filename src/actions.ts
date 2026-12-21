@@ -137,8 +137,9 @@ export async function runAction(a: Action,ctx?:ActionContext): Promise<string> {
   if(!current(ctx))return 'Request cancelled; no action started.';
   let out: string;
   try { out = await executeAction(a,ctx); }
-  catch (e: any) { out = `Failed: ${e?.message ?? e}`; logAction(a, out); throw e; }
+  catch (e: any) { out = `Failed: ${e?.message ?? e}`; logAction(a, out); void import('./activity').then((m) => m.recordActivity(a.type, out)).catch(() => {}); throw e; }
   if (!['recall', 'explain', 'agenda', 'catch_up', 'assignment_list', 'repwright_status', 'watch_review'].includes(a.type)) logAction(a, out);
+  if (a.type !== 'activity_log') void import('./activity').then((m) => m.recordActivity(a.type, out)).catch(() => {});
   return out;
 }
 function logAction(a: Action, result: string) {
@@ -173,6 +174,10 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'computer_status': return (await import('./computerJobs')).computerStatus();
     case 'pc_file_search': return (await import('./pcFileSearch')).searchPcFiles(a.query, a.path);
     case 'calendar_series': return (await import('./calendarSeries')).changeCalendarSeries(a, (title, body) => confirm(title, body, ctx ?? { isCurrent: () => current(ctx) }, true));
+    case 'activity_log': { (await import('./screens/Activity')).openActivity(); return (await import('./activity')).activityText(a.days ?? 1); }
+    case 'hours': return (await import('./hours')).hours(a);
+    case 'shift_report': return (await import('./shiftReport')).shiftReport(a);
+    case 'backup': return (await import('./weeklyBackup')).backupNow().catch((e: any) => `Backup didn't finish: ${String(e?.message ?? e).slice(0, 160)}`);
     case 'library': return (await import('./library')).library(a);
     case 'phone_control': return (await import('./phoneControl')).phoneControl(a);
     case 'show_roster': {

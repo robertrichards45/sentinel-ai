@@ -186,6 +186,7 @@ function fileHashSha256(filePath, roots) {
 function safeWriteTransfer(destPath, buffer, roots, conflictPolicy = 'ask') {
   const parent = path.dirname(destPath);
   const safeParent = resolveInsideRoots(parent, roots);
+  if (!fs.existsSync(safeParent)) fs.mkdirSync(safeParent, { recursive: true }); // e.g. Documents\Alice Backups
   const base = path.basename(destPath);
   let finalPath = path.join(safeParent, base);
   let backupPath = null;
@@ -200,6 +201,8 @@ function safeWriteTransfer(destPath, buffer, roots, conflictPolicy = 'ask') {
       let idx = 1;
       while (fs.existsSync(path.join(safeParent, `${stem} (${idx})${ext}`))) idx++;
       finalPath = path.join(safeParent, `${stem} (${idx})${ext}`);
+    } else if (conflictPolicy === 'overwrite') {
+      // One file kept up to date in place (Alice's weekly backup); no extra copies pile up.
     } else if (conflictPolicy === 'replace') {
       backupPath = `${finalPath}.bak.${Date.now()}`;
       fs.copyFileSync(finalPath, backupPath);

@@ -6,7 +6,7 @@ import { getSettings, updateSettings } from '../settings';
 import { PALETTES, customPalette, actionOrder, moveAction, HOME_ACTIONS } from '../themeCore';
 import { C, F, Ionicons, tick } from '../ui';
 
-export const ACTION_LABELS: Record<string, string> = { roster: 'Shift roster', library: 'Library', forms: 'Fill a form', briefing: 'Daily briefing', pcfiles: 'PC files', plan: 'Make a plan', memory: 'Memory', media: 'Photos & videos', contacts: 'Recall contacts', comms: 'Comms & phone', phone: 'Phone controls' };
+export const ACTION_LABELS: Record<string, string> = { roster: 'Shift roster', library: 'Library', forms: 'Fill a form', briefing: 'Daily briefing', shiftreport: 'End-of-shift report', hours: 'Leave & overtime', activity: 'Activity log', pcfiles: 'PC files', plan: 'Make a plan', memory: 'Memory', media: 'Photos & videos', contacts: 'Recall contacts', comms: 'Comms & phone', phone: 'Phone controls' };
 
 export function CustomizeModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const inset = useSafeAreaInsets();
