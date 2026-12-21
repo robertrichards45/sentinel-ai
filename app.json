@@ -7,7 +7,7 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#05060F",
-    "runtimeVersion": "3",
+    "runtimeVersion": "4",
     "updates": {
       "url": "https://alice-server-production-4be3ccd5.up.railway.app/ota/manifest",
       "enabled": true,
@@ -51,6 +51,11 @@
         ],
         "NSContactsUsageDescription": "Alice looks up the person you ask her to call or text.",
         "NSAppleMusicUsageDescription": "Alice plays songs, artists, albums and playlists from your music library when you ask, and can pause, skip and tell you what is playing."
+      },
+      "entitlements": {
+        "com.apple.security.application-groups": [
+          "group.com.robert.sentinelai"
+        ]
       }
     },
     "plugins": [
@@ -160,7 +165,8 @@
         }
       ],
       "expo-sqlite",
-      "./plugins/withAppShortcuts"
+      "./plugins/withAppShortcuts",
+      "@bacons/apple-targets"
     ],
     "scheme": [
       "alice",
