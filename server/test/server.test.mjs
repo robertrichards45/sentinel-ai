@@ -367,4 +367,7 @@ test('desktop page script is valid JavaScript and routes quick requests without 
   assert.match(html, /Saved preferences always win over PC facts/);
   for (const t of ['calendar_list', 'calendar_add', 'calendar_change', 'calendar_remove']) assert.ok(html.includes("['" + t + "', "), t);
   assert.match(html, /Outlook on this PC is not set up yet/);
+  assert.match(html, /\['add_to_phone', 'Add something to Alice/);
+  assert.match(html, /type: 'server_vad', threshold: 0\.72/);
+  assert.match(html, /live voice reconnecting/);
 });

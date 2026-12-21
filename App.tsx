@@ -46,6 +46,7 @@ import { LibraryModal } from './src/screens/Library';
 import { MeetingModeModal } from './src/screens/MeetingMode';
 import { ActivityModal } from './src/screens/Activity';
 import { startWeeklyBackup } from './src/weeklyBackup';
+import { startSync } from './src/syncClient';
 import {startWatchReviews} from './src/watchSchedule';
 import {startPageWatchScheduler} from './src/pageWatch';
 import { getSettings, onSettings, updateSettings } from './src/settings';
@@ -184,6 +185,7 @@ function Shell() {
       if (getSettings().glassesModel && !getSettings().toured) setTour(true); // existing users see the tour once
       setReady(true);
       startWeeklyBackup();
+      startSync(); // memory and PC hand-offs, both ways
       if (getSettings().glassesModel) {
         startGlasses(); // connects G2's data link; other glasses are plain iPhone Bluetooth audio
         if (!glassesInfoActive().caps.dataLink) maybeHeadsUp(2000);

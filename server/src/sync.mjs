@@ -8,6 +8,7 @@ const BUCKETS = [
   'memory', 'knowledgeGraph', 'assignments', 'preferences', 'projects', 'audit',
   'notes', 'workspaces', 'personnel', 'pronunciations', 'forms', 'commsDirectory',
   'conversations', 'reminders', 'tasks', 'filesMeta', 'proactiveHistory', 'calendarDefaults', 'recallContacts',
+  'phoneInbox', // reminders, notes and events that Alice on the PC hands to the phone
 ];
 const MAX_ITEMS_PER_BUCKET = 2000;
 const SECRET_KEY_RE = /^(password|passwd|secret|token|apiKey|privateKey|credential|auth)$/i;
@@ -51,6 +52,7 @@ function emptyState() {
       proactiveHistory: [],
       calendarDefaults: {},
       recallContacts: [],
+      phoneInbox: [],
     },
   };
 }
@@ -127,7 +129,7 @@ export function createSyncStore(file = '', nowFn = () => Date.now()) {
           changed = true;
         }
       } else if (Array.isArray(val)) {
-        st.buckets[bucket] = mergeArrayBucket(st.buckets[bucket], val.slice(0, MAX_ITEMS_PER_BUCKET));
+        st.buckets[bucket] = mergeArrayBucket(st.buckets[bucket] || [], val.slice(0, MAX_ITEMS_PER_BUCKET));
         changed = true;
       }
     }

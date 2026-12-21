@@ -15,6 +15,7 @@ import {checkCodeUpdate,otaStatusText} from './otaUpdates';
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
   { version: '0.25.7', date: '2026-12-10', items: [
+    'Alice on your PC and on your iPhone now share what they know about you, and PC Alice can add reminders, notes and calendar events to your phone.',
     'My orb moves freely now: it drifts around its spot and its rings swing in different directions. Calm when idle, still and focused while I listen, restless while I think, lively while I talk.',
     'Fixed: I no longer jump in when you pause mid-sentence ("move it to, um…"). I wait a moment for the rest before answering.',
     'New: I can change repeating events myself: one date, or that date and every repeat after it, including the weekday ("make it Thursdays") and how often ("every other week"). No more Manage calendar for that.',

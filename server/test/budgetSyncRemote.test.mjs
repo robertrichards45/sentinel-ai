@@ -107,3 +107,11 @@ test('desktop device registry, revocation, and remote commands work cleanly', ()
   assert.equal(verifyDesktopToken(res.token), null);
   assert.deepEqual(listDesktopDevices(installId), []);
 });
+
+test('syncStore carries PC hand-offs to the phone, even for stores saved before the inbox existed', () => {
+  const store = createSyncStore('', () => 5000);
+  const old = store.pull('inst-old');
+  delete old.buckets.phoneInbox; // a store written by an older server
+  const r = store.push('inst-old', { phoneInbox: [{ id: 'pc-1', kind: 'reminder', title: 'Call mom', updatedAt: 1 }] }, 'desktop');
+  assert.deepEqual(r.buckets.phoneInbox.map((x) => x.id), ['pc-1']);
+});
