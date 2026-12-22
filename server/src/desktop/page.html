@@ -1450,7 +1450,7 @@ Rules: never type passwords or one-time codes; if a sign-in is needed, fail with
         case 'response.done': {
           rt.active = false;
           const calls = (m.response?.output || []).filter((o) => o.type === 'function_call');
-          if (!calls.length) { if (rt.wantReply) { rt.wantReply = false; rtSend({ type: 'response.create' }); } break; }
+          if (!calls.length) { if (rt.wantReply) { rt.wantReply = false; rtReply(); } break; }
           rt.wantReply = false;
           setState('thinking');
           for (const c of calls) {
@@ -1461,11 +1461,11 @@ Rules: never type passwords or one-time codes; if a sign-in is needed, fail with
           rtReply(); // tools can take seconds; if the user spoke meanwhile, a reply is already under way
           break;
         }
-        case 'error': if (m.error?.code === 'conversation_already_has_active_response') { rt.wantReply = true; break; } trace('live voice error: ' + (m.error?.code || '') + ' ' + (m.error?.message || '')); if (!/cancel/i.test(m.error?.code || '')) status('Live voice: ' + (m.error?.message || 'error')); break;
+        case 'error': if (m.error?.code === 'conversation_already_has_active_response') { rt.wantReply = true; break; } rt.active = false; trace('live voice error: ' + (m.error?.code || '') + ' ' + (m.error?.message || '')); if (!/cancel/i.test(m.error?.code || '')) status('Live voice: ' + (m.error?.message || 'error')); break;
       }
     };
     ws.onclose = (ev) => { if (ev.code !== 1000 && ev.code !== 1005) trace('live voice closed ' + ev.code + ' ' + (ev.reason || '')); if (rt.ws === ws) {
-        rt.ws = null;
+        rt.ws = null; rt.active = false; rt.wantReply = false;
         if (!convo.on) return;
         // A dropped connection (network blip, server restart, session limit) reconnects by itself, up to 4 times in a row.
         const abnormal = ev.code !== 1000 && ev.code !== 1005, tries = rt.retries || 0;
