@@ -34,3 +34,8 @@ export async function restoreMobileBackup(bundle: unknown) {
   const hmacKey = await getOrCreateBackupKey();
   return verifyAndRestoreBackup(bundle, { hmacKey, sha256: mobileSha256 });
 }
+
+/** Integrity only (SHA-256), no signature: for a backup made on another phone. The caller must get the user's yes. */
+export async function verifyOnly(bundle: unknown) {
+  return verifyAndRestoreBackup(bundle, { sha256: mobileSha256 });
+}

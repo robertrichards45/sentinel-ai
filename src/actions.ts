@@ -177,7 +177,11 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'activity_log': { (await import('./screens/Activity')).openActivity(); return (await import('./activity')).activityText(a.days ?? 1); }
     case 'hours': return (await import('./hours')).hours(a);
     case 'shift_report': return (await import('./shiftReport')).shiftReport(a);
-    case 'backup': return (await import('./weeklyBackup')).backupNow().catch((e: any) => `Backup didn't finish: ${String(e?.message ?? e).slice(0, 160)}`);
+    case 'backup': {
+      const wb = await import('./weeklyBackup');
+      if (a.restore) return wb.restoreFromPc(async (msg) => !!(await confirm('Restore Alice backup', msg, ctx))).catch((e: any) => `Restore didn't finish: ${String(e?.message ?? e).slice(0, 160)}`);
+      return wb.backupNow().catch((e: any) => `Backup didn't finish: ${String(e?.message ?? e).slice(0, 160)}`);
+    }
     case 'library': return (await import('./library')).library(a);
     case 'phone_control': return (await import('./phoneControl')).phoneControl(a);
     case 'show_roster': {

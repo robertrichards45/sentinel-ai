@@ -34,7 +34,7 @@ export type Action =
   | { type: 'activity_log'; days?: number }
   | { type: 'hours'; action: 'earn' | 'use' | 'set' | 'balance' | 'history' | 'undo'; kind?: string; hours?: number; date?: string; note?: string }
   | { type: 'shift_report'; when: 'start' | 'end'; details?: string }
-  | { type: 'backup' }
+  | { type: 'backup'; restore?: boolean }
   | { type: 'library'; action: 'save' | 'find' | 'open' | 'list' | 'create_folder' | 'move' | 'rename' | 'organize' | 'import_folder' | 'organize_phone_folder' | 'undo'; source?: 'attachment' | 'pick' | 'pc'; query?: string; folder?: string; name?: string; byYear?: boolean }
   | { type: 'phone_control'; setting: string; value?: string; request?: string }
   | { type: 'show_roster'; date?: string; roster?: string; proposals?: unknown }
@@ -159,7 +159,7 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
       return { type: 'hours', action, ...(kind ? { kind } : {}), ...(Number.isFinite(h) ? { hours: h } : {}), ...(date ? { date } : {}), ...(note ? { note } : {}) };
     }
     case 'shift_report': { const details = str(a.details, 3000); return { type: 'shift_report', when: a.when === 'end' ? 'end' : 'start', ...(details ? { details } : {}) }; }
-    case 'backup': return { type: 'backup' };
+    case 'backup': return a.restore === true || a.op === 'restore' ? { type: 'backup', restore: true } : { type: 'backup' };
     case 'library': {
       const acts = ['save','find','open','list','create_folder','move','rename','organize','import_folder','organize_phone_folder','undo'];
       const action = acts.includes(a.action) ? a.action : 'find', source = ['attachment','pick','pc'].includes(a.source) ? a.source : undefined;
@@ -397,6 +397,7 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"hours","action":"earn|use|set|balance|history|undo","kind":"annual|sick|comp|military|overtime","hours":4,"date":"YYYY-MM-DD"}   leave & overtime
 {"type":"activity_log","days":1}   "what did you do today?"
 {"type":"backup"}   "back yourself up"
+{"type":"backup","restore":true}   "restore my backup", "put my stuff back" (new or reset iPhone); asks first
 {"type":"library","action":"find|open|save|list|create_folder|move|rename|organize|import_folder|organize_phone_folder|undo","query":"...","folder":"Work"}   Alice's Library of files on the phone (Forms, Work, Home, Personal, Inbox + custom folders)
 {"type":"phone_control","setting":"appearance|wifi|bluetooth|low_power|airplane|cellular|silent|flashlight|night_shift|true_tone|hotspot|brightness|volume|focus|wallpaper","value":"dark|on|off|40|work"}   iPhone settings
 {"type":"show_roster","date":"YYYY-MM-DD","proposals":[{"op":"add|update|remove","person":"...","role":"...","assignment":"..."}]}   "show me my shift roster" opens the roster window; proposals = changes for Robert to approve there

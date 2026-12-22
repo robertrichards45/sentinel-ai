@@ -56,6 +56,6 @@ test('series move: next week = 7 days, or to a new start date; repeat rules', ()
   assert.equal(seriesShiftDays(first, {}), null);
 });
 test('approval policy: only removals and recording ask', () => {
-  for (const t of ['Remove 5 calendar entries?', 'Remove this calendar event?', 'Remove this remembered fact?', 'Start meeting recording?']) assert.ok(PERMANENT_ACTION_RE.test(t), t);
+  for (const t of ['Restore Alice backup', 'Remove 5 calendar entries?', 'Remove this calendar event?', 'Remove this remembered fact?', 'Start meeting recording?']) assert.ok(PERMANENT_ACTION_RE.test(t), t);
   for (const t of ['Move 5 calendar entries?', 'Add calendar event?', 'Create reminder?', 'Prepare text message?', 'Save this fact to personal memory?']) assert.ok(!PERMANENT_ACTION_RE.test(t), t);
 });

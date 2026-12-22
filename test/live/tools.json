@@ -775,10 +775,14 @@
  },
  {
   "name": "backup",
-  "description": "Back up Alice (memory, meetings, settings, hours, activity, Library files) to the user's PC now. It also runs by itself weekly.",
+  "description": "Back up Alice (memory, meetings, settings, hours, activity, Library files) to the user's PC now (it also runs by itself weekly). restore true brings the backup from the PC back onto this phone (e.g. a new or reset iPhone); it asks the user first.",
   "parameters": {
    "type": "OBJECT",
-   "properties": {}
+   "properties": {
+    "restore": {
+     "type": "BOOLEAN"
+    }
+   }
   }
  },
  {

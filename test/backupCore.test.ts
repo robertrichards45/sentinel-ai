@@ -42,3 +42,19 @@ test('backupCore computes RFC-2104 HMAC-SHA256, migrates v1, and rejects tampere
   assert.equal(migrated.migratedFromV1, true);
   assert.equal((await verifyAndRestoreBackup(v1, { hmacKey: key })).ok, false);
 });
+
+test('a backup from a lost phone can still be restored on a new one, but never a damaged one', async () => {
+  const { createBackupBundle, verifyAndRestoreBackup } = await import('../src/backupCore');
+  const oldPhone = new Uint8Array(32).fill(7), newPhone = new Uint8Array(32).fill(9);
+  const bundle = await createBackupBundle({ memory: [{ facts: [{ id: 'f1', text: 'Opera is my browser' }] }], hours: [{ id: 'h1', hours: 2 }] }, { hmacKey: oldPhone });
+  assert.equal((await verifyAndRestoreBackup(bundle, { hmacKey: oldPhone })).authenticated, true);
+  const signed = await verifyAndRestoreBackup(bundle, { hmacKey: newPhone });
+  assert.equal(signed.ok, false); // the new phone can't check the old phone's signature...
+  assert.match(signed.error ?? '', /HMAC/);
+  const plain = await verifyAndRestoreBackup(bundle, {}); // ...but the contents are intact, so Alice asks and restores
+  assert.equal(plain.ok, true);
+  assert.equal(plain.authenticated, false);
+  assert.deepEqual(plain.sections?.hours, [{ id: 'h1', hours: 2 }]);
+  const damaged = JSON.parse(JSON.stringify(bundle)); damaged.sections.hours[0].hours = 99;
+  assert.equal((await verifyAndRestoreBackup(damaged, {})).ok, false);
+});
