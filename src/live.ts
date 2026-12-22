@@ -181,6 +181,7 @@ export const liveBlocked = () => Date.now() < blockedUntil;
 /** Whether Alice should use live (real-time) conversation right now. */
 export const liveWanted = () => getSettings().liveConversation && !isolated(getSettings()) && !liveBlocked();
 
+const TOOL_WORDS: Record<string, string> = { event: 'adding it to your calendar', reminder: 'setting the reminder', make_file: 'writing your document', fill_form: 'filling the form', pc_do: 'asking your PC', pc_file: 'getting the file from your PC', pc_send: 'sending it to your PC', email_digest: 'checking your email', email_check: 'checking your email', look_up: 'looking it up', weather: 'checking the weather', directions: 'getting directions', briefing: 'putting your briefing together', library: 'checking your Library', backup: 'working on your backup', take_notes: 'setting up the recording' };
 class LiveSession {
   /** 'speaker' = a voice-only session that reads text aloud word for word (no tools, no memory). */
   constructor(readonly role: 'chat' | 'speaker' = 'chat') {}
@@ -881,7 +882,8 @@ class LiveSession {
     const ws=this.ws,epoch=this.epoch,toolEpoch=this.toolEpoch,ledger=this.toolLedger,provider=this.provider;
     const current=()=>currentLiveWork(epoch,this.epoch,this.stopping,getSettings().privacyMode,!!ws&&this.ws===ws&&toolEpoch===this.toolEpoch&&ws.readyState===1);
     if(this.role!=='chat'||!current())return;
-    this.set('thinking');
+    // Say what she's doing right away, so a slow job never looks frozen.
+    this.set('thinking', 'On it: ' + calls.map((c) => TOOL_WORDS[c.name] ?? c.name.replace(/_/g, ' ')).join(', ') + '…');
     const modes = allModes().map((m) => m.id);
     const functionResponses = [];
     const saidRecently = [this.youBuf, ...this.lines.filter((l) => l.who === 'you').slice(0, 2).map((l) => l.text)].join(' ');

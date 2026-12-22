@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Linking, PanResponder, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { throwToDesktop, onBackFromComputer, rememberComputerTurns, takeAliceBack } from '../desktop';
@@ -34,6 +34,7 @@ import { onLook, onAsk } from '../triggers';
 import { Btn, C, Card, F, FeaturePanel, Glass, Ionicons, S, tick } from '../ui';
 import { CoverGlance } from './CoverGlance';
 import { PhotoReview } from './PhotoReview';
+import { friendlyError } from '../friendlyErrorCore';
 
 const HINT: Record<string, string> = {
   general: 'Ask anything. Try "remind me to call the VA at 9 tomorrow".',
@@ -74,7 +75,9 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
   }, []);
   const [toolsOpen,setToolsOpen]=useState(false);
   const [log, setLog] = useState<Exchange[]>([]);
-  const [err, setErr] = useState('');
+  const [err, setErrRaw] = useState('');
+  // Plain English on screen; hiccups she recovers from show nothing.
+  const setErr = useCallback((m: string) => setErrRaw(m ? friendlyError(m) ?? '' : ''), []);
   const [attached, setAttached] = useState<Attachment | null>(null);
   const lastPhoto = useRef<string | undefined>(undefined);
   const [liveState, setLiveState] = useState<LiveState>(live.state);
@@ -231,7 +234,7 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
   };
 
   const liveOrb: Record<LiveState, OrbState> = { off: 'idle', error: 'idle', connecting: 'thinking', listening: 'listening', thinking: 'thinking', speaking: 'speaking' };
-  const liveStatus: Record<LiveState, string> = { off: 'Tap Alice to start talking', error: 'Tap Alice to try again', connecting: liveNote || 'Connecting…', listening: 'Listening… just talk', thinking: 'Thinking…', speaking: 'Speaking · just talk to interrupt' };
+  const liveStatus: Record<LiveState, string> = { off: 'Tap Alice to start talking', error: 'Tap Alice to try again', connecting: liveNote || 'Connecting…', listening: 'Listening… just talk', thinking: liveNote || 'Got it. Thinking…', speaking: 'Speaking · just talk to interrupt' };
   const state: OrbState = localOn || listening ? 'listening' : busy ? 'thinking' : liveOn && useLive ? liveOrb[liveState] : speaking ? 'speaking' : 'idle';
   const status = localOn ? 'Local voice session · tap to stop' : listening ? (handsFree ? 'Listening… just talk' : 'Listening… let go to send') : busy ? 'Thinking…' : liveOn && useLive ? liveStatus[liveState] : speaking ? 'Speaking · tap Alice to stop' : idleMode === 'sleeping' ? 'Microphone paused' : idleMode === 'standby' ? 'Conversation ended' : useLive && liveState==='error' ? 'Ready to try again' : 'Ready when you are';
   const routeLabel=restricted?'Isolated session':s.privacyMode||offlineNow()||localOn?'Local voice':useLive?'Live voice':'Voice & text';

@@ -27,6 +27,7 @@ import {FilesModal} from './Files';
 import {FormsModal} from './Forms';
 import {RecallContactsModal} from './RecallContacts';
 import {CommsAndAutomationsModal} from './CommsAndAutomations';
+import { SetupCheck } from './SetupCheck';
 
 const LINK: Record<string, [string, string]> = {
   connected: ['Glasses connected', C.mint], connecting: ['Connecting…', C.amber], scanning: ['Looking for your glasses…', C.amber],
@@ -111,6 +112,7 @@ export default function Home({ go, section, onSection, talkBeside = false, compa
             </Text>
             <Text style={S.h1} accessibilityRole="header">{greeting()}.</Text>
             {s.privacyMode ? <Text style={S.dim}>Privacy mode is on</Text> : null}
+            <SetupCheck />
           </View>
           <View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
             <Orb size={compact ? 40 : 54} />
