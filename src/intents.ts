@@ -89,6 +89,7 @@ export type Action =
   | { type:'response_style'; style?:ResponseStyle; length?:ResponseLength }
   | { type: 'music_control'; command: string }
   | { type: 'email_check'; query?: string; count?: number }
+  | { type: 'email_digest' }
   | { type: 'email_read'; which?: string }
   | { type: 'email_send'; to: string; subject: string; body: string }
   | { type: 'email_reply'; body: string; which?: string }
@@ -268,6 +269,7 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
     case 'health_summary': return { type: 'health_summary' };
     case 'capabilities': return { type: 'capabilities' };
     case 'whats_new': return { type: 'whats_new' };
+    case 'email_digest': return { type: 'email_digest' };
     case 'email_check': { const q = str(a.query, 200); const n = Number(a.count); return { type: 'email_check', ...(q ? { query: q } : {}), ...(n > 0 && n <= 10 ? { count: Math.round(n) } : {}) }; }
     case 'email_read': { const w = str(String(a.which ?? ''), 80); return { type: 'email_read', ...(w ? { which: w } : {}) }; }
     case 'email_send': { const to = str(a.to, 120), subject = str(a.subject, 200) ?? '', body = str(a.body, 5000); return to && body ? { type: 'email_send', to, subject, body } : null; }
@@ -443,6 +445,7 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"event","place":"optional address or place name; adds a time-to-leave alert","title":"...","start":"...","durationMin":60}
    multi-day: add "end" (ISO) for one continuous entry up to 30 days, or "end" plus "daily":true for the same clock window each day (e.g. rifle range Mon–Fri 05:30–18:00 → start Mon 05:30, end Fri 18:00, daily true)
 {"type":"email","to":"optional","subject":"...","body":"..."}   (opens a draft; the user sends it)
+{"type":"email_digest"}   "what's important in my email", "email rundown", "anything I need to answer": important unread mail from the last day, junk skipped
 {"type":"navigate","destination":"...","mode":"walking|driving|transit"}
 {"type":"where_am_i"}
 {"type":"weather","place":"optional city; omit for the user's location","days":1}   live forecast; use for any weather question

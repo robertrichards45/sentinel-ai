@@ -1879,6 +1879,14 @@
   }
  },
  {
+  "name": "email_digest",
+  "description": "Quick rundown of what is important in Gmail since yesterday (junk skipped), each with whether it needs a reply. Use for \"anything important in my email\", \"email rundown\".",
+  "parameters": {
+   "type": "OBJECT",
+   "properties": {}
+  }
+ },
+ {
   "name": "email_read",
   "description": "Read an email aloud from the last list: which = number (1,2,3), sender name or subject words.",
   "parameters": {

@@ -40,6 +40,7 @@ export async function shiftReport(a: { when: 'start' | 'end'; details?: string }
       x.events.length ? `Today: ${x.events.slice(0, 6).map((e) => (e.allDay ? '' : t(e.start) + ' ') + e.title).join('; ')}.` : 'Nothing on the calendar today.',
       x.open.length ? `${x.open.length} open assignment${x.open.length > 1 ? 's' : ''}${x.open[0] ? `, top: ${x.open[0].title}${x.open[0].due ? ` (due ${x.open[0].due})` : ''}` : ''}.` : '',
       hrs.length ? hoursSummary(hrs, x.date.slice(0, 7)) : '',
+      await (async () => { try { const { emailDigest, gmailConnected } = await import('./gmail'); return (await gmailConnected()) ? 'Email: ' + await Promise.race([emailDigest(), new Promise<string>((ok) => setTimeout(() => ok(''), 12000))]) : ''; } catch { return ''; } })(),
       'The roster is on screen.',
     ].filter(Boolean).join(' ');
   }

@@ -1,7 +1,7 @@
 import {styleConfirmation} from './responseStyleCore';
 import { healthSummary } from './health';
 import { musicControl } from './music';
-import { checkEmail, readEmail, sendEmail, replyEmail, archiveEmail } from './gmail';
+import { checkEmail, readEmail, sendEmail, replyEmail, archiveEmail, emailDigest } from './gmail';
 import { briefingHooks } from './briefingHooks';
 import { runForesight } from './foresight';
 import { whatsNewText, markNewsTold, checkReleaseStatus } from './whatsNew';
@@ -498,6 +498,7 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
     case 'capabilities': return CAPABILITIES_SPOKEN;
     case 'response_style': {if(!current(ctx))return 'The preference change was cancelled.';const patch={...(a.style?{responseStyle:a.style}:{}),...(a.length?{responseLength:a.length}:{})};await updateSettings(patch);return styleConfirmation(a);}
     case 'music_control': return musicControl(a.command);
+    case 'email_digest': return emailDigest();
     case 'email_check': return checkEmail(a.query, a.count);
     case 'email_read': return readEmail(a.which);
     case 'email_send': return sendEmail(a.to, a.subject, a.body,()=>current(ctx));
