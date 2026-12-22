@@ -276,7 +276,7 @@
  },
  {
   "name": "take_notes",
-  "description": "Meeting mode. action start when the user says they are going into a meeting, asks to record or take notes (title from what they said): Alice goes silent, a full-screen meeting view opens, and she records and transcribes; mark: bookmark this moment (\"mark that\", \"that's important\"); pause/resume: pause recording and continue; stop: writes minutes with summary, decisions, action items with owners and deadlines. Say the result back.",
+  "description": "Meeting mode. action start when the user says they are going into a meeting, asks to record or take notes (title from what they said): call it right away without saying anything (meeting mode starts silently: no reply, the full-screen meeting view opens and she records and transcribes); mark: bookmark this moment (\"mark that\", \"that's important\"); pause/resume: pause recording and continue; stop: writes minutes with summary, decisions, action items with owners and deadlines. Say the result back, except for start.",
   "parameters": {
    "type": "OBJECT",
    "properties": {

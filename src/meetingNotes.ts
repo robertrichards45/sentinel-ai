@@ -15,7 +15,7 @@ import { setPhoneMic } from './micState';
 import { note } from './diary';
 import {getSettings,contextRevision,onSettings} from './settings';
 import {isolated} from './contextScopeCore';
-import {MeetingChunk,orderedTranscript,meetingAllowed,summaryInput,type MeetingSegment,type MeetingMinutes,parseMinutes,minutesText,timestampedTranscript} from './meetingCore';
+import {MEETING_STARTED,MeetingChunk,orderedTranscript,meetingAllowed,summaryInput,type MeetingSegment,type MeetingMinutes,parseMinutes,minutesText,timestampedTranscript} from './meetingCore';
 
 export type Meeting = { id: string; title: string; started: number; ended?: number; transcript: string; summary?: string; segments?: MeetingSegment[]; minutes?: MeetingMinutes; pausedMs?: number; interrupted?: boolean; participants?: string[]; marks?: { atMs: number; label: string }[] };
 
@@ -141,7 +141,7 @@ export async function startNotes(title = 'Meeting'): Promise<string> {
     }
     changed();
   })().catch(()=>{note('notes-error',{step:'startup'});}).finally(()=>{startup=null;});
-  return 'Preparing to record. Press the glasses button or tap Stop notes when done. Make sure everyone consents to recording and online transcription.';
+  return MEETING_STARTED;
 }
 
 const SUMMARY = `You turn a meeting transcript into minutes. Reply with JSON only, no markdown:

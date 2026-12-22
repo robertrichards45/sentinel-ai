@@ -34,3 +34,10 @@ export function searchMeetings<T extends {id:string;title:string;started:number;
  if(!words.length)return [...list].sort((a,b)=>b.started-a.started);
  return list.filter(m=>{const hay=(m.title+' '+(m.summary??'')+' '+m.transcript).toLowerCase();return words.every(w=>hay.includes(w));}).sort((a,b)=>b.started-a.started);
 }
+/** What startNotes returns when meeting mode actually starts. Meeting mode starts silently: nobody speaks it. */
+export const MEETING_STARTED='Preparing to record. Press the glasses button or tap Stop notes when done. Make sure everyone consents to recording and online transcription.';
+/** True when a tool/action result means meeting mode just started, so Alice must say nothing. */
+export const silentMeetingStart=(type:string,action:unknown,result:string)=>type==='take_notes'&&(action===undefined||action==='start')&&result===MEETING_STARTED;
+/** The meeting screen is shown while recording or writing minutes, or with finished minutes; minimizing always
+ *  hides it (also while minutes are being written), so it can never trap the user away from the assistant. */
+export const meetingScreenVisible=(s:{live:boolean;ending:boolean;finished:boolean;minimized:boolean})=>!s.minimized&&(s.live||s.ending||s.finished);

@@ -2,6 +2,7 @@ import {parseStyleChange,responsePolicy,splitStyleRequest,temporaryStyle,effecti
 import { respond, transcribe, transcribeAudio, audioOf, Source, Attachment,connectionRevision,isProviderUnavailable } from './ai';
 import { parseAssistantTurn, ACTION_SCHEMA_PROMPT } from './intents';
 import { runAction, byVoice } from './actions';
+import { silentMeetingStart } from './meetingCore';
 import { vocabHint } from './vocab';
 import { selfKnowledge } from './whatsNew';
 import { memory } from './memory';
@@ -163,7 +164,9 @@ export async function ask(opts: { text?: string; audioUri?: string; audioData?: 
   }
   ensureRemote();
   const reply=proposed.length?outcomes.join(' '):turn.reply;
-  if(outcomes.length)await speak(reply,undefined,mode.id);
+  // Meeting mode starts silently: the meeting screen is the answer.
+  const silent=proposed.some((a,i)=>silentMeetingStart(a.type,(a as any).action,outcomes[i]??''));
+  if(outcomes.length&&!silent)await speak(reply,undefined,mode.id);
   ensureRemote();
   const source = raw ? 'voice' : opts.text?.trim() ? 'typed' : undefined;
   if (!advisory && s.memoryEnabled && getSettings().memoryEnabled && !getSettings().privacyMode && memoryRevision===memory.revision()) { try{await memory.turn('user', asked, source); if(memoryRevision===memory.revision()&&getSettings().memoryEnabled&&!getSettings().privacyMode)await memory.turn('assistant',reply,source);}catch{outcomes.push('Conversation could not be saved to memory.');} }

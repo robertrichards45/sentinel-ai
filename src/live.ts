@@ -36,6 +36,7 @@ import type { ConversationSource } from './recallCore';
 import { explicitMemoryFact } from './actionApprovalCore';
 import { explicitNamesList } from './rosterCore';
 import { VOICE_STYLES, setLiveSpeaker } from './voice';
+import { silentMeetingStart } from './meetingCore';
 
 export type LiveState = 'off' | 'connecting' | 'listening' | 'thinking' | 'speaking' | 'error';
 export type LiveLine = { who: 'you' | 'alice' | 'done'; text: string; t: number };
@@ -57,7 +58,7 @@ const TOOLS = [
   { name: 'place_reminder', description: 'Reminder that goes off when the user arrives at or leaves a place ("remind me when I get home"). place: home, work, a saved spot, an address or a store name.', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, place: { type: 'STRING' }, when: { type: 'STRING', enum: ['arrive', 'leave'] } }, required: ['title', 'place'] } },
   { name: 'what_you_know', description: 'List what Alice remembers about the user ("what do you know about me?").', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'forget', description: 'Forget a remembered fact. match: the exact fact text as it appears in what you know.', parameters: { type: 'OBJECT', properties: { match: { type: 'STRING' } }, required: ['match'] } },
-  { name: 'take_notes', description: 'Meeting mode. action start when the user says they are going into a meeting, asks to record or take notes (title from what they said): Alice goes silent, a full-screen meeting view opens, and she records and transcribes; mark: bookmark this moment ("mark that", "that\'s important"); pause/resume: pause recording and continue; stop: writes minutes with summary, decisions, action items with owners and deadlines. Say the result back.', parameters: { type: 'OBJECT', properties: { action: { type: 'STRING', enum: ['start', 'pause', 'resume', 'mark', 'stop'] }, title: { type: 'STRING' } }, required: ['action'] } },
+  { name: 'take_notes', description: 'Meeting mode. action start when the user says they are going into a meeting, asks to record or take notes (title from what they said): call it right away without saying anything (meeting mode starts silently: no reply, the full-screen meeting view opens and she records and transcribes); mark: bookmark this moment ("mark that", "that\'s important"); pause/resume: pause recording and continue; stop: writes minutes with summary, decisions, action items with owners and deadlines. Say the result back, except for start.', parameters: { type: 'OBJECT', properties: { action: { type: 'STRING', enum: ['start', 'pause', 'resume', 'mark', 'stop'] }, title: { type: 'STRING' } }, required: ['action'] } },
   { name: 'meeting_history', description: 'Past meetings: search (by words in title, summary or transcript), action_items (read them), track_items (turn them into assignments), export (share minutes plus a timestamped transcript as markdown, text or csv). which: the number from a search result; default the newest match.', parameters: { type:'OBJECT', properties:{ action:{type:'STRING',enum:['search','export','action_items','track_items']}, query:{type:'STRING'}, which:{type:'NUMBER'}, format:{type:'STRING',enum:['markdown','text','csv']} }, required:['action'] } },
   { name: 'directions', description: 'Spoken turn-by-turn directions through the glasses from where the user is now (the app knows their location). to: address, business or place; mode: driving or walking. If the result lists options and asks which one, read them, let the user pick, then call again with the same to and choice 1-3. Otherwise read back the overview.', parameters: { type: 'OBJECT', properties: { to: { type: 'STRING' }, mode: { type: 'STRING', enum: ['driving', 'walking'] }, choice: { type: 'NUMBER' } }, required: ['to'] } },
   { name: 'stop_directions', description: 'Stop turn-by-turn directions.', parameters: { type: 'OBJECT', properties: {} } },
@@ -885,7 +886,7 @@ class LiveSession {
     // Say what she's doing right away, so a slow job never looks frozen.
     this.set('thinking', 'On it: ' + calls.map((c) => TOOL_WORDS[c.name] ?? c.name.replace(/_/g, ' ')).join(', ') + '…');
     const modes = allModes().map((m) => m.id);
-    const functionResponses = [];
+    const functionResponses: { id: string; name: string; response: { result: string } }[] = [];
     const saidRecently = [this.youBuf, ...this.lines.filter((l) => l.who === 'you').slice(0, 2).map((l) => l.text)].join(' ');
     for (const c of calls) {
       if(!current())return;
@@ -917,6 +918,8 @@ class LiveSession {
       functionResponses.push({ id: c.id, name: c.name, response: { result: a?.type==='response_style' ? result+' '+responsePolicy(getSettings().responseStyle,getSettings().responseLength) : result } });
     }
     if(!current())return;
+    // Meeting mode starts silently (Robert): no spoken reply, cut anything she began saying and hand the mic to the recorder.
+    if(calls.some((c)=>silentMeetingStart(c.name,c.args?.action,String(functionResponses.find((r)=>r.id===c.id)?.response?.result??'')))){void this.stop();return;}
     try {
       if (provider === 'openai') {
         for (const r of functionResponses) ws?.send(JSON.stringify({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: r.id, output: JSON.stringify(r.response) } }));

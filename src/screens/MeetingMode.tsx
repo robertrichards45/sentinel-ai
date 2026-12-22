@@ -5,6 +5,7 @@ import React, { useEffect, useState } from 'react';
 import { Animated, Easing, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { onMeetings, takingNotes, notesPaused, currentMeeting, meetingElapsed, markMoment, pauseNotes, resumeNotes, stopNotes, listMeetings, type Meeting } from '../meetingNotes';
+import { meetingScreenVisible } from '../meetingCore';
 import { C, F, Ionicons, tick } from '../ui';
 
 const clock = (ms: number) => { const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return (h ? `${h}:${String(m).padStart(2, '0')}` : String(m)) + ':' + String(s % 60).padStart(2, '0'); };
@@ -29,21 +30,24 @@ export function MeetingModeModal() {
   const end = async () => {
     setEnding(true); tick('success');
     const id = m?.id;
-    await stopNotes().catch(() => '');
-    const done = (await listMeetings()).find((x) => x.id === id) ?? null;
-    setEnding(false); setFinished(done);
+    try {
+      await stopNotes().catch(() => '');
+      const done = (await listMeetings().catch(() => [] as Meeting[])).find((x) => x.id === id) ?? null;
+      setFinished(done);
+    } finally { setEnding(false); }
   };
   const lines = (m?.segments ?? []).filter((s) => s.status === 'ok' && s.text.trim()).slice(-4);
-  const visible = (live && !minimized) || !!finished || ending;
+  const visible = meetingScreenVisible({ live, ending, finished: !!finished, minimized });
+  const backToAlice = () => { tick('select'); setFinished(null); setMinimized(true); };
 
   return (
-    <Modal visible={visible} animationType="fade" presentationStyle="fullScreen" onRequestClose={() => (finished ? setFinished(null) : setMinimized(true))}>
+    <Modal visible={visible} animationType="fade" presentationStyle="fullScreen" onRequestClose={backToAlice}>
       <View style={{ flex: 1, backgroundColor: '#03040A', paddingTop: Math.max(inset.top, 18), paddingBottom: Math.max(inset.bottom, 18), paddingHorizontal: 24 }}>
         {finished ? (
           <>
             <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
               <Text style={{ flex: 1, color: C.mint, fontFamily: F.semibold, fontSize: 12, letterSpacing: 1.4 }}>MEETING MINUTES</Text>
-              <Pressable accessibilityLabel="Close minutes" onPress={() => setFinished(null)} hitSlop={10}><Ionicons name="close" size={26} color={C.sub} /></Pressable>
+              <Pressable accessibilityLabel="Close minutes" onPress={backToAlice} hitSlop={10}><Ionicons name="close" size={26} color={C.sub} /></Pressable>
             </View>
             <Text style={{ color: C.ink, fontFamily: F.display, fontSize: 24 }}>{finished.title}</Text>
             <Text style={{ color: C.sub, fontFamily: F.regular, marginTop: 4 }}>{new Date(finished.started).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}{finished.ended ? ` · ${clock(finished.ended - finished.started - (finished.pausedMs ?? 0))}` : ''}</Text>
@@ -60,6 +64,7 @@ export function MeetingModeModal() {
               ) : <Text style={body}>{finished.summary || 'The transcript is saved. Minutes weren’t available.'}</Text>}
               <Text style={{ color: C.faint, fontFamily: F.regular, fontSize: 13 }}>Saved in Memory → Meetings. Say “export my last meeting” to share it, or “track the action items” to make them assignments.</Text>
             </ScrollView>
+            <View style={{ flexDirection: 'row' }}><Control icon="chatbubble-ellipses-outline" label="Back to Alice" color={C.mint} onPress={backToAlice} /></View>
           </>
         ) : (
           <>
@@ -77,11 +82,13 @@ export function MeetingModeModal() {
                   : <Text style={{ color: C.faint, fontFamily: F.regular, fontSize: 13, textAlign: 'center' }}>Notes appear here every couple of minutes.</Text>}
               </View>
             </View>
-            <View style={{ flexDirection: 'row', gap: 12 }}>
+            {ending ? (
+              <View style={{ flexDirection: 'row' }}><Control icon="chatbubble-ellipses-outline" label="Back to Alice (minutes keep writing)" color={C.mint} onPress={backToAlice} /></View>
+            ) : <View style={{ flexDirection: 'row', gap: 12 }}>
               <Control icon="bookmark-outline" label="Mark moment" color={C.cyan} onPress={() => { tick('select'); markMoment(); }} disabled={ending || paused} />
               <Control icon={paused ? 'play' : 'pause'} label={paused ? 'Resume' : 'Pause'} color={C.amber} onPress={() => { tick('select'); void (paused ? resumeNotes() : pauseNotes()); }} disabled={ending} />
               <Control icon="stop" label="End meeting" color={C.red} onPress={() => void end()} disabled={ending} />
-            </View>
+            </View>}
           </>
         )}
       </View>
