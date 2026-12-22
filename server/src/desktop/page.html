@@ -1207,7 +1207,7 @@ Rules: never type passwords or one-time codes; if a sign-in is needed, fail with
     if (rt.ws) {
       rtSend({ type: 'conversation.item.create', item: { type: 'message', role: 'system', content: [{ type: 'input_text', text: 'A task update just came in. Tell the user briefly, in one or two sentences: ' + text }] } });
       // Never talk over herself: if she is mid-answer, say it right after.
-      if (rt.active) rt.wantReply = true; else rtSend({ type: 'response.create' });
+      rtReply();
     }
   }
   const waitWhilePaused = async (t) => { while (t.status === 'paused') await sleep(500); return t.status === 'running'; };
@@ -1370,6 +1370,8 @@ Rules: never type passwords or one-time codes; if a sign-in is needed, fail with
     if (rt.ws) rtSend({ type: 'session.update', session: { type: 'realtime', audio: { input: { turn_detection: listeningProfile() } } } });
     return listenMode === 'noisy' ? 'Noisy-room listening is on: I will ignore more background talk. Say "normal listening" to switch back.' : 'Normal listening is on.';
   }
+  /** Ask for a spoken reply, unless one is already under way: then it follows right after. */
+  function rtReply() { if (rt.active) rt.wantReply = true; else { rt.active = true; rtSend({ type: 'response.create' }); } }
   async function startRealtime() {
     if (Date.now() - rt.failedAt < 60 * 1000) return false; // it failed a moment ago: classic voice for a minute, then the live voice again
     let live;
@@ -1393,7 +1395,7 @@ Rules: never type passwords or one-time codes; if a sign-in is needed, fail with
     setState('listening'); status('Listening… just talk. Interrupt me any time.');
     if (briefingDue()) {
       rtSend({ type: 'conversation.item.create', item: { type: 'message', role: 'system', content: [{ type: 'input_text', text: 'This is the user\'s first talk with you today on the PC. Start with a short morning briefing (three or four sentences): check calendar_list for today, mention anything from the phone context that matters (reminders, assignments, weather), then ask what they need first.' }] } });
-      rtSend({ type: 'response.create' });
+      rtReply();
     }
     const voice = RT_VOICES.includes(session?.voice) ? session.voice : 'marin';
     rtSend({ type: 'session.update', session: { type: 'realtime', instructions: rtInstructions(), output_modalities: ['audio'],
@@ -1456,10 +1458,10 @@ Rules: never type passwords or one-time codes; if a sign-in is needed, fail with
             let out; try { out = await rtTool(c.name, args); } catch (err) { out = 'Failed: ' + (err?.message || err); }
             rtSend({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: c.call_id, output: String(out).slice(0, 4000) } });
           }
-          rtSend({ type: 'response.create' });
+          rtReply(); // tools can take seconds; if the user spoke meanwhile, a reply is already under way
           break;
         }
-        case 'error': trace('live voice error: ' + (m.error?.code || '') + ' ' + (m.error?.message || '')); if (!/cancel/i.test(m.error?.code || '')) status('Live voice: ' + (m.error?.message || 'error')); break;
+        case 'error': if (m.error?.code === 'conversation_already_has_active_response') { rt.wantReply = true; break; } trace('live voice error: ' + (m.error?.code || '') + ' ' + (m.error?.message || '')); if (!/cancel/i.test(m.error?.code || '')) status('Live voice: ' + (m.error?.message || 'error')); break;
       }
     };
     ws.onclose = (ev) => { if (ev.code !== 1000 && ev.code !== 1005) trace('live voice closed ' + ev.code + ' ' + (ev.reason || '')); if (rt.ws === ws) {
