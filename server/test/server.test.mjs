@@ -395,4 +395,7 @@ test('desktop page can load the form engine and fill a form', async () => {
   const html = await (await fetch(base + '/desktop')).text();
   assert.match(html, /<script src="\/desktop\/formfill\.js" defer><\/script>/);
   assert.match(html, /\['fill_form', 'Fill a PDF or Word form on this PC/);
+  assert.match(html, /function friendly\(t\)/);
+  assert.match(html, /<div id="link"/);
+  assert.match(html, /const chime = setTimeout\(softChime, 1500\)/);
 });
