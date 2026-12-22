@@ -8,6 +8,8 @@ npx tsx test/wakeWordCore.test.ts
 npx tsx --test $(grep -m1 -- '- run: npx tsx --test' .github/workflows/ios-build.yml | sed 's/.*npx tsx --test //')
 node --test test/ota.test.mjs
 node scripts/secret-scan.mjs
+node scripts/wiring-guard.mjs
+node --test test/wiringGuard.test.mjs
 node --test test/secretScan.test.mjs
 node scripts/ota-native-guard.mjs
 npx tsx test/stress.test.ts
