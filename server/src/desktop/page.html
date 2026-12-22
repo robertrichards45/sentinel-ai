@@ -417,6 +417,7 @@
             if (recentOps.has('file:' + e.reqId)) continue;
             recentOps.set('file:' + e.reqId, Date.now());
             if (recentOps.size > 40) recentOps.delete(recentOps.keys().next().value);
+            if (e.op === 'task') { runPhoneTask(e.reqId, String(e.goal || '')); continue; } // runs alongside, so polling never stalls
             let result = { ok: false, error: 'Unsupported file operation.' };
             try {
               if (e.op === 'roots') result = { ok: true, roots: await host.filesRoots() };
@@ -562,6 +563,38 @@ Only take actions the user asked for. When the user asks you to write, draft or 
       await api('/v1/sync', { method: 'POST', body: JSON.stringify({ phoneInbox: [item] }) });
       return `Sent to your iPhone: ${kind} "${item.title || item.text}". It is added the moment Alice is open on the phone (within a few minutes while she is open).`;
     } catch (e) { return 'Could not reach the phone right now: ' + (e?.message || e); }
+  }
+
+  // ---------- Jobs sent from Alice on the iPhone ("do this on my computer") ----------
+  // Done here with the same tools, then the answer goes back to the phone. Long jobs also land in the phone's notes.
+  async function doForPhone(goal) {
+    if (!host) return 'Alice for Windows is not running on the PC.';
+    trace('job from the phone: ' + goal.slice(0, 80));
+    const hist = [];
+    let j = await respond(goal + '\n\n(This request came from the user\'s iPhone; they are not at the PC. Do it on the PC now with direct actions, then reply in one or two sentences for the phone.)', { history: hist });
+    let turn = parseTurn(j.text);
+    for (let round = 0; turn.actions.length && round < 6; round++) {
+      const { results } = await runActions(turn.actions);
+      hist.push({ role: 'user', text: goal }, { role: 'assistant', text: turn.reply || '(working on it)' });
+      j = await respond('Results of your actions:\n' + results.join('\n') + '\nNow give your final reply (JSON as before), one or two sentences for the phone.', { history: hist });
+      turn = parseTurn(j.text);
+    }
+    return turn.reply || 'Done on your PC.';
+  }
+  async function runPhoneTask(reqId, goal) {
+    const t0 = Date.now(); let result;
+    try { result = { ok: true, text: await doForPhone(goal) }; } catch (err) { result = { ok: false, error: String(err?.message || err).slice(0, 200) }; }
+    api('/desktop/files/respond', { method: 'POST', body: JSON.stringify({ reqId, result }) }).catch(() => {});
+    // The phone stops waiting after about 100 s; a longer job's answer also goes to its notes.
+    if (Date.now() - t0 > 90 * 1000) addToPhone({ kind: 'note', text: 'Your PC finished "' + goal.slice(0, 80) + '": ' + (result.text || result.error || '') }).catch(() => {});
+  }
+  // ---------- Morning briefing: the first talk of the day on the PC starts with today at a glance ----------
+  function briefingDue() {
+    const d = new Date(), today = d.toDateString();
+    let last = ''; try { last = localStorage.getItem('alice-briefing') || ''; } catch {}
+    if (last === today || d.getHours() < 4 || d.getHours() >= 14) return false;
+    try { localStorage.setItem('alice-briefing', today); } catch {}
+    return true;
   }
 
   async function syncDesktopMemory() {
@@ -1355,6 +1388,10 @@ Rules: never type passwords or one-time codes; if a sign-in is needed, fail with
     convo.on = true; host?.convo(true);
     $('mic').classList.add('live'); $('mic').title = 'End conversation';
     setState('listening'); status('Listening… just talk. Interrupt me any time.');
+    if (briefingDue()) {
+      rtSend({ type: 'conversation.item.create', item: { type: 'message', role: 'system', content: [{ type: 'input_text', text: 'This is the user\'s first talk with you today on the PC. Start with a short morning briefing (three or four sentences): check calendar_list for today, mention anything from the phone context that matters (reminders, assignments, weather), then ask what they need first.' }] } });
+      rtSend({ type: 'response.create' });
+    }
     const voice = RT_VOICES.includes(session?.voice) ? session.voice : 'marin';
     rtSend({ type: 'session.update', session: { type: 'realtime', instructions: rtInstructions(), output_modalities: ['audio'],
       audio: { input: { format: { type: 'audio/pcm', rate: 24000 }, noise_reduction: { type: 'near_field' }, transcription: { model: live.transcribeModel || 'gpt-4o-mini-transcribe' },

@@ -15,6 +15,7 @@ import {checkCodeUpdate,otaStatusText} from './otaUpdates';
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
   { version: '0.25.7', date: '2026-12-10', items: [
+    'Say "do this on my computer" and Alice on your PC does it, then tells you here how it went.',
     'New Home Screen widget: Alice Shift shows today\'s shift. Long-press your Home Screen, tap +, search Alice.',
     'Alice on your PC and on your iPhone now share what they know about you, and PC Alice can add reminders, notes and calendar events to your phone.',
     'My orb moves freely now: it drifts around its spot and its rings swing in different directions. Calm when idle, still and focused while I listen, restless while I think, lively while I talk.',

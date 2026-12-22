@@ -205,6 +205,7 @@ async function runActionInner(a: Action,ctx?:ActionContext): Promise<string> {
       try { const r = await (await import('./ai')).repairIntegrationAction('select', a.provider); return `Preferred repair provider is now ${r.selectedProvider ?? a.provider}. I will keep the connection status visible before submitting work.`; }
       catch { return `I couldn't select ${a.provider} because that repair connection is not available.`; }
     }
+    case 'pc_do': return (await import('./pcFiles')).doOnPc(a.goal);
     case 'pc_send': return (await import('./pcFiles')).sendToPc(a.source, a.folder);
     case 'pc_file': return (await import('./pcFiles')).fetchFromPc(a.query, a.path, a.choice);
     case 'change_setting': {

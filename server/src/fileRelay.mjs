@@ -4,7 +4,7 @@ import { randomBytes, createHash } from 'node:crypto';
 
 const RELAY_TTL_MS = 5 * 60 * 1000;
 const MAX_TRANSFER_BYTES = 50 * 1024 * 1024;
-const ALLOWED_OPS = new Set(['roots', 'list', 'search', 'download', 'upload']);
+const ALLOWED_OPS = new Set(['roots', 'list', 'search', 'download', 'upload', 'task']);
 
 export function createFileRelay(nowFn = () => Date.now()) {
   const requests = new Map(); // reqId -> { installId, op, at, status, result }

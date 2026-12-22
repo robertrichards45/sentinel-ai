@@ -398,7 +398,7 @@ export const server = createServer(async (req, res) => {
       const b = await body(req);
       const cr = fileRelay.createRequest(installId, b.op, b);
       if (!cr.ok) return send(res, 400, { error: cr.error });
-      const q = queueDesktopEvent(installId, { kind: 'file_op', reqId: cr.reqId, op: b.op, path: clean(b.path, 500), query: clean(b.query, 120), base64: b.base64, conflictPolicy: clean(b.conflictPolicy, 20) });
+      const q = queueDesktopEvent(installId, { kind: 'file_op', reqId: cr.reqId, op: b.op, path: clean(b.path, 500), query: clean(b.query, 120), goal: clean(b.goal, 600), base64: b.base64, conflictPolicy: clean(b.conflictPolicy, 20) });
       return q.ok ? send(res, 200, { reqId: cr.reqId, delivered: q.delivered, online: q.online }) : send(res, 409, { error: q.error });
     }
     if (req.method === 'GET' && url.pathname === '/v1/desktop/files/result') {

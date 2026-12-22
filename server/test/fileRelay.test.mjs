@@ -30,3 +30,10 @@ test('fileRelay enforces size limits, SHA-256 integrity, TTL, and single-consume
   const c2 = relay.consumeResult(inst, req.reqId);
   assert.equal(c2.found, false);
 });
+
+test('phone can hand a job to the PC through the relay', () => {
+  const relay = createFileRelay(() => 1000);
+  const r = relay.createRequest('inst-task', 'task', { goal: 'open Word' });
+  assert.equal(r.ok, true);
+  assert.equal(relay.createRequest('inst-task', 'format_disk', {}).ok, false);
+});

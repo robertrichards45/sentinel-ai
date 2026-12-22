@@ -54,7 +54,7 @@ const READ_ONLY_ACTIONS = new Set([
 ]);
 const NON_IDEMPOTENT_ACTIONS = new Set([
   'email_send', 'email_reply', 'text', 'call', 'call_911', 'shop', 'ifttt',
-  'webhook', 'calendar_remove', 'pc_send', 'delete',
+  'webhook', 'calendar_remove', 'pc_send', 'pc_do', 'delete',
 ]);
 const NON_IDEMPOTENT_PATTERN =
   /\b(buy|purchase|pay|checkout|order|send\s+email|send\s+message|text\s+|call\s+|delete|remove|erase|transfer|wire|submit|post|publish|install|uninstall)\b/i;

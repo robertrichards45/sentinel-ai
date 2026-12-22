@@ -372,5 +372,7 @@ test('desktop page script is valid JavaScript and routes quick requests without 
   assert.match(html, /\['listening', 'Switch how strictly/);
   assert.match(html, /\['run_scoreboard', 'Only when/);
   assert.match(html, /const textOnly = i > 0 && named >= 8/);
+  assert.match(html, /if \(e\.op === 'task'\) \{ runPhoneTask\(/);
+  assert.match(html, /if \(briefingDue\(\)\)/);
   assert.match(html, /live voice reconnecting/);
 });

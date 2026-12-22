@@ -10,7 +10,7 @@ import { Query, AssetField, MediaType, requestPermissionsAsync } from 'expo-medi
 import { pickFile, resolvePcFolder, type Item } from './pcFilesCore';
 const OFFLINE = "I can't reach your PC right now. It's probably off, asleep, or the Alice desktop app isn't running.";
 
-export async function pcAsk(op: 'search' | 'download' | 'roots' | 'upload', payload: Record<string, unknown>, timeoutMs: number): Promise<any> {
+export async function pcAsk(op: 'search' | 'download' | 'roots' | 'upload' | 'task', payload: Record<string, unknown>, timeoutMs: number): Promise<any> {
   const r = await desktopFilesRequest(op, payload);
   if (!r.online) throw Error(OFFLINE);
   const deadline = Date.now() + timeoutMs;
@@ -82,5 +82,18 @@ export async function sendToPc(source: 'latest_photo' | 'photo' | 'file' = 'late
     return `Sent ${name} to your PC: ${res.path || dest}.`;
   } catch (e: any) {
     return String(e?.message || e).slice(0, 300);
+  }
+}
+
+
+/** "Do this on my computer": Alice on the PC does the job with her own tools and answers back here. */
+export async function doOnPc(goal: string): Promise<string> {
+  try {
+    const r = await pcAsk('task', { goal }, 100000);
+    return 'Your PC: ' + String(r.text || 'Done.');
+  } catch (e: any) {
+    const m = String(e?.message || e);
+    if (/in time/.test(m)) return "Your PC is still working on it. I'll put its answer in your notes when it's done.";
+    return m;
   }
 }

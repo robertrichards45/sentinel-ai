@@ -997,6 +997,21 @@
   }
  },
  {
+  "name": "pc_do",
+  "description": "Have Alice on the user's PC do a job right now, from anywhere (\"do this on my computer\", \"have my PC write/open/find/print...\"). Pass the whole job as goal; the PC's answer comes back.",
+  "parameters": {
+   "type": "OBJECT",
+   "properties": {
+    "goal": {
+     "type": "STRING"
+    }
+   },
+   "required": [
+    "goal"
+   ]
+  }
+ },
+ {
   "name": "pc_send",
   "description": "Send something from this phone to the user's PC, from anywhere: source latest_photo (the newest photo, no picker), photo (pick from Photos) or file (pick from Files). folder: Desktop (default), Documents, Downloads, a subfolder like Documents/Range, or a full path.",
   "parameters": {

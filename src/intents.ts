@@ -43,6 +43,7 @@ export type Action =
   | { type: 'report_status'; id?: string }
   | { type: 'repair_provider'; provider: RepairProvider }
   | { type: 'pc_send'; source: 'latest_photo' | 'photo' | 'file'; folder?: string }
+  | { type: 'pc_do'; goal: string }
   | { type: 'repwright_status' }
   | { type: 'assignment_update'; ref:string; status?:AssignmentStatus; due?:string|null; followUp?:string|null; nextStep?:string; priority?:AssignmentPriority; dependsOn?:string[] }
   | { type: 'remember'; fact: string }
@@ -179,6 +180,7 @@ export function validateAction(a: any, knownModes: string[]): Action | null {
     case 'develop': { const request = str(a.request, 1000), provider = ['auto','codex','claude'].includes(a.provider) ? a.provider as RepairProvider : undefined; return request ? { type: 'develop', request, ...(provider ? { provider } : {}) } : null; }
     case 'report_status': { const id = str(a.id, 40); return { type: 'report_status', ...(id ? { id } : {}) }; }
     case 'repair_provider': return ['auto','codex','claude'].includes(a.provider) ? { type: 'repair_provider', provider: a.provider as RepairProvider } : null;
+    case 'pc_do': { const goal = str(a.goal, 600); return goal ? { type: 'pc_do', goal } : null; }
     case 'pc_send': {
       const source = a.source === 'photo' || a.source === 'file' ? a.source : 'latest_photo', folder = str(a.folder, 300);
       return { type: 'pc_send', source, ...(folder ? { folder } : {}) };
@@ -402,6 +404,7 @@ export const ACTION_SCHEMA_PROMPT = `Always answer with ONE JSON object and noth
 {"type":"develop","request":"add a button that ..."}   new feature or change to Alice herself ("Alice, add …", "build yourself …"); Claude builds it, or Alice's own repair workflow if Claude hasn't
 {"type":"report_status","id":"R…"}   "did my fix go through?", "what happened with my report?"
 {"type":"repair_provider","provider":"codex|claude|auto"}   change the preferred repair provider; use the integration status and never claim the selected provider is connected unless the status says so
+{"type":"pc_do","goal":"write a two-page report on X and open it in Word"}   "do this on my computer", "have my PC ...", "on my PC open / make / find / print ..."; Alice on the PC does it and the answer comes back here
 {"type":"pc_send","source":"latest_photo|photo|file","folder":"Desktop"}   "send this photo / my last picture / a file to my computer", "put it in Documents"; photo/file opens a picker
 {"type":"pc_file","query":"rifle range roster"}   "grab / send me / I need the ___ file from my computer"; searches the whole PC and sends it to the phone. If it lists matches, call again with "choice" (number) or "path"
 {"type":"change_setting","setting":"clock","value":"24"}   when the user asks you to change one of your own settings. setting is one of: ${VOICE_SETTING_NAMES.join(", ")}. value is what they asked for (e.g. "24" or "military" for the clock, "off", "short", "faster"). For anything else, tell them where it is in Settings.
