@@ -14,6 +14,7 @@ import { Contact, ContactField, requestPermissionsAsync as contactsPermission } 
 import { Buffer } from 'buffer';
 import { note } from './diary';
 import { respond } from './ai';
+import { briefingHooks } from './briefingHooks';
 import { getSettings, onSettings } from './settings';
 import { isolated } from './contextScopeCore';
 import { gmailText, buildRaw, mailboxAddress, Msg, describeList, mailApprovalValid } from './gmailCore';
@@ -230,3 +231,10 @@ export async function emailDigest(): Promise<string> {
   try { const r = await respond('general', DIGEST, [], lines); note('gmail-digest', { n: lastList.length }); return r.text.trim(); }
   catch { return describeList(lastList, true); }
 }
+
+// "Good morning" briefings include the email rundown when Gmail is connected (mornings only, kept short).
+briefingHooks.push(async () => {
+  if (new Date().getHours() >= 12 || !gmailConfigured() || !(await gmailConnected())) return '';
+  const r = await Promise.race([emailDigest(), new Promise<string>((ok) => setTimeout(() => ok(''), 12000))]);
+  return r ? 'Email: ' + r : '';
+});

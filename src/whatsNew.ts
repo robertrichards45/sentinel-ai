@@ -15,6 +15,9 @@ import {checkCodeUpdate,otaStatusText} from './otaUpdates';
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
   { version: '0.25.7', date: '2026-12-10', items: [
+    'Heads-ups: a "leave by" alert for calendar events with a place (drive time, plus weather if it matters), and a reminder the evening before early or important events.',
+    'Email rundown: "what\'s important in my email?" (also in your morning briefing).',
+    'Restore: "restore my backup" brings your PC backup back onto a new or reset phone.',
     'Alice can fill printed and scanned PDF forms too: she finds the blanks and writes your answers on the page.',
     'Say "do this on my computer" and Alice on your PC does it, then tells you here how it went.',
     'New Home Screen widget: Alice Shift shows today\'s shift. Long-press your Home Screen, tap +, search Alice.',

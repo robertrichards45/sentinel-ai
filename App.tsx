@@ -47,6 +47,7 @@ import { MeetingModeModal } from './src/screens/MeetingMode';
 import { ActivityModal } from './src/screens/Activity';
 import { startWeeklyBackup } from './src/weeklyBackup';
 import { startSync } from './src/syncClient';
+import { startHeadsUps } from './src/arrivalAlerts';
 import { startShiftWidget } from './src/widgetData';
 import { openShiftRoster } from './src/screens/ShiftRoster';
 import {startWatchReviews} from './src/watchSchedule';
@@ -188,6 +189,7 @@ function Shell() {
       setReady(true);
       startWeeklyBackup();
       startSync(); // memory and PC hand-offs, both ways
+      startHeadsUps(); // leave-by and evening-before notifications
       // A meeting that was recording when Alice closed: offer once to continue it.
       setTimeout(() => { void import('./src/meetingNotes').then(({ offerResumeAfterCrash }) => offerResumeAfterCrash((title, msg) => new Promise((ok) => Alert.alert(title, msg, [{ text: 'Not now', style: 'cancel', onPress: () => ok(false) }, { text: 'Keep recording', onPress: () => ok(true) }])))).catch(() => {}); }, 2500);
       startShiftWidget();
