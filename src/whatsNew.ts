@@ -15,6 +15,7 @@ import {checkCodeUpdate,otaStatusText} from './otaUpdates';
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
   { version: '0.25.7', date: '2026-12-10', items: [
+    'New Home Screen widget: Alice Shift shows today\'s shift. Long-press your Home Screen, tap +, search Alice.',
     'Alice on your PC and on your iPhone now share what they know about you, and PC Alice can add reminders, notes and calendar events to your phone.',
     'My orb moves freely now: it drifts around its spot and its rings swing in different directions. Calm when idle, still and focused while I listen, restless while I think, lively while I talk.',
     'Fixed: I no longer jump in when you pause mid-sentence ("move it to, um…"). I wait a moment for the rest before answering.',
@@ -26,6 +27,7 @@ export const RELEASES: { version: string; date: string; items: string[] }[] = [
     '"Hey Alice" from other apps is more reliable: I start listening again by myself after a call, Siri, a video or a headphone change, instead of waiting for you to open me.',
     'Grab any file from your PC by voice from anywhere — describe it in your own words ("the report I wrote on turtles") and I search inside your documents too — or send a photo or file from your phone to your PC.',
     'Say "have Claude fix this" and the problem goes to Claude; ask me to add a feature to myself and Claude builds it. If Claude can\'t get to it, my own repair workflow on GitHub does. Ask "what happened with my report?" any time.',
+    'Home Screen and Lock Screen widget: today\'s shift (who\'s on, leave, what\'s next). Long-press your Home Screen → + → Alice. Tap it to open the roster.',
     'Activity log: everything I did for you, by day (Home → Activity log, or ask "what did you do today?").',
     'Shift help: "brief me for my shift" (who\'s on, leave, today\'s calendar, open items) and "write my end-of-shift report" (a Word report from today, you review, print or send).',
     'Leave and overtime tracking by voice: "I worked 4 hours overtime", "took 8 hours annual", "what\'s my leave balance?"',
