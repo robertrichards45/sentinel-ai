@@ -377,3 +377,22 @@ test('desktop page script is valid JavaScript and routes quick requests without 
   assert.match(html, /if \(briefingDue\(\)\)/);
   assert.match(html, /live voice reconnecting/);
 });
+
+test('desktop page can load the form engine and fill a form', async () => {
+  const r = await fetch(base + '/desktop/formfill.js');
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('content-type') || '', /javascript/);
+  const code = await r.text();
+  const g = {}; new Function('window', 'self', 'globalThis', code + ';globalThis.AliceForms = AliceForms;')(g, g, g);
+  for (const fn of ['pdfSlots', 'fillPdf', 'docxSlots', 'fillDocx', 'formKind', 'parseMapping', 'parseFlatSpots', 'checkValue', 'PDFDocument']) assert.ok(g.AliceForms[fn], fn);
+  const doc = await g.AliceForms.PDFDocument.create(); const page = doc.addPage();
+  const field = doc.getForm().createTextField('full_name'); field.addToPage(page, { x: 50, y: 700 });
+  const bytes = await doc.save();
+  const slots = await g.AliceForms.pdfSlots(bytes);
+  assert.deepEqual(slots.map((s) => s.id), ['full_name']);
+  const out = await g.AliceForms.fillPdf(bytes, slots, { full_name: 'Robert Richards' });
+  assert.deepEqual(out.applied, ['full_name']);
+  const html = await (await fetch(base + '/desktop')).text();
+  assert.match(html, /<script src="\/desktop\/formfill\.js" defer><\/script>/);
+  assert.match(html, /\['fill_form', 'Fill a PDF or Word form on this PC/);
+});

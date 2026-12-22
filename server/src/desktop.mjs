@@ -278,6 +278,9 @@ export function desktopPage() {
 }
 /** Lets an open desktop page notice a newer version and reload itself while idle. */
 export function desktopPageVersion() { desktopPage(); return pageVersion; }
+let formFillJs = null;
+/** The phone's form engine, bundled for the desktop page (scripts/build-desktop-formfill.mjs). */
+export function desktopFormFill() { return (formFillJs ??= readFileSync(new URL('./desktop/formfill.js', import.meta.url), 'utf8')); }
 export function desktopAudioInputWorklet() { return readFileSync(new URL('./desktop/audio-input-worklet.js', import.meta.url), 'utf8'); }
 
 export function recordDesktopHeartbeat(installId, body = {}, now = Date.now()) {
