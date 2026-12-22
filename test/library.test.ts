@@ -23,3 +23,18 @@ test('Word text is extracted for search; folder names are sanitized', () => {
   assert.match(docxText(bytes), /Hello & turtles/);
   assert.equal(cleanFolder('../Work/<Range>/ '), 'Work/Range');
 });
+
+test('library reads the text inside PDFs so they can be found by what they say', async () => {
+  const { PDFDocument, StandardFonts } = await import('pdf-lib');
+  const { pdfText } = await import('../src/libraryCore');
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const page = doc.addPage();
+  page.drawText('Leave Request Form', { x: 50, y: 700, size: 18, font });
+  page.drawText('Sea turtles migrate thousands of miles.', { x: 50, y: 660, size: 12, font });
+  const bytes = await doc.save(); // compressed content streams, like most real PDFs
+  const text = pdfText(bytes);
+  assert.match(text, /Leave Request Form/);
+  assert.match(text, /Sea turtles migrate thousands of miles\./);
+  assert.equal(pdfText(new Uint8Array([1, 2, 3])), '');
+});

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Animated, Easing, Linking, Pressable, Text, View } from 'react-native';
+import { Alert, Animated, Easing, Linking, Pressable, Text, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
@@ -188,6 +188,8 @@ function Shell() {
       setReady(true);
       startWeeklyBackup();
       startSync(); // memory and PC hand-offs, both ways
+      // A meeting that was recording when Alice closed: offer once to continue it.
+      setTimeout(() => { void import('./src/meetingNotes').then(({ offerResumeAfterCrash }) => offerResumeAfterCrash((title, msg) => new Promise((ok) => Alert.alert(title, msg, [{ text: 'Not now', style: 'cancel', onPress: () => ok(false) }, { text: 'Keep recording', onPress: () => ok(true) }])))).catch(() => {}); }, 2500);
       startShiftWidget();
       if (getSettings().glassesModel) {
         startGlasses(); // connects G2's data link; other glasses are plain iPhone Bluetooth audio

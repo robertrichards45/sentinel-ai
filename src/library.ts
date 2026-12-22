@@ -6,7 +6,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { Directory, File, Paths } from 'expo-file-system';
 import { readJson, writeJson } from './storage';
 import { lastAttachment } from './attachments';
-import { DEFAULT_FOLDERS, classify, search, docxText, cleanFolder, type LibItem } from './libraryCore';
+import { DEFAULT_FOLDERS, classify, search, docxText, pdfText, cleanFolder, type LibItem } from './libraryCore';
 import { organizePlan } from './phoneControlCore';
 import { formKind, pdfSlots, docxSlots } from './formFillCore';
 
@@ -32,7 +32,7 @@ async function textOf(f: File, m: number): Promise<string> {
   cache ??= await readJson<TextCache>('library-text.json', {});
   const hit = cache[f.uri]; if (hit && hit.m === m) return hit.t;
   let t = '';
-  try { if (/\.(txt|md|csv)$/i.test(f.name)) t = (await f.text()).slice(0, 20000); else if (/\.docx$/i.test(f.name)) t = docxText(await f.bytes()); } catch {}
+  try { if (/\.(txt|md|csv)$/i.test(f.name)) t = (await f.text()).slice(0, 20000); else if (/\.docx$/i.test(f.name)) t = docxText(await f.bytes()); else if (/\.pdf$/i.test(f.name) && (f.size ?? 0) < 15 * 1024 * 1024) t = pdfText(await f.bytes()); } catch {}
   cache[f.uri] = { m, t }; return t;
 }
 
@@ -68,7 +68,7 @@ function uniqueFile(dir: Directory, name: string) {
 
 /** Store bytes in the library; picks the folder automatically unless one is given. */
 export async function storeInLibrary(name: string, bytes: Uint8Array, folder?: string): Promise<{ folder: string; file: File }> {
-  const text = /\.docx$/i.test(name) ? docxText(bytes) : '';
+  const text = /\.docx$/i.test(name) ? docxText(bytes) : /\.pdf$/i.test(name) ? pdfText(bytes) : '';
   const dest = folder ? cleanFolder(folder) : classify(name, text, libraryFolders(), await hasFields(bytes));
   const f = uniqueFile(dirFor(dest), name.replace(/[\\/:*?"<>|]/g, '_'));
   f.create(); f.write(bytes); changed();

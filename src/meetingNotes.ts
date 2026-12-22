@@ -254,3 +254,16 @@ export async function setMeetingParticipants(id:string,participants:string[]):Pr
  await save();
  return true;
 }
+
+/** After a crash or forced close mid-meeting: if it happened in the last 20 minutes, offer once to keep recording.
+ *  Recording only restarts on the user's own tap (recording is a permanent action that needs a yes). */
+export async function offerResumeAfterCrash(ask: (title: string, msg: string) => Promise<boolean>): Promise<string | null> {
+ const all = await listMeetings();
+ const m = [...all].reverse().find((x) => x.interrupted && !(x as any).resumeOffered && Date.now() - (x.ended ?? x.started) < 20 * 60 * 1000);
+ if (!m || current) return null;
+ (m as any).resumeOffered = true; await save();
+ const mins = Math.max(1, Math.round((Date.now() - (m.ended ?? m.started)) / 60000));
+ const yes = await ask('Keep recording?', `Your meeting "${m.title}" stopped recording when Alice closed about ${mins} min ago. The notes so far are saved. Start recording again as a continuation?`);
+ if (!yes) return null;
+ return await startNotes(m.title.replace(/ \(continued\)$/, '') + ' (continued)');
+}
