@@ -1499,7 +1499,10 @@ Rules: never type passwords or one-time codes; if a sign-in is needed, fail with
     if (convo.on) return;
     if (modes.privacy || modes.paused || modes.micMuted) { status(modes.privacy ? 'Privacy mode is on.' : modes.paused ? 'Alice is paused.' : 'The microphone is muted.'); return; }
     if (host && !here) { bringHere(true); return; }
-    if (await startRealtime()) return;
+    // One start at a time: a double click, the wake word and a reconnect arriving together must not open several voice connections.
+    if (rt.starting || rt.ws) return;
+    rt.starting = true;
+    try { if (await startRealtime()) return; } finally { rt.starting = false; }
     let stream;
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
     catch { status('Allow the microphone so Alice can hear you.'); return; }

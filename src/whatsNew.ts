@@ -15,6 +15,7 @@ import {checkCodeUpdate,otaStatusText} from './otaUpdates';
 
 export const RELEASES: { version: string; date: string; items: string[] }[] = [
   { version: '0.25.7', date: '2026-12-10', items: [
+    'Alice can fill printed and scanned PDF forms too: she finds the blanks and writes your answers on the page.',
     'Say "do this on my computer" and Alice on your PC does it, then tells you here how it went.',
     'New Home Screen widget: Alice Shift shows today\'s shift. Long-press your Home Screen, tap +, search Alice.',
     'Alice on your PC and on your iPhone now share what they know about you, and PC Alice can add reminders, notes and calendar events to your phone.',

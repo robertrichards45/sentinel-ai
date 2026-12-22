@@ -2,11 +2,13 @@
  *  empty table cells next to a label). Pure and unit-tested; the app layer (formFill.ts) asks the AI which value
  *  goes in which box and asks Robert for anything it doesn't know. Every value is checked against its box first,
  *  so a name never lands in a date box and a dropdown only gets one of its own options. */
-import { PDFDocument, PDFTextField, PDFCheckBox, PDFDropdown, PDFRadioGroup, PDFOptionList } from 'pdf-lib';
+import { PDFDocument, PDFTextField, PDFCheckBox, PDFDropdown, PDFRadioGroup, PDFOptionList, StandardFonts, rgb } from 'pdf-lib';
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 
 export type SlotKind = 'text' | 'date' | 'checkbox' | 'choice' | 'signature';
-export type Slot = { id: string; label: string; kind: SlotKind; options?: string[]; maxLength?: number; current?: string | boolean };
+export type Slot = { id: string; label: string; kind: SlotKind; options?: string[]; maxLength?: number; current?: string | boolean;
+  /** Flat or scanned PDFs: where to write on the page (box is ymin, xmin, ymax, xmax on a 0–1000 grid, top-left origin). */
+  spot?: { page: number; box: [number, number, number, number] } };
 export type FormKind = 'pdf' | 'docx';
 export type FillResult = { bytes: Uint8Array; applied: string[]; rejected: { id: string; reason: string }[] };
 
@@ -57,6 +59,7 @@ export async function pdfSlots(bytes: Uint8Array): Promise<Slot[]> {
 }
 
 export async function fillPdf(bytes: Uint8Array, slots: Slot[], values: Record<string, unknown>): Promise<FillResult> {
+  if (slots.some((x) => x.spot)) return fillFlatPdf(bytes, slots, values);
   const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
   const form = doc.getForm(), applied: string[] = [], rejected: FillResult['rejected'] = [];
   for (const [id, v] of Object.entries(values)) {
@@ -208,4 +211,51 @@ export function parseMapping(raw: string, slots: Slot[]): { values: Record<strin
   if (j.values && typeof j.values === 'object') for (const [k, v] of Object.entries(j.values)) if (ids.has(k) && v !== null && v !== '') values[k] = v;
   const questions = Array.isArray(j.questions) ? j.questions.filter((q: any) => q && ids.has(q.id) && typeof q.ask === 'string').map((q: any) => ({ id: q.id, ask: q.ask.slice(0, 200) })) : [];
   return { values, questions };
+}
+
+
+// ---------- Flat and scanned PDFs: no form fields, so write the answers onto the page where the blanks are ----------
+const clampN = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
+/** The AI's list of blanks on a flat form → slots with page spots. Bad entries are dropped. */
+export function parseFlatSpots(raw: string, pageCount: number): Slot[] {
+  let j: any; try { j = JSON.parse(String(raw).trim().replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch { return []; }
+  const list = Array.isArray(j) ? j : Array.isArray(j?.fields) ? j.fields : [];
+  const out: Slot[] = [];
+  for (const f of list.slice(0, 120)) {
+    const label = String(f?.label ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    const page = Math.round(Number(f?.page));
+    const b = Array.isArray(f?.box) ? f.box.map(Number) : [];
+    if (!label || !(page >= 1 && page <= pageCount) || b.length !== 4 || b.some((n: number) => !Number.isFinite(n))) continue;
+    const [y0, x0, y1, x1] = b.map((n: number) => clampN(n, 0, 1000));
+    if (y1 - y0 < 4 || x1 - x0 < 4) continue;
+    const kind: SlotKind = f?.kind === 'checkbox' ? 'checkbox' : SIGN_RE.test(label) || f?.kind === 'signature' ? 'signature' : f?.kind === 'date' || (DATE_RE.test(label) && !NAME_RE.test(label)) ? 'date' : 'text';
+    out.push({ id: 'spot' + out.length, label, kind, spot: { page, box: [y0, x0, y1, x1] } });
+  }
+  return out;
+}
+/** Write values onto the page in Helvetica, sized to each blank; checkboxes get an X. Original pages are untouched otherwise. */
+export async function fillFlatPdf(bytes: Uint8Array, slots: Slot[], values: Record<string, unknown>): Promise<FillResult> {
+  const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const applied: string[] = [], rejected: FillResult['rejected'] = [];
+  for (const [id, v] of Object.entries(values)) {
+    const slot = slots.find((x) => x.id === id);
+    if (!slot?.spot) { rejected.push({ id, reason: 'no such box' }); continue; }
+    const c = checkValue(slot, v);
+    if (!c.ok) { rejected.push({ id, reason: c.reason }); continue; }
+    const page = doc.getPage(slot.spot.page - 1); const { width: W, height: H } = page.getSize();
+    const [y0, x0, y1, x1] = slot.spot.box;
+    const left = (x0 / 1000) * W, right = (x1 / 1000) * W, top = H - (y0 / 1000) * H, bottom = H - (y1 / 1000) * H;
+    const bh = top - bottom, bw = right - left;
+    if (slot.kind === 'checkbox') {
+      if (c.value === true) { const size = clampN(Math.min(bh, bw) * 0.9, 6, 14); page.drawText('X', { x: left + (bw - font.widthOfTextAtSize('X', size)) / 2, y: bottom + (bh - size * 0.7) / 2, size, font, color: rgb(0, 0, 0) }); }
+      applied.push(id); continue;
+    }
+    let text = String(c.value); let size = clampN(bh * 0.7, 7, 12);
+    while (size > 6 && font.widthOfTextAtSize(text, size) > bw - 4) size -= 0.5;
+    while (text.length > 1 && font.widthOfTextAtSize(text, size) > bw - 4) text = text.slice(0, -1);
+    page.drawText(text, { x: left + 2, y: bottom + Math.max(1.5, (bh - size) / 2 + size * 0.15), size, font, color: rgb(0, 0, 0) });
+    applied.push(id);
+  }
+  return { bytes: await doc.save(), applied, rejected };
 }

@@ -10,7 +10,7 @@ import { memory } from './memory';
 import { lastAttachment } from './attachments';
 import { pcAsk } from './pcFiles';
 import { resolvePcFolder } from './pcFilesCore';
-import { pdfSlots, fillPdf, docxSlots, fillDocx, formKind, parseMapping, type Slot, type FormKind } from './formFillCore';
+import { pdfSlots, fillPdf, docxSlots, fillDocx, formKind, parseMapping, parseFlatSpots, type Slot, type FormKind } from './formFillCore';
 
 type Session = { name: string; kind: FormKind; original: Uint8Array; slots: Slot[]; values: Record<string, unknown>; questions: { id: string; ask: string }[]; skipped: Set<string>; fromPcPath?: string };
 let session: Session | null = null;
@@ -26,6 +26,19 @@ box, a date in a name box, or one person's details in another person's box. Date
 empty. If you are not sure, leave the box out of "values" and add a question. Ask only about boxes that matter (skip
 office-use-only, "for official use", and boxes for other people unless the form is clearly about them). Never invent
 facts.`;
+
+const FLAT = `You read a printed, flat or scanned form (no fillable fields). List every blank a person writes in: lines, boxes, cells and checkboxes.
+Reply with JSON only: {"fields":[{"label":"the printed label for that blank, e.g. Last name","page":1,"box":[ymin,xmin,ymax,xmax],"kind":"text|date|checkbox|signature"}]}
+box is where the answer is WRITTEN (the blank line or box itself, not the label), on a 0-1000 grid of that page with the top-left corner at 0,0. Pages count from 1. Up to 120 fields, in reading order. No other text.`;
+/** A form with no fillable fields: the AI reads the page and finds where each answer goes. */
+async function flatSlots(name: string, bytes: Uint8Array): Promise<Slot[]> {
+  if (bytes.length > 12 * 1024 * 1024) return [];
+  const { PDFDocument } = await import('pdf-lib');
+  const pages = (await PDFDocument.load(bytes, { ignoreEncryption: true })).getPageCount();
+  if (pages > 10) return [];
+  const r = await respond('general', FLAT, [], `Form: ${name} (${pages} page${pages > 1 ? 's' : ''}). List its blanks.`, undefined, { mime: 'application/pdf', base64: bytesToB64(bytes), name });
+  return parseFlatSpots(r.text, pages);
+}
 
 async function loadSource(source: string, query?: string): Promise<{ name: string; bytes: Uint8Array; pcPath?: string } | string> {
   if (source === 'library') {
@@ -81,14 +94,16 @@ export async function fillForm(a: { action: 'start' | 'answer' | 'skip' | 'revie
       if (typeof src === 'string') return src;
       const kind = formKind(src.bytes);
       if (!kind) return `${src.name} isn't a PDF or Word file, so I can't fill it in place.`;
-      const slots = kind === 'pdf' ? await pdfSlots(src.bytes) : docxSlots(src.bytes);
-      if (!slots.length) return kind === 'pdf' ? `${src.name} has no fillable boxes (it's a flat or scanned PDF). I can make a fillable Word copy of it with make_file, then fill that.` : `I couldn't find any blanks to fill in ${src.name}.`;
+      let slots = kind === 'pdf' ? await pdfSlots(src.bytes) : docxSlots(src.bytes);
+      let flat = false;
+      if (!slots.length && kind === 'pdf') { slots = await flatSlots(src.name, src.bytes).catch(() => []); flat = slots.length > 0; }
+      if (!slots.length) return kind === 'pdf' ? `${src.name} has no fillable boxes and I couldn't find its blanks (it may be a photo that's too blurry, or longer than 10 pages). I can make a fillable Word copy of it with make_file, then fill that.` : `I couldn't find any blanks to fill in ${src.name}.`;
       session = { name: src.name, kind, original: src.bytes, slots, values: {}, questions: [], skipped: new Set(), fromPcPath: src.pcPath };
       const m = await mapValues(session, memory.prompt(session.name) + (a.text ? '\nRobert said: ' + a.text : ''));
       session.questions = m.questions;
       const res = await apply(session, m.values);
       for (const sl of slots) if (sl.kind !== 'signature' && !(sl.id in session.values) && !session.questions.some((q) => q.id === sl.id)) session.questions.push({ id: sl.id, ask: `${sl.label}?` });
-      return askNext(session, `${session.name}: ${slots.length} boxes. I filled ${res.applied.length} from what I know.`);
+      return askNext(session, `${session.name}: ${slots.length} boxes${flat ? ' (a flat form: I found the blanks myself and will write on the page, so check the preview lines up)' : ''}. I filled ${res.applied.length} from what I know.`);
     }
     const s = session;
     if (!s) return 'There is no form in progress. Say "fill out this form" with the form attached, or name one on your PC.';

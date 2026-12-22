@@ -66,3 +66,31 @@ test('page targets: school papers are double-spaced, other documents single-spac
   assert.equal(wordsForPages(3, 'write me a three-page paper on peacocks'), 825);
   assert.equal(wordsForPages(2, 'a two page memo about overtime'), 1000);
 });
+
+test('flat or scanned PDFs: blanks found by the AI are filled by writing on the page', async () => {
+  const { PDFDocument, StandardFonts } = await import('pdf-lib');
+  const { parseFlatSpots, fillPdf } = await import('../src/formFillCore');
+  const { pdfText } = await import('../src/libraryCore');
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const page = doc.addPage([612, 792]);
+  page.drawText('Name: ____________   Date: ________   Signature: ________', { x: 40, y: 700, size: 11, font });
+  const flat = await doc.save();
+  const raw = JSON.stringify({ fields: [
+    { label: 'Name', page: 1, box: [100, 130, 125, 330], kind: 'text' },
+    { label: 'Date', page: 1, box: [100, 400, 125, 520], kind: 'date' },
+    { label: 'Signature', page: 1, box: [100, 600, 125, 760] },
+    { label: 'US citizen', page: 1, box: [150, 60, 165, 80], kind: 'checkbox' },
+    { label: 'Bad page', page: 3, box: [1, 1, 50, 50] },
+    { label: '', page: 1, box: [1, 1, 50, 50] },
+  ] });
+  const slots = parseFlatSpots(raw, 1);
+  assert.deepEqual(slots.map((x) => [x.label, x.kind]), [['Name', 'text'], ['Date', 'date'], ['Signature', 'signature'], ['US citizen', 'checkbox']]);
+  const res = await fillPdf(flat, slots, { spot0: 'Robert Richards', spot1: '2026-12-21', spot2: 'R. Richards', spot3: true });
+  assert.deepEqual(res.applied.sort(), ['spot0', 'spot1', 'spot3']);
+  assert.equal(res.rejected[0].id, 'spot2'); // signatures stay for Robert
+  const text = pdfText(res.bytes);
+  assert.match(text, /Robert Richards/);
+  assert.match(text, /X/);
+  assert.deepEqual(parseFlatSpots('not json', 1), []);
+});
