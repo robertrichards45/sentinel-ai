@@ -790,6 +790,7 @@ import {diagnosticSummary} from '../src/diagnosticCore';
 const safeDiag=diagnosticSummary({t:100,k:'js-error',d:{fatal:true,ms:5,msg:'private',stack:'private',extra:{secret:'private'}}});
 check('diagnostic payload strips raw strings and nested data',JSON.stringify(safeDiag)==='{"t":100,"k":"js-error","d":{"fatal":true,"ms":5}}');
 check('diagnostic payload keeps the release run, runtime and embedded flag',JSON.stringify(diagnosticSummary({t:1,k:'app-start',d:{run:166,runtime:2,embedded:false,sha:'abc'}}))===JSON.stringify({t:1,k:'app-start',d:{run:166,runtime:2,embedded:false}}));
+check('diagnostics distinguish answers without sending paths',JSON.stringify(diagnosticSummary({t:1,k:'ai-error',d:{path:'/v1/respond',status:503}})?.d)===JSON.stringify({code:1,status:503})&&diagnosticSummary({t:1,k:'ai-error',d:{path:'/v1/desktop/status'}})?.d?.code===2);
 check('diagnostic payload rejects arbitrary category and malformed measurement',diagnosticSummary({t:100,k:'private text'})===null&&diagnosticSummary({t:100,k:'ai-error',d:{ms:'private',count:Infinity}})?.d===undefined);
 
 

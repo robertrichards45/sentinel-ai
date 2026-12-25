@@ -75,3 +75,13 @@ test('automatic diagnostics file one report per repeated problem per day; fatal 
   assert.ok(observe('i1', { k: 'live-error' }), 'new day, new report');
   assert.equal(store.open().filter((x) => x.source === 'auto').length, 3);
 });
+
+test('answer failures count separately and report HTTP statuses', () => {
+  const observe = createAutoReports(createReportStore(), { threshold: 2 });
+  const fail = (code, status) => observe('i', { k: 'ai-error', d: { code, status } });
+  assert.equal(fail(2, 403), null);
+  assert.equal(fail(undefined, 500), null);
+  assert.equal(fail(1, 429), null);
+  assert.match(fail(1, 503).text, /^Automatic diagnostics: answers failed \(ai-error\) 2 times today, HTTP statuses 429, 503\./);
+  assert.match(fail(2, 403).text, /other requests failed/);
+});
