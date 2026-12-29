@@ -1,45 +1,60 @@
-# SENTINEL AI
+# Alice (Sentinel AI)
 
-An unofficial, modular AI platform for the **G2 AI Smart Glasses Pro** (Beken BK7258), replacing the Wheat Pro app.
-Heavy AI runs on the iPhone and in the cloud, not on the glasses' small processor and 260 mAh battery.
+A cross-platform personal AI assistant spanning **iPhone / Android & Smart Glasses**, a **Node.js 24 + SQLite WAL cloud gateway**, and a **Windows Electron desktop companion**.
 
-> Honest status: see **docs/FEATURE_MATRIX.md** (also shown in the app under Settings → Feature status).
+> Honest status and verification evidence: see **[docs/STATUS.md](docs/STATUS.md)** and **[docs/FEATURE_MATRIX.md](docs/FEATURE_MATRIX.md)**.
 
 ## Architecture
 
 ```
- Glasses (BK7258 + BLE chip)            iPhone: SENTINEL AI app                     Cloud / PC
- ───────────────────────────           ─────────────────────────────               ──────────────────
- BLE 56FF/57FF/FA00 (status) ──────▶  src/ble.ts          link + auto-reconnect    OpenAI (HTTPS)
- BLE FEF5 firmware update   ──╳──     src/protocol.ts     decoder (tested)          • gpt-transcribe
- Classic BT headset audio  ◀──────▶  src/voice.ts        mic in / voice out        • gpt-6-luna (text+image)
- USB drive (photos/videos) ─(Files)▶ src/media*.ts       import, verify, fix dates
- Wi-Fi hotspot (blocked)   ─ ─ ─ ▶   src/wifiProbe.ts    read-only probe          PC: pc-tools/*.py
-                                      src/assistant.ts    turn orchestration           backup, BLE scan,
-                                      src/intents.ts      strict action parsing        GATT dump, capture
-                                      src/actions.ts      reminders, calendar, mail,
-                                                          maps, location (confirmed)
-                                      src/memory*.ts      local personal memory
-                                      src/modes.ts        specialised AI modes + packs
-                                      src/features.ts     feature matrix (source of truth)
+ Smart Glasses / Wearables            Mobile App (Expo / React Native)              Cloud Gateway (Railway)
+ ──────────────────────────           ────────────────────────────────              ───────────────────────
+ BLE 56FF/57FF/FA00 (status) ──────▶  App.tsx + src/screens/*                       server/src/index.mjs
+ BLE FEF5 firmware update   ──╳──     src/live.ts        OpenAI / Gemini Live       • SQLite WAL persistence (db.mjs)
+ Classic BT / Opus stream   ◀──────▶  src/convoLog.ts    SQLite WAL + FTS5          • Non-deterministic v2 install tokens
+ USB media (read-only)      ──────▶   src/storage.ts     hidden .alice-internal     • Hard budget & failover enforcement
+                                      src/syncClient.ts  bidirectional tombstones   • Per-device desktop tokens + SSE
+                                      src/actionPolicyCore.ts  typed risk tiers     • Self-hosted Expo OTA (ota.mjs)
+
+                                      Windows Desktop Companion (desktop-app/)
+                                      ────────────────────────────────────────
+                                      • Persistent orb, tray, panel & multi-monitor HiDPI engine
+                                      • Main-process governance, emergency stop & lock-screen pause
+                                      • Safe file tools, bidirectional CalDAV, background browser
+                                      • Modular CSP-strict web console (server/src/desktop/app.js)
 ```
 
-**Extensibility:** new AI modes install as JSON *mode packs* (Settings → Mode packs) without an app update. New glasses features plug in by adding a record type to `protocol.ts` once captured. New actions get added to `intents.ts` (with a test) and `actions.ts`.
+## Quick Start & Verification
 
-**Safety:** BLE writes are disabled globally, and the firmware-update service is hard-blocked. Every reminder, event, email and navigation request asks for confirmation. Privacy mode stops all cloud traffic. The API key lives in the iOS Keychain (this device only).
+Requires **Node.js 24+**.
 
-## Develop (Windows)
+```bash
+npm ci && npm ci --prefix desktop-app
+npm run ci:verify
 ```
-npm install
-npx tsc --noEmit                 # type check
-npx tsx test/protocol.test.ts    # decoder vs real BLE captures
-npx tsx test/core.test.ts        # media/intents/memory/modes (+ real photos on Robert's PC)
-npx tsx scripts/matrix.ts        # regenerate docs/FEATURE_MATRIX.md
-npx expo export --platform ios   # prove the iOS bundle builds
-```
-The iPhone build runs on GitHub's Mac runners: `.github/workflows/ios-build.yml` produces an unsigned `.ipa`. Install instructions: docs/INSTALL.md.
 
-## PC tools (`pc-tools/`)
-`glasses_backup.py` (read-only verified media backup), `ble_scan.py`, `gatt_dump.py`, `notify_listen.py`, `check_media.py`, `mp4_info.py`.
+Individual suites:
+```bash
+npx tsc --noEmit                 # TypeScript check
+npm test --prefix server         # Server hardening, auth, sync, desktop & OTA tests
+npm test --prefix desktop-app    # Windows companion governance, files, calendar & security tests
+node scripts/secret-scan.mjs     # Secret & credential scanner
+node scripts/wiring-guard.mjs    # Verifies every src/ & server/src/ module is reachable
+node scripts/ota-native-guard.mjs # Verifies JS-only OTA safety against ota/native.json
+```
+
+## Builds & Releases
+
+- **Mobile (iOS / Android / OTA):** `.github/workflows/ios-build.yml` — JS-only pushes to `main` ship via OTA; native changes trigger iOS/Android builds and TestFlight uploads (see `docs/TESTFLIGHT.md` and `docs/OTA_UPDATES.md`).
+- **Windows Desktop:** `.github/workflows/desktop-build.yml` — publishes immutable versioned releases and updates `alice-desktop-latest` atomically.
+- **PR Validation:** `.github/workflows/alice-validation.yml` — runs `npm run ci:verify` on every PR.
+- **Self-Repair:** `.github/workflows/alice-self-repair.yml` — sandboxed Codex repair workflow that verifies patches in a read-only job and always opens a PR for review.
+
+## PC Diagnostic Tools (`pc-tools/`)
+
+Read-only helper scripts for smart glasses diagnostics and USB backup:
+- `glasses_backup.py` (set `G2_USB_SERIAL` or auto-detect CherryUSB MSC drive)
+- `ble_scan.py`, `gatt_dump.py`, `notify_listen.py` (pass BLE MAC via CLI arg or `G2_BLE_ADDR`)
+- `check_media.py`, `mp4_info.py`, `inspect_ipa.py`
 
 Not affiliated with the glasses manufacturer or the Wheat Pro app.

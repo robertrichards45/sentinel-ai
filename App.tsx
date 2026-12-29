@@ -62,7 +62,7 @@ import { healthUrl } from './src/ai';
 import { live, LiveState } from './src/live';
 import './src/glassesVoice'; // glasses microphone -> Alice, app-wide
 import { Backdrop, Orb } from './src/Orb';
-import { C, F, Glass, Ionicons, tick } from './src/ui';
+import { C, F, Glass, Ionicons, ThemeContext, tick } from './src/ui';
 import { askForNotificationsOnce } from './src/notifyPermission';
 import { useLayout, knownFoldable } from './src/layout';
 
@@ -142,6 +142,24 @@ function Rail({ tab, setTab, showTalk, width }: { tab: Tab; setTab: (t: Tab) => 
       </Glass>
     </View>
   );
+}
+
+class ScreenErrorBoundary extends React.Component<{ children: React.ReactNode }, { err: string | null }> {
+  state = { err: null as string | null };
+  static getDerivedStateFromError(error: unknown) { return { err: String((error as Error)?.message || error || 'Unexpected error').slice(0, 200) }; }
+  render() {
+    if (!this.state.err) return this.props.children;
+    return (
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28, gap: 14 }}>
+        <Ionicons name="alert-circle-outline" size={38} color={C.amber} />
+        <Text style={{ color: C.ink, fontFamily: F.display, fontSize: 20, textAlign: 'center' }}>This screen hit a snag</Text>
+        <Text style={{ color: C.sub, fontFamily: F.regular, fontSize: 14, textAlign: 'center' }}>{this.state.err}</Text>
+        <Pressable onPress={() => this.setState({ err: null })} style={{ paddingHorizontal: 20, paddingVertical: 12, borderRadius: 999, backgroundColor: C.violet }}>
+          <Text style={{ color: '#fff', fontFamily: F.semibold, fontSize: 15 }}>Reload screen</Text>
+        </Pressable>
+      </View>
+    );
+  }
 }
 
 function Shell() {
@@ -241,10 +259,12 @@ function Shell() {
     assist: <Assist />, media: <Media />, memory: <Memory />, settings: <Settings openTraining={openTraining} onTrainingOpened={trainingOpened} />,
   };
   return (
-    <View key={themeKey} style={{ flex: 1, backgroundColor: C.bg }}>
+    <ThemeContext.Provider value={themeKey}>
+    <View style={{ flex: 1, backgroundColor: C.bg }}>
       <StatusBar style="light" />
       <Backdrop />
       <View style={{ flex: 1, paddingTop: inset.top }}>
+        <ScreenErrorBoundary>
         {ready && fontsLoaded && needsSetup ? <Centered wide={lay.wide}><Onboarding onDone={() => { setNeedsSetup(false); startGlasses(); if (!getSettings().toured) setTour(true); }} /></Centered>
           : ready && fontsLoaded && tour ? <Centered wide={lay.wide}><Tour onDone={() => { setTour(false); setTab('assist' as any); }} /></Centered>
           : ready && fontsLoaded && lay.wide ? (
@@ -260,12 +280,14 @@ function Shell() {
           )
           : ready && fontsLoaded && lay.cover && !coverFull ? <Assist variant="cover" onOpenApp={() => { setCoverFull(true); setTab('home'); }} />
           : ready && fontsLoaded ? <FadeIn k={tab}>{screens[tab]}</FadeIn> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><Orb size={140} /></View>}
+        </ScreenErrorBoundary>
       </View>
       {ready && fontsLoaded && !needsSetup && !tour && !(lay.cover && !coverFull) ? <ActivityBanner /> : null}
       {ready && fontsLoaded && !needsSetup ? <><ShiftRosterModal /><LibraryModal /><MeetingModeModal /><ActivityModal /></> : null}
       {ready && fontsLoaded && !needsSetup && !tour && !lay.wide && !(lay.cover && !coverFull)
         ? <TabBar tab={tab} setTab={openTab} /> : null}
     </View>
+    </ThemeContext.Provider>
   );
 }
 

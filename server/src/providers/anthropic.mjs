@@ -24,10 +24,16 @@ async function call(body, timeoutMs = 60000) {
 }
 
 export async function respond({ model, system, history, text, imageBase64, photos, file }) {
-  const messages = (history ?? []).map((h) => ({
-    role: h.role === 'assistant' ? 'assistant' : 'user',
-    content: [{ type: 'text', text: String(h.text ?? '') }],
-  }));
+  // Coalesce consecutive same-role messages so Anthropic never rejects with HTTP 400.
+  const messages = [];
+  for (const h of history ?? []) {
+    const role = h.role === 'assistant' ? 'assistant' : 'user';
+    const part = { type: 'text', text: String(h.text ?? '') };
+    if (!part.text) continue;
+    const prev = messages[messages.length - 1];
+    if (prev && prev.role === role) prev.content.push(part);
+    else messages.push({ role, content: [part] });
+  }
   const content = [];
   if (imageBase64) content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: imageBase64 } });
   for (const photo of photos ?? []) content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: photo } });
@@ -39,7 +45,9 @@ export async function respond({ model, system, history, text, imageBase64, photo
     content.push({ type: 'text', text: `Attached file "${file.name}":\n` + Buffer.from(file.base64, 'base64').toString('utf8').slice(0, 200000) });
   }
   content.push({ type: 'text', text: text || 'What do you see?' });
-  messages.push({ role: 'user', content });
+  const last = messages[messages.length - 1];
+  if (last && last.role === 'user') last.content.push(...content);
+  else messages.push({ role: 'user', content });
   const body = { model, max_tokens: 4096, system: system || undefined, messages };
   const j = await call(body);
   const out = (j.content ?? []).filter((c) => c.type === 'text').map((c) => c.text ?? '').join('\n').trim();

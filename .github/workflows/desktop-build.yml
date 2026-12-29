@@ -1,5 +1,5 @@
 # Builds Alice for Windows (desktop-app/) into an installer on GitHub's Windows runners.
-# Output: Alice-Setup-<version>.exe as an artifact and on the "alice-desktop-latest" release.
+# Publishes an immutable versioned release AND updates alice-desktop-latest in-place (zero 404 downtime).
 name: Alice for Windows
 
 on:
@@ -9,7 +9,7 @@ on:
     paths: ['desktop-app/**', '.github/workflows/desktop-build.yml']
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: desktop-${{ github.ref }}
@@ -19,18 +19,27 @@ jobs:
   windows:
     runs-on: windows-latest
     timeout-minutes: 30
+    permissions:
+      contents: write
     defaults:
       run:
         working-directory: desktop-app
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm, cache-dependency-path: desktop-app/package-lock.json }
+        with: { node-version: 24, cache: npm, cache-dependency-path: desktop-app/package-lock.json }
       - run: npm ci
+      - name: Secret scan
+        working-directory: .
+        run: node scripts/secret-scan.mjs
       - run: npm test
       - name: Build installer
         run: npx electron-builder --win nsis --publish never
-        env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+        env:
+          # When WIN_CSC_LINK + WIN_CSC_KEY_PASSWORD secrets are configured, electron-builder signs the installer automatically.
+          CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.WIN_CSC_LINK != '' && 'true' || 'false' }}
       - uses: actions/upload-artifact@v4
         with:
           name: Alice-Setup
@@ -38,12 +47,31 @@ jobs:
             desktop-app/dist/Alice-Setup.exe
             desktop-app/dist/latest.yml
           retention-days: 7
-      # The app updates itself from this release (electron-updater reads latest.yml here).
-      - name: Publish as the latest Windows release
+      - name: Publish immutable versioned release and update latest atomically
         if: github.ref == 'refs/heads/main'
         shell: bash
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
+          set -euo pipefail
           ls dist
-          gh release delete alice-desktop-latest --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
-          gh release create alice-desktop-latest --repo "$GITHUB_REPOSITORY" --title "Alice for Windows" --notes "Alice for Windows $(node -p "require('./package.json').version") (built from ${GITHUB_SHA::7}). The app updates itself from here." --prerelease --latest=false dist/Alice-Setup.exe dist/Alice-Setup.exe.blockmap dist/latest.yml
+          VER=$(node -p "require('./package.json').version")
+          TAG="alice-desktop-v${VER}-${GITHUB_RUN_NUMBER}"
+          NOTES="Alice for Windows ${VER} (built from ${GITHUB_SHA::7}, run ${GITHUB_RUN_NUMBER})."
+          # 1. Publish immutable versioned release (draft first so partial uploads are never visible)
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --latest=false \
+            --title "Alice for Windows ${VER} (#${GITHUB_RUN_NUMBER})" \
+            --notes "$NOTES" \
+            dist/Alice-Setup.exe dist/Alice-Setup.exe.blockmap dist/latest.yml
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
+          # 2. Update rolling alice-desktop-latest in-place without deleting it first (prevents 404 during uploads)
+          if gh release view alice-desktop-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload alice-desktop-latest --repo "$GITHUB_REPOSITORY" --clobber \
+              dist/Alice-Setup.exe dist/Alice-Setup.exe.blockmap dist/latest.yml
+            gh release edit alice-desktop-latest --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --notes "${NOTES} Immutable release: ${TAG}."
+          else
+            gh release create alice-desktop-latest --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "Alice for Windows" \
+              --notes "${NOTES} Immutable release: ${TAG}." \
+              dist/Alice-Setup.exe dist/Alice-Setup.exe.blockmap dist/latest.yml
+          fi

@@ -105,7 +105,7 @@ export function parseAdvert(mfg: Uint8Array): { company: number; mac?: string; f
   return { company };
 }
 
-/** Glasses SSID is derived from the last 2 bytes of the BT address (verified: C4:01:03:00:4E:31 -> G2-4E31). */
+/** Glasses SSID is derived from the last 2 bytes of the BT address (e.g. AA:BB:CC:DD:4E:31 -> G2-4E31). */
 export const ssidFromMac = (m: string) => 'G2-' + m.replace(/:/g, '').slice(-4).toUpperCase();
 
 /**

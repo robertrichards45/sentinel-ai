@@ -86,7 +86,13 @@ export function unwired() {
 export function testsNotInCi() {
   const ci = readFileSync(join(ROOT, '.github/workflows/ios-build.yml'), 'utf8');
   const job = ci.slice(ci.indexOf('\n  test:'), ci.indexOf('\n  live:'));
-  return readdirSync(join(ROOT, 'test')).filter((n) => n.endsWith('.test.ts')).filter((n) => !job.includes(`test/${n}`)).map((n) => `test/${n}`);
+  const allTests = readdirSync(join(ROOT, 'test')).filter((n) => n.endsWith('.test.ts') || n.endsWith('.test.mjs'));
+  // When CI invokes the unified dynamic runner (`npm run ci:verify`), every test/*.test.ts and test/*.test.mjs is covered.
+  if (/\bnpm run ci:verify\b|\bnode scripts\/ci-verify\.mjs\b/.test(job) && existsSync(join(ROOT, 'scripts/ci-verify.mjs'))) {
+    const runner = readFileSync(join(ROOT, 'scripts/ci-verify.mjs'), 'utf8');
+    if (runner.includes(".endsWith('.test.ts')") && runner.includes(".endsWith('.test.mjs')")) return [];
+  }
+  return allTests.filter((n) => !job.includes(`test/${n}`)).map((n) => `test/${n}`);
 }
 
 if (process.argv[1] && basename(process.argv[1]) === 'wiring-guard.mjs') {

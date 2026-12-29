@@ -105,10 +105,12 @@ function userFolder(which) {
   return insideHome(which) && fs.existsSync(which) && fs.statSync(which).isDirectory() ? path.resolve(which) : null;
 }
 
-/** True for a real path inside the user's own folder (no escaping with ..). Exported for tests. */
+/** True for a real path inside the user's own folder (no escaping with .. or symlinks). Exported for tests. */
 function insideHome(p, home = HOME) {
   if (typeof p !== 'string' || !p) return false;
-  const full = path.resolve(p), rel = path.relative(home, full);
+  const resolvedHome = fs.existsSync(home) ? fs.realpathSync(home) : path.resolve(home);
+  const full = fs.existsSync(p) ? fs.realpathSync(p) : path.resolve(p);
+  const rel = path.relative(resolvedHome, full);
   return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel);
 }
 
@@ -261,8 +263,8 @@ async function run(a, host) {
       const MAP = { play_pause: 0xB3, next: 0xB0, prev: 0xB1, mute: 0xAD, vol_down: 0xAE, vol_up: 0xAF };
       const vk = MAP[String(a.op || '').toLowerCase()];
       if (!vk) return { ok: false, text: 'Unknown media key. Use play_pause, next, prev, mute, vol_up, vol_down.' };
-      if (!host.input?.key) return { ok: false, text: 'Media key input not available.' };
-      await host.input.key([vk]);
+      if (!host.input?.keys) return { ok: false, text: 'Media key input not available.' };
+      await host.input.keys([vk]);
       return { ok: true, text: `Media ${a.op} sent.` };
     }
     if (type === 'list_windows') {
@@ -291,9 +293,7 @@ async function run(a, host) {
       if (pick.error) return { ok: false, text: pick.error + ' Nothing was changed.' };
       const w = pick.window;
       const name = `${w.process} — ${w.title.slice(0, 60)}`;
-      if (op === 'close') {
-        await host.input.closeWindow(w.hwnd);
-      } else if (op === 'focus') await host.input.focusWindow(w.hwnd);
+      if (op === 'focus') await host.input.focusWindow(w.hwnd);
       else if (op === 'minimize') await host.input.showWindow(w.hwnd, 6);
       else if (op === 'maximize') await host.input.showWindow(w.hwnd, 3);
       else if (op === 'restore') await host.input.showWindow(w.hwnd, 9);
@@ -307,12 +307,12 @@ async function run(a, host) {
       await new Promise((r) => setTimeout(r, 450));
       const after = (await host.input.windows()).find((x) => x.hwnd === w.hwnd);
       const fg = await host.input.foreground();
-      const ok = op === 'close' ? !after : !after ? false
+      const expectedRect = ['left', 'right', 'other_monitor'].includes(op) || /^monitor_\d$/.test(op) ? targetRect(op, w, host.displays()) : null;
+      const ok = !after ? false
         : op === 'minimize' ? after.state === 'min' : op === 'maximize' ? after.state === 'max'
         : op === 'restore' ? after.state === 'normal' : op === 'focus' ? fg?.hwnd === w.hwnd
-        : (() => { const t = targetRect(op === 'left' || op === 'right' ? op : 'restore', w, host.displays()); const c = { x: after.x + after.width / 2, y: after.y + after.height / 2 }; return op === 'left' ? c.x < (w.x + w.width / 2) + 1 || after.x <= (t?.x ?? after.x) + 20 : true; })();
-      const verb = { focus: 'Switched to', minimize: 'Minimized', maximize: 'Maximized', restore: 'Restored', left: 'Snapped left:', right: 'Snapped right:', other_monitor: 'Moved to your other monitor:', close: 'Closed' }[op] || 'Moved:';
-      if (op === 'close' && after) return { ok: false, text: `${name} is still open. It may be asking to save; check it.` };
+        : expectedRect ? (Math.abs(after.x - expectedRect.x) <= 80 && Math.abs(after.y - expectedRect.y) <= 80) : true;
+      const verb = { focus: 'Switched to', minimize: 'Minimized', maximize: 'Maximized', restore: 'Restored', left: 'Snapped left:', right: 'Snapped right:', other_monitor: 'Moved to your other monitor:' }[op] || 'Moved:';
       return ok ? { ok: true, text: `${verb} ${name}.` } : { ok: false, text: `I tried (${op}) on ${name}, but it didn’t change as expected.` };
     }
     // Named controls in the window the user is looking at (UI Automation): steadier than clicking by position.

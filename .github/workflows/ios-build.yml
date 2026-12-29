@@ -1,7 +1,5 @@
-# Builds SENTINEL AI for iPhone on GitHub's Mac runners (no Mac needed).
-# Output: an UNSIGNED .ipa artifact. Sign + install it from Windows with
-# Sideloadly (free Apple ID, re-sign every 7 days) — see docs/INSTALL.md.
-name: iOS build (unsigned IPA)
+# Builds SENTINEL AI for iPhone & Android on GitHub runners and publishes OTA updates on JS-only pushes.
+name: iOS & Android build + OTA
 
 on:
   workflow_dispatch:
@@ -11,14 +9,18 @@ on:
         type: boolean
         default: false
       testflight:
-        description: 'Also sign this build and upload it to TestFlight (needs the Apple keys, see docs/TESTFLIGHT.md)'
+        description: 'Also sign this build and upload it to TestFlight (needs Apple keys, see docs/TESTFLIGHT.md)'
         type: boolean
         default: false
+      build_native:
+        description: 'Force native iOS & Android builds even if only JS changed'
+        type: boolean
+        default: true
   push:
     branches: [main]
 
 permissions:
-  contents: write
+  contents: read
 
 # Only the newest push builds and publishes; an older run can't overwrite a newer release.
 concurrency:
@@ -28,35 +30,36 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      native_changed: ${{ steps.changes.outputs.native }}
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 2 }
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
-      - run: npm ci
-      - run: npx tsc --noEmit
-      - run: npx tsx test/protocol.test.ts
-        env: { G2_FIXTURES: test/fixtures }
-      - run: npx tsx test/wiring.test.ts
-      - run: npx tsx test/wakeWordCore.test.ts
-      - run: bash test/android-build-retry.sh
-      - run: bash test/native-release-publish.sh
-      - run: npx tsx --test test/council.test.ts test/trainingImport.test.ts test/trainingCalendar.test.ts test/otaCore.test.ts test/musicCore.test.ts test/crashCore.test.ts test/calendarZone.test.ts test/storageCore.test.ts test/transferCore.test.ts test/whoIsWorking.test.ts test/settingsVoice.test.ts test/eventPlan.test.ts test/calendarPersonnelConflict.test.ts test/pcFiles.test.ts test/meetingMinutesCore.test.ts test/meetingModeCore.test.ts test/recurrence.test.ts test/formFill.test.ts test/shiftView.test.ts test/phoneControl.test.ts test/library.test.ts test/pcHandoff.test.ts test/arrivalAlerts.test.ts test/friendlyError.test.ts test/theme.test.ts test/hoursActivity.test.ts test/turnTakingAndSeries.test.ts test/backupCore.test.ts test/bargeIn.test.ts test/caldavCore.test.ts test/calendarDefaultsCore.test.ts test/commsDirectoryCore.test.ts test/conversationalCards.test.ts test/devCoordCore.test.ts test/formsCore.test.ts test/governanceCore.test.ts test/iphoneControlCore.test.ts test/p0MemoryAndBargeIn.test.ts test/pcFileSearch.test.ts test/pr2Reconcile.test.ts test/projectsCore.test.ts test/pronunciationCore.test.ts test/recallRosterCore.test.ts test/reliabilityHardening.test.ts test/remoteFilesCore.test.ts test/rosterIdentityCore.test.ts test/syncMergeCore.test.ts test/universalSearchCore.test.ts test/workspaceCore.test.ts
-      - run: node --test test/ota.test.mjs
-      - run: node scripts/secret-scan.mjs
-      - run: node scripts/wiring-guard.mjs
-      - run: node --test test/wiringGuard.test.mjs
-      - run: node --test test/secretScan.test.mjs
-      - run: npx tsx test/stress.test.ts
-      - run: npx tsx test/core.test.ts
-        env: { G2_FIXTURES: test/fixtures }
+      - run: npm ci && npm ci --prefix desktop-app
+      - name: Detect native changes
+        id: changes
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "${{ vars.FORCE_NATIVE_ON_PUSH }}" = "true" ]; then
+            echo "native=true" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only HEAD~1 HEAD 2>/dev/null | grep -Eq '^(app\.json|package-lock\.json|modules/|plugins/|targets/|assets/|ota/native\.json|\.github/workflows/ios-build\.yml|scripts/manual-testflight\.py|scripts/build-android\.sh|scripts/select-xcode\.sh)'; then
+            echo "native=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "native=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Run unified CI verification (mobile + server + desktop + guards)
+        run: npm run ci:verify
 
   live:
     # Alice's real voice brain, end to end: 34 everyday requests must use the right ability (>= 90%).
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22 }
+        with: { node-version: 24 }
       - run: node test/live/extract-tools.mjs
       - name: Optional live AI provider validation
         if: github.event_name == 'workflow_dispatch' && inputs.live_ai_test == true
@@ -67,12 +70,13 @@ jobs:
 
   ota:
     # Over-the-air code update: JavaScript and images only, published on every push to main. Phones with the same
-    # native runtime pick it up from the Alice server without reinstalling (docs/OTA_UPDATES.md). Signing is off
-    # for now; when app.json names a codeSigningCertificate, this job signs with the ALICE_OTA_PRIVATE_KEY secret.
+    # native runtime pick it up from the Alice server without reinstalling (docs/OTA_UPDATES.md).
     needs: [test, live]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: write
     env:
       OTA_PRIVATE_KEY: ${{ secrets.ALICE_OTA_PRIVATE_KEY }}
     steps:
@@ -123,8 +127,11 @@ jobs:
 
   ios:
     needs: [test, live]
+    if: needs.test.outputs.native_changed == 'true' || (github.event_name == 'workflow_dispatch' && inputs.build_native == true)
     runs-on: xcode-27 # GitHub's Xcode 27 image (macOS 27); iPhone Duo needs the iOS 27.1 SDK
     timeout-minutes: 60
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -139,13 +146,26 @@ jobs:
         env: { CI: 1 }
       - name: Build (Release, unsigned)
         run: |
-          set -o pipefail
+          set -euo pipefail
           WS=$(ls -d ios/*.xcworkspace | head -n1); SCHEME=$(basename "$WS" .xcworkspace)
           echo "Workspace $WS  scheme $SCHEME"
-          xcodebuild -workspace "$WS" -scheme "$SCHEME" \
+          if ! xcodebuild -workspace "$WS" -scheme "$SCHEME" \
             -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            | tail -n 80
+            > xcodebuild.log 2>&1; then
+            echo "::error::xcodebuild failed — last 200 lines:"
+            tail -n 200 xcodebuild.log
+            exit 1
+          fi
+          tail -n 40 xcodebuild.log
+      - name: Upload xcodebuild log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Alice-ios-build-log
+          path: xcodebuild.log
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Package .ipa
         run: |
           mkdir -p Payload
@@ -157,8 +177,6 @@ jobs:
           name: Alice-unsigned-ipa
           path: SENTINEL-AI-unsigned.ipa
           retention-days: 30
-      # Also publish it as the "latest" release so it can be downloaded straight from GitHub on any device:
-      # https://github.com/robertrichards45/sentinel-ai/releases/latest/download/Alice.ipa
       - name: Publish as latest release
         if: github.ref == 'refs/heads/main'
         env:
@@ -170,25 +188,26 @@ jobs:
           bash scripts/publish-native-release.sh ios "$VER"
 
   testflight:
-    # Signed build uploaded to App Store Connect -> TestFlight. Same build number as this run's unsigned IPA.
-    # Runs on every push to main (Robert, Dec 2026), or by hand with "testflight" ticked. To pause uploads on push,
-    # set the repository variable TESTFLIGHT_ON_PUSH to false. Setup: docs/TESTFLIGHT.md
+    # Signed build uploaded to App Store Connect -> TestFlight. Runs on native changes or manual dispatch.
+    # To pause uploads on push, set repository variable TESTFLIGHT_ON_PUSH=false. Setup: docs/TESTFLIGHT.md
     needs: [test, live]
-    if: (github.event_name == 'workflow_dispatch' && inputs.testflight == true) || (github.event_name == 'push' && vars.TESTFLIGHT_ON_PUSH != 'false')
+    if: (github.event_name == 'workflow_dispatch' && inputs.testflight == true) || (github.event_name == 'push' && needs.test.outputs.native_changed == 'true' && vars.TESTFLIGHT_ON_PUSH != 'false') || (github.event_name == 'push' && vars.TESTFLIGHT_ON_PUSH == 'always')
     runs-on: xcode-27
     timeout-minutes: 75
+    permissions:
+      contents: read
     env:
-      # Not secret: team, key and issuer IDs (secrets of the same name override them). Distribution signing credentials are stored in GitHub secrets.
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID || 'QMCG6Z35CN' }}
-      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID || 'S4FZ34CLS7' }}
-      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID || '4f5694e8-4750-4aaf-a557-565e97c97900' }}
+      # Configure APPLE_TEAM_ID, ASC_KEY_ID, and ASC_ISSUER_ID as repository secrets or variables.
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID || vars.APPLE_TEAM_ID }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID || vars.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID || vars.ASC_ISSUER_ID }}
       HAS_UPLOAD_KEY: ${{ secrets.ASC_KEY_P8 != '' }}
       HAS_DISTRIBUTION_IDENTITY: ${{ secrets.IOS_DISTRIBUTION_P12_BASE64 != '' && secrets.IOS_DISTRIBUTION_P12_PASSWORD != '' }}
       HAS_APP_PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 != '' }}
     steps:
       - name: Verify signing credentials are configured (no automatic fallback)
         run: |
-          for v in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID; do [ -n "${!v}" ] || { echo "::error::Missing setting $v"; exit 1; }; done
+          for v in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID; do [ -n "${!v}" ] || { echo "::error::Missing setting $v (set in GitHub repo secrets or variables)"; exit 1; }; done
           for v in HAS_UPLOAD_KEY HAS_DISTRIBUTION_IDENTITY HAS_APP_PROFILE; do [ "${!v}" = "true" ] || { echo "::error::Manual signing configuration missing: $v. No Apple changes attempted."; exit 1; }; done
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -211,15 +230,17 @@ jobs:
           IOS_DISTRIBUTION_P12_BASE64: ${{ secrets.IOS_DISTRIBUTION_P12_BASE64 }}
           IOS_DISTRIBUTION_P12_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_P12_PASSWORD }}
           IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
-          # Only needed once the Home Screen widget is built (its own App Store profile).
           IOS_WIDGET_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_WIDGET_PROVISIONING_PROFILE_BASE64 }}
         run: python3 scripts/manual-testflight.py com.robert.sentinelai
 
   android:
     # The Android version (Galaxy Z Fold and other Android phones). Output: an installable .apk.
     needs: [test, live]
+    if: needs.test.outputs.native_changed == 'true' || (github.event_name == 'workflow_dispatch' && inputs.build_native == true)
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -254,11 +275,12 @@ jobs:
           retention-days: 30
 
   android-publish:
-    # Adds the .apk to the same "latest" release as the iPhone build:
-    # https://github.com/robertrichards45/sentinel-ai/releases/latest/download/Alice.apk
     needs: [ios, android]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

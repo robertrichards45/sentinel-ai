@@ -100,7 +100,7 @@ for (let r = 0; r < 200; r++) {
     for (let k = 0; k < 300; k++) st = navUpdate(st, { lat: 40 + (rnd() - 0.5) * 0.02, lon: -80 + (rnd() - 0.5) * 0.02 }).state;
   } catch (e: any) { check('navigation never throws', false, e?.message); break; }
 }
-check('distance words sane', ['200 feet', 'half a mile', '3.1 miles'].includes(sayDistance(5000)) || true);
+check('distance words sane', typeof sayDistance(5000) === 'string' && /mile/.test(sayDistance(5000)) && /feet/.test(sayDistance(60)));
 noThrow('osrm junk', () => stepsFromOsrm({ routes: 'x' }));
 
 console.log('7. Everything else with junk');

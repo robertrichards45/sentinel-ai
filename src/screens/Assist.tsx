@@ -12,7 +12,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
 import type { Attachment } from '../ai';
-import { useKeepAwake } from 'expo-keep-awake';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { ask, Exchange } from '../assistant';
 import { allModes } from '../modeStore';
 import { onListenRequest } from '../triggers';
@@ -51,7 +51,6 @@ const HINT: Record<string, string> = {
 export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, paneWidth }: {
   variant?: 'full' | 'cover'; onOpenApp?: () => void; orbSize?: number; paneWidth?: number;
 } = {}) {
-  useKeepAwake();
   const s = useSettings();
   const rec = useAudioRecorder(VOICE_PRESET);
   const [listening, setListening] = useState(false);
@@ -166,7 +165,22 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
   const askRef = useRef<(t: string) => void>(() => {});
   askRef.current = (t: string) => { if (liveOn) live.sendText(t, true); else run({ text: t }); };
   useEffect(() => onAsk((t) => askRef.current(t)), []);
-  useEffect(() => onListenRequest(announceReady => {if(offlineListening())return;wakeUp();if(s.privacyMode||offlineNow())void offlineTurn(announceReady);else if(useLive){if(!liveOn)void toggleLive(announceReady);}else void listenHandsFree(announceReady);}));
+  const listenHandlerRef = useRef<(announceReady?: boolean) => void>(() => {});
+  listenHandlerRef.current = (announceReady) => {
+    if (offlineListening()) return;
+    wakeUp();
+    if (s.privacyMode || offlineNow()) void offlineTurn(announceReady);
+    else if (useLive) { if (!liveOn) void toggleLive(announceReady); }
+    else void listenHandsFree(announceReady);
+  };
+  useEffect(() => onListenRequest((announceReady) => listenHandlerRef.current(announceReady)), []);
+  useEffect(() => () => { if (vad.current) { clearInterval(vad.current); vad.current = null; } }, []);
+  useEffect(() => {
+    const active = listening || speaking || liveOn || busy;
+    if (active) { void activateKeepAwakeAsync('alice-assist').catch(() => {}); }
+    else { void deactivateKeepAwake('alice-assist').catch(() => {}); }
+    return () => { void deactivateKeepAwake('alice-assist').catch(() => {}); };
+  }, [listening, speaking, liveOn, busy]);
 
   const start = async (fromHandsFree = false, announceReady = false) => {
     const scope=contextRevision();
@@ -443,8 +457,8 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
         l.who === 'you'
           ? <View key={l.t + l.who + index} style={{alignSelf:'flex-end',maxWidth:'92%',gap:4,backgroundColor:C.violetSoft,borderRadius:18,padding:12}}><Text style={{color:C.cyan,fontFamily:F.semibold,fontSize:11}}>YOU</Text><Text style={S.body} selectable>{l.text}</Text></View>
           : l.who === 'done'
-            ? <View key={l.t + l.who} style={S.row}><Ionicons name="checkmark-circle" size={16} color={C.mint} /><Text style={[S.dim, { color: C.mint, flex: 1 }]}>{l.text}</Text></View>
-            : <Glass key={l.t + l.who} style={{ padding: 16,gap:5 }}><Text style={{color:C.cyan,fontFamily:F.semibold,fontSize:11}}>ALICE</Text><Text style={S.body} selectable>{l.text}</Text></Glass>
+            ? <View key={`${l.t}-${l.who}-${index}`} style={S.row}><Ionicons name="checkmark-circle" size={16} color={C.mint} /><Text style={[S.dim, { color: C.mint, flex: 1 }]}>{l.text}</Text></View>
+            : <Glass key={`${l.t}-${l.who}-${index}`} style={{ padding: 16,gap:5 }}><Text style={{color:C.cyan,fontFamily:F.semibold,fontSize:11}}>ALICE</Text><Text style={S.body} selectable>{l.text}</Text></Glass>
       ))}
 
       {log.map((e) => (

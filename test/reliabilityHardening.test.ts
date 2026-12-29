@@ -52,12 +52,12 @@ test('coalesceHistory deduplicates consecutive identical turns and bounds payloa
   assert.equal(trimmed[1].text.length, 50);
 });
 
-test('desktop page.html poll() restores waiting status only on recovery, never inside catch', () => {
-  const html = readFileSync(join(__dirname, '..', 'server', 'src', 'desktop', 'page.html'), 'utf8');
-  const pollStart = html.indexOf('async function poll()');
-  const pollEnd = html.indexOf('function arrive(e)');
+test('desktop app.js poll() restores waiting status only on recovery, never inside catch', () => {
+  const js = readFileSync(join(__dirname, '..', 'server', 'src', 'desktop', 'app.js'), 'utf8');
+  const pollStart = js.indexOf('async function poll()');
+  const pollEnd = js.indexOf('function arrive(e)');
   assert.ok(pollStart > 0 && pollEnd > pollStart);
-  const pollBody = html.slice(pollStart, pollEnd);
+  const pollBody = js.slice(pollStart, pollEnd);
   assert.match(pollBody, /const recovered = fails > 0;/);
   assert.match(pollBody, /if \(recovered && !session\) waiting\(\);/);
   const catchPart = pollBody.slice(pollBody.indexOf('} catch (e) {'));

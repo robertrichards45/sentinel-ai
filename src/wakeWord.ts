@@ -87,17 +87,21 @@ ExpoSpeechRecognitionModule.addListener('result', (ev: any) => {
 });
 // If recognition keeps ending straight away, back off instead of restarting every second (each restart
 // reconfigures the iPhone's audio, which can upset Bluetooth audio devices).
+let restartTimer: ReturnType<typeof setTimeout> | null = null;
+function scheduleStart(delayMs: number) {
+  if (restartTimer) clearTimeout(restartTimer);
+  restartTimer = setTimeout(() => {
+    restartTimer = null;
+    if (enabled && !aliceBusy() && !running) { start(); updateKeepAlive(); }
+  }, delayMs);
+}
 function ended() {
   if(!running)return; // deliberate abort or duplicate native end/error event
   running = false;
-  // The matching native `end` event follows an audio-session error. Do not let it schedule another
-  // background attempt after iOS has told us activation is impossible there.
   if (waitForForeground) return;
   if (Date.now() - startedAt < 5000) quickFails++; else { quickFails = 0; activationFails = 0; }
   if (quickFails >= 3) { pauseUntil = Date.now() + 60000; note('wake-paused', { quickFails }); quickFails = 0; return; }
-  // iOS ends each session after about a minute. Restart right away (in the background a 1-second wait can
-  // be long enough for iOS to suspend the app).
-  setTimeout(() => { if (enabled && !aliceBusy()) start(); }, 200);
+  scheduleStart(200);
 }
 ExpoSpeechRecognitionModule.addListener('end', ended);
 ExpoSpeechRecognitionModule.addListener('error', (e: any) => {
@@ -123,7 +127,7 @@ ExpoSpeechRecognitionModule.addListener('error', (e: any) => {
 
 async function setEnabled(on:boolean){
   requested=on;
-  if(!on){cancelHandoff();enabled=false;if(timer){clearInterval(timer);timer=null;}stop();return;}
+  if(!on){cancelHandoff();enabled=false;if(timer){clearInterval(timer);timer=null;}if(restartTimer){clearTimeout(restartTimer);restartTimer=null;}stop();return;}
   if(enabled||permissionPending)return;
   permissionPending=true;
   try{
@@ -167,7 +171,7 @@ function resumeAfterAudioChange(why: string) {
   if (!enabled || !requested || isDeepAsleep()) return;
   waitForForeground = false; pauseUntil = 0; quickFails = 0;
   note('wake-resume', { why });
-  setTimeout(() => { if (enabled && !aliceBusy() && !running) start(); updateKeepAlive(); }, 400);
+  scheduleStart(400);
 }
 try {
   AudioManager.observeAudioInterruptions(true);
@@ -182,7 +186,7 @@ AppState.addEventListener('change', (st) => {
   reclaim(st !== 'active' && !!getSettings().heyAlice && !isDeepAsleep());
   if (st === 'active' && (waitForForeground || Date.now() < pauseUntil)) {
     waitForForeground = false; pauseUntil = 0; quickFails = 0; activationFails = 0;
-    setTimeout(() => { if (enabled && !aliceBusy()) start(); }, 300);
+    scheduleStart(300);
   }
   if (st === 'background') note('bg-status', { heyAlice: !!getSettings().heyAlice, enabled, running, busy: aliceBusy(), deepAsleep: isDeepAsleep(), paused: waitForForeground || Date.now() < pauseUntil, live: live.state });
 });

@@ -98,9 +98,8 @@ for (let start = 0, tries = 0; start < CASES.length; start += 12) {
       clearTimeout(guard);
       if (!ready) console.log(`SESSION CLOSED BEFORE SETUP: code=${ev.code} reason="${ev.reason}"`);
       if (!ready && /credits are depleted|billing|quota/i.test(ev.reason ?? '')) {
-        // An account problem, not an app bug: don't block the build, but make it impossible to miss.
-        console.log('::warning::Gemini account has no credits left. Alice cannot talk until it is topped up in Google AI Studio. Live test skipped.');
-        process.exit(0);
+        console.log('::error::Gemini account has no credits left. Alice cannot talk until it is topped up in Google AI Studio.');
+        process.exit(process.env.ALLOW_LIVE_SKIP === '1' ? 0 : 2);
       }
       finishCase(); resolve();
     };
@@ -156,7 +155,7 @@ async function openaiBatch(tok, batch) {
         return;
       }
       if (m.type === 'session.updated' && !ready) { ready = true; return next(); }
-      if (m.type === 'error') { console.log('ERROR', JSON.stringify(m.error).slice(0, 300)); if (/insufficient_quota|billing/i.test(JSON.stringify(m.error))) { console.log('::warning::OpenAI account has no credit left. Live test skipped.'); process.exit(0); } return; }
+      if (m.type === 'error') { console.log('ERROR', JSON.stringify(m.error).slice(0, 300)); if (/insufficient_quota|billing/i.test(JSON.stringify(m.error))) { console.log('::error::OpenAI account has no credit left.'); process.exit(process.env.ALLOW_LIVE_SKIP === '1' ? 0 : 2); } return; }
       if ((m.type === 'response.output_text.delta' || m.type === 'response.output_audio_transcript.delta') && cur) cur.said += m.delta ?? '';
       if (m.type === 'response.done') {
         const calls = (m.response?.output ?? []).filter((o) => o.type === 'function_call');

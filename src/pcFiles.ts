@@ -1,6 +1,7 @@
 /** Phone Alice fetches a file from the paired PC by voice: search the whole PC by name, then send it to the phone.
  *  Works from anywhere (through Alice's server) whenever the PC is on and the desktop app is running. */
 import * as Sharing from 'expo-sharing';
+import { Buffer } from 'buffer';
 import { Directory, File, Paths } from 'expo-file-system';
 import { desktopFilesRequest, desktopFilesResult } from './ai';
 
@@ -42,10 +43,8 @@ export async function fetchFromPc(query?: string, path?: string, choice?: number
     if (!dir.exists) dir.create({ intermediates: true });
     const local = new File(dir, String(got.name || target.name).replace(/[\\/:*?"<>|]/g, '_'));
     local.create({ overwrite: true });
-    const bin = globalThis.atob(got.base64);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    local.write(bytes);
+    const buf = Buffer.from(String(got.base64 || ''), 'base64');
+    local.write(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength));
     Sharing.shareAsync(local.uri, { dialogTitle: local.name }).catch(() => {});
     return `Got ${local.name} (${size(got.bytes)}) from your PC. It's saved in Files, On My iPhone, Alice, From PC, and the share sheet is open so you can send or save it.`;
   } catch (e: any) {

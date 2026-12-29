@@ -5,6 +5,7 @@ import { File, Paths } from 'expo-file-system';
 import { readJsonStrict, writeJson } from '../storage';
 import {
   createFormDraft,
+  clearFormField,
   finalizeFormDraft,
   formReadiness,
   setFieldAnswer,
@@ -57,7 +58,7 @@ export function FormsModal({ visible, onClose }: { visible: boolean; onClose: ()
   const activeTpl = activeDraft ? templates.find((t) => t.id === activeDraft.templateId) ?? null : null;
 
   const startFromTemplate = (tpl: FormTemplate) => {
-    const d = createFormDraft(tpl, { ownerName: 'Lt. Richards', ownerRank: 'Lt.', ownerOrg: 'MCPD MCLB Albany' });
+    const d = createFormDraft(tpl, { ownerName: '', ownerRank: '', ownerOrg: '' });
     persistDrafts([d, ...drafts]);
     setActiveId(d.id);
     setMsg('Started new draft from preserved blank template.');
@@ -140,6 +141,7 @@ export function FormsModal({ visible, onClose }: { visible: boolean; onClose: ()
                           onChangeText={(txt) => {
                             try {
                               if (txt.trim()) updateDraft(setFieldAnswer(activeDraft, activeTpl, f.id, txt, 'manual'));
+                              else updateDraft(clearFormField(activeDraft, f.id));
                             } catch (e) { setMsg(String((e as Error)?.message ?? e)); }
                           }}
                           placeholder={v?.state === 'skipped' ? 'Skipped — enter later' : 'Enter value…'}

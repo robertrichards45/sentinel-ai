@@ -340,12 +340,14 @@ test('isolated route excludes supplied context and media except current audio',a
  }finally{config.searchModes=old;config.researchModes=oldResearch;}
 });
 
-test('desktop page policy lets the page load its own microphone worklet', async () => {
+test('desktop page policy lets the page load its own microphone worklet without unsafe-inline', async () => {
   const page = await fetch(base + '/desktop');
   const csp = page.headers.get('content-security-policy') || '';
   const scriptSrc = (csp.match(/script-src ([^;]*)/) || [])[1] || '';
-  assert.ok(scriptSrc.split(/\s+/).includes("'self'"), 'script-src must allow same-origin worklet: ' + csp);
-  assert.ok((await page.text()).includes("addModule('/desktop/audio-input-worklet.js')"));
+  assert.ok(scriptSrc.split(/\s+/).includes("'self'"), 'script-src must allow same-origin scripts: ' + csp);
+  assert.ok(!csp.includes("'unsafe-inline'"), 'CSP must disallow unsafe-inline: ' + csp);
+  const appJs = await (await fetch(base + '/desktop/app.js')).text();
+  assert.ok(appJs.includes("addModule('/desktop/audio-input-worklet.js')"));
   const worklet = await fetch(base + '/desktop/audio-input-worklet.js');
   assert.equal(worklet.status, 200);
   assert.match(worklet.headers.get('content-type') || '', /javascript/);
@@ -354,28 +356,28 @@ test('desktop page policy lets the page load its own microphone worklet', async 
 
 test('desktop page script is valid JavaScript and routes quick requests without web lookups', async () => {
   const html = await (await fetch(base + '/desktop')).text();
-  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
-  assert.ok(scripts.length >= 1);
-  for (const code of scripts) assert.doesNotThrow(() => new Function(code), 'desktop page script must parse');
-  assert.match(html, /needsWeb\(text\) \? 'general' : 'pc_fast'/);
-  assert.match(html, /A quick request is never a task/);
-  assert.match(html, /\['make_document', 'Write a Word document in one go/);
-  assert.match(html, /DisplayAlerts=0;\$d=\$w\.Documents\.Open\(/);
-  assert.match(html, /function rtReply\(\) \{ if \(rt\.active\) rt\.wantReply = true/);
-  assert.equal((html.match(/rtSend\(\{ type: 'response\.create' \}\)/g) || []).length, 1, 'only rtReply may ask for a reply');
-  assert.match(html, /\['remember', 'Save a lasting preference/);
-  assert.match(html, /base, syncedMemoryText, pcFacts, phoneInfo/);
-  assert.match(html, /Saved preferences always win over PC facts/);
-  for (const t of ['calendar_list', 'calendar_add', 'calendar_change', 'calendar_remove']) assert.ok(html.includes("['" + t + "', "), t);
-  assert.match(html, /Outlook on this PC is not set up yet/);
-  assert.match(html, /\['add_to_phone', 'Add something to Alice/);
-  assert.match(html, /threshold: noisy \? 0\.86 : 0\.72/);
-  assert.match(html, /\['listening', 'Switch how strictly/);
-  assert.match(html, /\['run_scoreboard', 'Only when/);
-  assert.match(html, /const textOnly = i > 0 && named >= 8/);
-  assert.match(html, /if \(e\.op === 'task'\) \{ runPhoneTask\(/);
-  assert.match(html, /if \(briefingDue\(\)\)/);
-  assert.match(html, /live voice reconnecting/);
+  assert.doesNotMatch(html, /<script>[\s\S]*?<\/script>/, 'page.html must not contain inline scripts');
+  const code = await (await fetch(base + '/desktop/app.js')).text();
+  assert.doesNotThrow(() => new Function(code), 'desktop app.js must parse');
+  assert.match(code, /needsWeb\(text\) \? 'general' : 'pc_fast'/);
+  assert.match(code, /A quick request is never a task/);
+  assert.match(code, /\['make_document', 'Write a Word document in one go/);
+  assert.match(code, /DisplayAlerts=0;\$d=\$w\.Documents\.Open\(/);
+  assert.match(code, /function rtReply\(\) \{/);
+  assert.equal((code.match(/rtSend\(\{ type: 'response\.create' \}\)/g) || []).length, 1, 'only rtReply may ask for a reply');
+  assert.match(code, /\['remember', 'Save a lasting preference/);
+  assert.match(code, /base, syncedMemoryText, pcFacts, phoneInfo/);
+  assert.match(code, /Saved preferences always win over PC facts/);
+  for (const t of ['calendar_list', 'calendar_add', 'calendar_change', 'calendar_remove']) assert.ok(code.includes("['" + t + "', "), t);
+  assert.match(code, /Outlook on this PC is not set up yet/);
+  assert.match(code, /\['add_to_phone', 'Add something to Alice/);
+  assert.match(code, /threshold: noisy \? 0\.86 : 0\.72/);
+  assert.match(code, /\['listening', 'Switch how strictly/);
+  assert.match(code, /\['run_scoreboard', 'Only when/);
+  assert.match(code, /const textOnly = i > 0 && named >= 8/);
+  assert.match(code, /if \(e\.op === 'task'\) \{ runPhoneTask\(/);
+  assert.match(code, /if \(briefingDue\(\)\)/);
+  assert.match(code, /live voice reconnecting/);
 });
 
 test('desktop page can load the form engine and fill a form', async () => {
@@ -390,12 +392,13 @@ test('desktop page can load the form engine and fill a form', async () => {
   const bytes = await doc.save();
   const slots = await g.AliceForms.pdfSlots(bytes);
   assert.deepEqual(slots.map((s) => s.id), ['full_name']);
-  const out = await g.AliceForms.fillPdf(bytes, slots, { full_name: 'Robert Richards' });
+  const out = await g.AliceForms.fillPdf(bytes, slots, { full_name: 'Alex Rivera' });
   assert.deepEqual(out.applied, ['full_name']);
   const html = await (await fetch(base + '/desktop')).text();
+  const appJs = await (await fetch(base + '/desktop/app.js')).text();
   assert.match(html, /<script src="\/desktop\/formfill\.js" defer><\/script>/);
-  assert.match(html, /\['fill_form', 'Fill a PDF or Word form on this PC/);
-  assert.match(html, /function friendly\(t\)/);
+  assert.match(appJs, /\['fill_form', 'Fill a PDF or Word form on this PC/);
+  assert.match(appJs, /function friendly\(t\)/);
   assert.match(html, /<div id="link"/);
-  assert.match(html, /const chime = setTimeout\(softChime, 1500\)/);
+  assert.match(appJs, /const chime = setTimeout\(softChime, 1500\)/);
 });

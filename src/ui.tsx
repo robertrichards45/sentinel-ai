@@ -48,7 +48,11 @@ export const C = {
 
 export const F = { light: 'Sora_300Light', display: 'Sora_600SemiBold', displayBold: 'Sora_700Bold', regular: 'Inter_400Regular', medium: 'Inter_500Medium', semibold: 'Inter_600SemiBold', heavy: 'Sora_700Bold' };
 
-/** Apply an app color theme (themeCore). Mutates C in place; App remounts the screen tree afterwards so every style picks it up. */
+/** Theme context so palette changes re-render screens cleanly without remounting and losing state. */
+export const ThemeContext = React.createContext<string>('');
+export const useThemeKey = () => React.useContext(ThemeContext);
+
+/** Apply an app color theme (themeCore). Updates C in place; ThemeContext triggers smooth re-render without remounting. */
 export function applyPalette(p: { primary: string; secondary: string; soft: string; text: string; focus: string }) {
   Object.assign(C, { violet: p.primary, accent: p.primary, cyan: p.secondary, violetSoft: p.soft, lavender: p.text, focusLine: p.focus });
 }
@@ -63,6 +67,15 @@ export const S = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   input: { color: C.ink, backgroundColor: 'rgba(255,255,255,0.06)', borderRadius: 14, borderWidth: 1, borderColor: C.glassBorder, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, fontFamily: F.regular },
 });
+
+/** Lightweight elevated translucent surface (no BlurView GPU pass) for dense grids and shortcut tiles. */
+export function Surface({ children, style, radius = 18 }: { children?: React.ReactNode; style?: ViewStyle | ViewStyle[]; radius?: number }) {
+  return (
+    <View style={[{ borderRadius: radius, overflow: 'hidden', backgroundColor: C.surface, borderWidth: 1, borderColor: C.glassBorder, borderTopColor: 'rgba(255,255,255,0.20)' }, style as any]}>
+      {children}
+    </View>
+  );
+}
 
 /** Frosted glass panel: real iOS blur + a faint white film + hairline border. */
 export function Glass({ children, style, radius = 24, intensity = 30 }: { children?: React.ReactNode; style?: ViewStyle | ViewStyle[]; radius?: number; intensity?: number }) {

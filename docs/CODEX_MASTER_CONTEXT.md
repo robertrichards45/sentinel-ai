@@ -3,7 +3,7 @@
 **Purpose:** durable handoff and operating context for the ongoing Alice/Sentinel AI work. This file consolidates the project mission, requirements, current evidence, blockers, decisions, backlog and release gates. It is a navigation and status document; the repository, tests and linked permanent documents remain the evidence source of truth.
 
 **Initial consolidation:** 2026-12-20 20:47 ET  
-**Repository:** `C:/Users/rober/Documents/GitHub/sentinel-ai-master`  
+**Repository:** `<local-clone>/sentinel-ai`  
 **Branch:** `alice/master-integration`  
 **HEAD:** `e79bda1` — `Master Batch 19: Persistent Forms/Comms storage and full Phone-Server-Desktop E2E integration test`  
 **Codex thread:** keep this thread as the ongoing master reference for future Alice/Sentinel AI work.

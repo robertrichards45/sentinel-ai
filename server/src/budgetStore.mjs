@@ -1,6 +1,7 @@
 // AI Spending & Budget Management per install (daily/weekly/monthly USD + token tracking, hard cutoffs, emergency stop).
-import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, openSync, fsyncSync, closeSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { openSqlite } from './db.mjs';
 
 const DAY_MS = 86_400_000;
 
@@ -21,12 +22,23 @@ function isoWeek(d) {
 }
 
 export function createBudgetStore(file = '', nowFn = () => Date.now()) {
+  const useSqlite = !!file && /\.(db|sqlite|sqlite3)$/i.test(file);
+  let db = null;
   const data = new Map(); // installId -> installRecord
   let loaded = false;
 
   function load() {
     if (loaded || !file) { loaded = true; return; }
     loaded = true;
+    if (useSqlite) {
+      try {
+        db = openSqlite(file);
+        for (const [id, rec] of db?.all('budget') ?? []) {
+          if (typeof id === 'string' && rec && typeof rec === 'object') data.set(id, rec);
+        }
+      } catch { /* keep empty in memory if sqlite unavailable */ }
+      return;
+    }
     if (!existsSync(file)) return;
     try {
       const raw = JSON.parse(readFileSync(file, 'utf8'));
@@ -35,14 +47,30 @@ export function createBudgetStore(file = '', nowFn = () => Date.now()) {
           if (typeof id === 'string' && rec && typeof rec === 'object') data.set(id, rec);
         }
       }
-    } catch { /* preserve corrupt file on disk without overwriting until valid write */ }
+    } catch {
+      // Quarantine corrupt JSON file instead of silently overwriting it on the next write.
+      try { renameSync(file, `${file}.corrupt.${Date.now()}`); } catch { /* ignore */ }
+    }
   }
 
-  function save() {
+  function save(installId) {
     if (!file) return;
+    if (useSqlite) {
+      try {
+        db ??= openSqlite(file);
+        if (installId && data.has(installId)) db.set('budget', installId, data.get(installId));
+      } catch { /* ignore */ }
+      return;
+    }
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-    const tmp = file + '.tmp';
-    writeFileSync(tmp, JSON.stringify({ version: 1, installs: [...data] }), { mode: 0o600 });
+    const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+    const fd = openSync(tmp, 'w', 0o600);
+    try {
+      writeFileSync(fd, JSON.stringify({ version: 1, installs: [...data] }));
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
     renameSync(tmp, file);
   }
 
@@ -100,17 +128,18 @@ export function createBudgetStore(file = '', nowFn = () => Date.now()) {
     };
   }
 
-  function checkAllowed(installId, project = 'general', ts = nowFn()) {
+  function checkAllowed(installId, project = 'general', ts = nowFn(), reserveUsd = 0) {
     const s = summarize(installId, ts);
     const { limits } = s;
+    const add = typeof reserveUsd === 'number' && Number.isFinite(reserveUsd) && reserveUsd > 0 ? reserveUsd : 0;
     if (limits.emergencyStop) return { ok: false, reason: 'Emergency spending stop is active.' };
-    if (typeof limits.dailyUsd === 'number' && s.daily.usd >= limits.dailyUsd) {
+    if (typeof limits.dailyUsd === 'number' && (s.daily.usd >= limits.dailyUsd || (add > 0 && s.daily.usd + add > limits.dailyUsd && s.daily.usd > 0))) {
       return { ok: false, reason: `Daily AI budget ($${limits.dailyUsd.toFixed(2)}) reached.` };
     }
-    if (typeof limits.weeklyUsd === 'number' && s.weekly.usd >= limits.weeklyUsd) {
+    if (typeof limits.weeklyUsd === 'number' && (s.weekly.usd >= limits.weeklyUsd || (add > 0 && s.weekly.usd + add > limits.weeklyUsd && s.weekly.usd > 0))) {
       return { ok: false, reason: `Weekly AI budget ($${limits.weeklyUsd.toFixed(2)}) reached.` };
     }
-    if (typeof limits.monthlyUsd === 'number' && s.monthly.usd >= limits.monthlyUsd) {
+    if (typeof limits.monthlyUsd === 'number' && (s.monthly.usd >= limits.monthlyUsd || (add > 0 && s.monthly.usd + add > limits.monthlyUsd && s.monthly.usd > 0))) {
       return { ok: false, reason: `Monthly AI budget ($${limits.monthlyUsd.toFixed(2)}) reached.` };
     }
     const pCap = limits.projectDailyUsd?.[project];
@@ -138,10 +167,9 @@ export function createBudgetStore(file = '', nowFn = () => Date.now()) {
       outTokens: Math.max(0, Number(entry.outTokens) || 0),
       costUsd: typeof entry.costUsd === 'number' && Number.isFinite(entry.costUsd) && entry.costUsd >= 0 ? entry.costUsd : null,
     });
-    // Retain up to 45 days / 5000 entries per install
     const cutoff = ts - 45 * DAY_MS;
     if (rec.entries.length > 5000) rec.entries = rec.entries.filter((e) => e.ts >= cutoff).slice(-5000);
-    save();
+    save(installId);
   }
 
   function setLimits(installId, patch) {
@@ -163,7 +191,7 @@ export function createBudgetStore(file = '', nowFn = () => Date.now()) {
         else if (val !== undefined) rec.limits.projectDailyUsd[key] = val;
       }
     }
-    save();
+    save(installId);
     return summarize(installId);
   }
 

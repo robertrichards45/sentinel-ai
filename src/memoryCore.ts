@@ -4,7 +4,8 @@ export type Fact = { id: string; text: string; created: number; updated?:number;
 export type Turn = { role: 'user' | 'assistant'; text: string; t: number };
 export type Note = { id: string; text: string; created: number; image?: string };
 export type ConversationSummary = { id: string; text: string; created: number; updated: number; turnCount: number };
-export type MemoryState = { facts: Fact[]; history: Turn[]; notes: Note[]; summaries?: ConversationSummary[]; learnAfter?:number };
+export type DeletedFact = { id: string; deletedAt: number };
+export type MemoryState = { facts: Fact[]; history: Turn[]; notes: Note[]; summaries?: ConversationSummary[]; deletedFacts?: DeletedFact[]; learnAfter?:number };
 
 export const EMPTY: MemoryState = { facts: [], history: [], notes: [], summaries: [] };
 export const MAX_FACTS = 2000;
@@ -33,7 +34,34 @@ export function editFact(m:MemoryState,factId:string,text:string,now=Date.now())
   if(m.facts.some(f=>f.id!==factId&&norm(f.text)===norm(text)))throw Error('That fact is already saved.');
   return {...m,learnAfter:now,facts:m.facts.map(f=>f.id===factId?{...f,text,updated:now,source:'user'}:f)};
 }
-export function removeFact(m:MemoryState,factId:string,now=Date.now()):MemoryState{return {...m,learnAfter:now,facts:m.facts.filter(f=>f.id!==factId)};}
+export function upsertSyncedFact(m: MemoryState, factId: string, text: string, updatedAt: number, source: FactSource = 'user'): MemoryState {
+  text = text.trim();
+  if (!factId || !norm(text)) return m;
+  const idx = m.facts.findIndex((f) => f.id === factId);
+  const tomb = (m.deletedFacts ?? []).find((d) => d.id === factId);
+  if (tomb && tomb.deletedAt >= updatedAt) return m;
+  if (idx >= 0) {
+    const prev = m.facts[idx];
+    if ((prev.updated ?? prev.created) >= updatedAt) return m;
+    const facts = m.facts.slice();
+    facts[idx] = { ...prev, text: text.slice(0, 1000), updated: updatedAt, source };
+    return { ...m, facts };
+  }
+  if (m.facts.some((f) => norm(f.text) === norm(text))) return m;
+  if (m.facts.length >= MAX_FACTS) return m;
+  return { ...m, facts: [...m.facts, { id: factId, text: text.slice(0, 1000), created: updatedAt, updated: updatedAt, source }] };
+}
+export function removeFact(m:MemoryState,factId:string,now=Date.now()):MemoryState{
+  if(!m.facts.some(f=>f.id===factId))return m;
+  const deletedFacts=[...(m.deletedFacts??[]).filter(d=>d.id!==factId),{id:factId,deletedAt:now}].slice(-500);
+  return {...m,learnAfter:now,facts:m.facts.filter(f=>f.id!==factId),deletedFacts};
+}
+export function applyRemoteFactTombstone(m: MemoryState, factId: string, deletedAt: number): MemoryState {
+  const existing = m.facts.find((f) => f.id === factId);
+  if (!existing || (existing.updated ?? existing.created) > deletedAt) return m;
+  const deletedFacts = [...(m.deletedFacts ?? []).filter((d) => d.id !== factId), { id: factId, deletedAt }].slice(-500);
+  return { ...m, facts: m.facts.filter((f) => f.id !== factId), deletedFacts };
+}
 export function validateMemory(value:unknown):MemoryState{
   const m=value as MemoryState;
   if(!m||(m.learnAfter!==undefined&&!Number.isFinite(m.learnAfter))||!Array.isArray(m.facts)||!Array.isArray(m.history)||!Array.isArray(m.notes)||m.facts.some(f=>!f||typeof f.id!=='string'||typeof f.text!=='string'||!Number.isFinite(f.created))||m.notes.some(n=>!n||typeof n.id!=='string'||typeof n.text!=='string'||!Number.isFinite(n.created))||m.history.some(h=>!h||!['user','assistant'].includes(h.role)||typeof h.text!=='string'||!Number.isFinite(h.t)))throw Error('Saved memory cannot be read safely. The original file has been preserved.');
@@ -62,9 +90,14 @@ export function forget(m: MemoryState, match: string): { state: MemoryState; rem
     const best = ranked[0];
     if (best.s >= 0.6 && best.s > (ranked[1]?.s ?? 0)) facts = m.facts.filter((f) => f !== best.f);
   }
+  const removedFacts = m.facts.filter((f) => !facts.includes(f));
+  const now = Date.now();
+  const deletedFacts = removedFacts.length
+    ? [...(m.deletedFacts ?? []), ...removedFacts.map((f) => ({ id: f.id, deletedAt: now }))].slice(-500)
+    : m.deletedFacts;
   const notes = m.notes.filter((n) => !norm(n.text).includes(k));
   const removed=m.facts.length-facts.length+m.notes.length-notes.length;
-  return {state:removed?{...m,facts,notes,learnAfter:Date.now()}:m,removed};
+  return {state:removed?{...m,facts,notes,deletedFacts,learnAfter:now}:m,removed};
 }
 
 export function addNote(m: MemoryState, text: string, now = Date.now(), image?: string): MemoryState {

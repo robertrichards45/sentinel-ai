@@ -300,7 +300,6 @@ class LiveSession {
     const current=()=>epoch===this.epoch&&!this.stopping&&!getSettings().privacyMode;
     const session = liveSession().then(value => ({ value }), error => ({ error }));
     try {
-      if (this.role === 'chat' && speaker.state !== 'off') await speaker.stop();
       if(!current())return;
       if (this.useMic) {
         const perm = await AudioManager.requestRecordingPermissions();
@@ -551,7 +550,8 @@ class LiveSession {
           this.cutOff();
           note('live-barge-in');
         }
-        this.sendPcm(ws, f);
+        const frames = getSettings().noiseFilter === false || this.state === 'speaking' ? [f] : this.gate.process(f);
+        for (const fr of frames.length ? frames : [new Float32Array(f.length)]) this.sendPcm(ws, fr);
         return;
       }
       // While Alice talks, only YOUR voice gets through: her own voice leaking back (quiet at the phone mic) is
@@ -584,7 +584,12 @@ class LiveSession {
       if ((r as any)?.status === 'error') throw new Error((r as any).message ?? 'Microphone did not start.');
       if (cuePlaying && epoch===this.epoch && !this.stopping && !getSettings().privacyMode && this.recorder === rec) {
         this.announceReady = false;
-        await speakWakeCue(() => epoch===this.epoch && !this.stopping && !getSettings().privacyMode && this.recorder === rec);
+        try {
+          await speakWakeCue(() => epoch===this.epoch && !this.stopping && !getSettings().privacyMode && this.recorder === rec);
+        } finally {
+          cuePlaying = false;
+        }
+      } else {
         cuePlaying = false;
       }
     } finally {
@@ -1053,55 +1058,20 @@ whenSleeping(() => { if (live.state !== 'off') void live.stop(); });
  * (the separate text-to-speech voice used for previews before sounds noticeably different).
  * Uses a running conversation if there is one, otherwise opens a short one without the microphone.
  */
-// ---- One voice everywhere: announcements are spoken by a voice-only live session in the conversation voice.
-const speaker = new LiveSession('speaker');
+// Direct TTS announcements go through /v1/speak (in voice.ts) instead of spinning up a separate
+// Realtime LLM WebSocket — lower latency, lower cost, and immune to prompt injection from untrusted text.
 let liveOrigin=getSettings().serverUrl,liveScope=contextRevision();
-onSettings(s=>{const changed=liveOrigin!==s.serverUrl||liveScope!==contextRevision();liveOrigin=s.serverUrl;liveScope=contextRevision();if(changed)live.lines=[];if(s.privacyMode||changed){if(live.state!=='off')void live.stop();if(speaker.state!=='off')void speaker.stop();}});
-let speakerIdle: ReturnType<typeof setTimeout> | null = null;
-let speakerBusy = false;
-const waitFor = async (ok: () => boolean, ms: number) => { const t = Date.now(); while (!ok() && Date.now() - t < ms) await new Promise((r) => setTimeout(r, 80)); return ok(); };
-async function speakLine(text: string, isCurrent: () => boolean): Promise<boolean> {
-  return sayImpl(text, isCurrent);
-}
+onSettings(s=>{const changed=liveOrigin!==s.serverUrl||liveScope!==contextRevision();liveOrigin=s.serverUrl;liveScope=contextRevision();if(changed)live.lines=[];if(s.privacyMode||changed){if(live.state!=='off')void live.stop();}});
 setLiveSpeaker({
-  say: (text, isCurrent) => sayImpl(text, isCurrent),
-  stop() { if (speakerBusy) { try { speaker.cutOff(); } catch {} } },
+  say: async () => false,
+  stop() {},
 });
-async function sayImpl(text: string, isCurrent: () => boolean): Promise<boolean> {
-  if(getSettings().privacyMode)return false;
-  {
-    // In a conversation that's waiting for you, say it in that same session; otherwise use the speaker session.
-    // During a conversation the regular voice says it (injecting text into the chat makes the AI reply to it).
-    const useChat = false;
-    const target = speaker;
-    if (!useChat) {
-      if (live.state !== 'off' && live.state !== 'error') return false;
-      if (speakerIdle) { clearTimeout(speakerIdle); speakerIdle = null; }
-      if (speaker.state === 'off' || speaker.state === 'error') await speaker.start({ mic: false });
-      if (!(await waitFor(() => speaker.state === 'listening', 6000))) { await speaker.stop(); return false; }
-    }
-    if (!isCurrent()) return true;
-    if(getSettings().privacyMode)return false;
-    speakerBusy = true;
-    try {
-      target.sendText(`Script line: "${text.replace(/"/g, "'")}"`);
-      if (!(await waitFor(() => target.state === 'speaking' || !isCurrent(), 7000))) return false;
-      const maxMs = 8000 + text.length * 90;
-      await waitFor(() => target.state !== 'speaking' && target.state !== 'thinking' || !isCurrent(), maxMs);
-      if (!isCurrent()) target.cutOff();
-      return true;
-    } finally {
-      speakerBusy = false;
-      if (!useChat) speakerIdle = setTimeout(() => { if (!speakerBusy) speaker.stop(); }, 45000);
-    }
-  }
-}
 
 export async function previewLiveVoice(line = "Hi, I'm Alice. This is how I sound in our conversations.") {
-  // Same voice-only session that says everything outside a conversation, restarted so a new voice applies.
   if (live.state !== 'off' && live.state !== 'error') await live.stop();
-  await speaker.stop();
-  return speakLine(line, () => true);
+  const { speak } = await import('./voice');
+  await speak(line);
+  return true;
 }
 
 // A mode change (e.g. translator on/off) restarts a running conversation so the new instructions apply.

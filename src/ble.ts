@@ -76,14 +76,18 @@ class GlassesLink {
     if (bt !== State.PoweredOn) {
       this.setState('bluetooth-off', String(bt));
       note('bluetooth-state', { state: String(bt) });
-      // Wait for Bluetooth, but also re-check every 2 s: the state-change event doesn't always arrive
-      // (seen in the log: stuck on "bluetooth-off" after app start).
-      await new Promise<void>((res) => {
+      // Wait for Bluetooth up to 20 s (with clean abort on disconnect so listeners/timers never leak).
+      const powered = await new Promise<boolean>((res) => {
         let done = false;
-        const finish = () => { if (!done) { done = true; sub.remove(); clearInterval(poll); res(); } };
-        const sub = this.manager.onStateChange((st) => { if (st === State.PoweredOn) finish(); }, true);
-        const poll = setInterval(async () => { try { if ((await this.manager.state()) === State.PoweredOn) finish(); } catch {} }, 2000);
+        const finish = (ok: boolean) => { if (!done) { done = true; sub.remove(); clearInterval(poll); clearTimeout(limit); res(ok); } };
+        const sub = this.manager.onStateChange((st) => { if (st === State.PoweredOn) finish(true); else if (!this.wantConnected) finish(false); }, true);
+        const poll = setInterval(async () => {
+          if (!this.wantConnected) { finish(false); return; }
+          try { if ((await this.manager.state()) === State.PoweredOn) finish(true); } catch {}
+        }, 2000);
+        const limit = setTimeout(() => finish(false), 20000);
       });
+      if (!powered) return;
       note('bluetooth-state', { state: 'PoweredOn' });
     }
     // Already connected at system level (common: iPhone keeps the glasses linked)
@@ -229,7 +233,8 @@ export const glasses = new GlassesLink();
 // repeat the official app's hello + headphones request (at most once a minute).
 import { AudioManager } from 'react-native-audio-api';
 setInterval(async () => {
-  if (glasses.state !== 'connected' || !getSettings().glassesAudio) return;
+  const st = getSettings();
+  if (!st.glassesModel || st.glassesModel === 'none' || glasses.state !== 'connected' || !st.glassesAudio) return;
   try {
     const info = await AudioManager.getDevicesInfo();
     const all = [...(info.currentOutputs ?? []), ...(info.availableInputs ?? [])];

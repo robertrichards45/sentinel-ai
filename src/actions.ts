@@ -93,10 +93,10 @@ export async function byVoice<T>(fn:()=>Promise<T>):Promise<T>{voiceDepth++;try{
 function current(ctx?:ActionContext){return !isolated(getSettings())&&(!ctx||(ctx.isCurrent()&&!getSettings().privacyMode));}
 /** Robert's policy (Dec 2026): Alice acts without asking, except for permanent removals and recording other people.
  *  Texts and calls still go through Apple's own Send/Call screen, which iOS always requires. */
-import { PERMANENT_ACTION_RE as PERMANENT_ACTION } from './actionPolicyCore';
-async function confirm(title:string,msg:string,ctx?:ActionContext,inApp=false):Promise<(()=>boolean)|null>{
- if(!PERMANENT_ACTION.test(title)){if(!current(ctx))return null;const rev=approvalRevision;return ()=>current(ctx)&&rev===approvalRevision;}
- if(!ctx&&(!getSettings().confirmActions||voiceDepth>0||AppState.currentState!=='active')){const rev=approvalRevision;return ()=>current(ctx)&&rev===approvalRevision;}
+import { requiresConfirmation } from './actionPolicyCore';
+async function confirm(title:string,msg:string,ctx?:ActionContext,inApp=false,actionType?:string):Promise<(()=>boolean)|null>{
+ if(!requiresConfirmation(title,getSettings().confirmActions,actionType)){if(!current(ctx))return null;const rev=approvalRevision;return ()=>current(ctx)&&rev===approvalRevision;}
+ if(!ctx&&!requiresConfirmation(title,false,actionType)&&(!getSettings().confirmActions||voiceDepth>0||AppState.currentState!=='active')){const rev=approvalRevision;return ()=>current(ctx)&&rev===approvalRevision;}
  if(approvalBusy||!current(ctx)||AppState.currentState!=='active')return null;
  approvalBusy=true;const began=Date.now(),rev=approvalRevision;
  try{

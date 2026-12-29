@@ -54,10 +54,13 @@ async function credential(origin:string,rev:number,rejected?:string):Promise<str
   assertOnline(rev,origin);
   const ctl=new AbortController();activeRequests.add(ctl);const timer=setTimeout(()=>ctl.abort(),15000);
   try{
-   const r=await fetch(origin+'/v1/register',{method:'POST',signal:ctl.signal,redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({installId:record.id})});
+   const bodyPayload = record.token ? { installId: record.id } : {};
+   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+   if (record.token) headers.Authorization = 'Bearer ' + record.token;
+   const r=await fetch(origin+'/v1/register',{method:'POST',signal:ctl.signal,redirect:'error',headers,body:JSON.stringify(bodyPayload)});
    const j=await r.json().catch(()=>({}));assertOnline(rev,origin);
    const valid=credentialRecord({origin,id:j.installId,token:j.token},origin);
-   if(!r.ok||!valid?.token||valid.id!==record.id)throw new AIError('Alice could not register this installation with the configured server.');
+   if(!r.ok||!valid?.token)throw new AIError('Alice could not register this installation with the configured server.');
    await secret.set(key,JSON.stringify(valid));assertOnline(rev,origin);return valid.token;
   }finally{clearTimeout(timer);activeRequests.delete(ctl);}
  });
