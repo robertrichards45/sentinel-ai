@@ -54,10 +54,13 @@ async function credential(origin:string,rev:number,rejected?:string):Promise<str
   assertOnline(rev,origin);
   const ctl=new AbortController();activeRequests.add(ctl);const timer=setTimeout(()=>ctl.abort(),15000);
   try{
-   const r=await fetch(origin+'/v1/register',{method:'POST',signal:ctl.signal,redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({installId:record.id})});
+   const bodyPayload = record.token ? { installId: record.id } : {};
+   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+   if (record.token) headers.Authorization = 'Bearer ' + record.token;
+   const r=await fetch(origin+'/v1/register',{method:'POST',signal:ctl.signal,redirect:'error',headers,body:JSON.stringify(bodyPayload)});
    const j=await r.json().catch(()=>({}));assertOnline(rev,origin);
    const valid=credentialRecord({origin,id:j.installId,token:j.token},origin);
-   if(!r.ok||!valid?.token||valid.id!==record.id)throw new AIError('Alice could not register this installation with the configured server.');
+   if(!r.ok||!valid?.token)throw new AIError('Alice could not register this installation with the configured server.');
    await secret.set(key,JSON.stringify(valid));assertOnline(rev,origin);return valid.token;
   }finally{clearTimeout(timer);activeRequests.delete(ctl);}
  });
@@ -152,23 +155,24 @@ export async function fetchRepairIntegration():Promise<RepairIntegrationSnapshot
 export async function repairIntegrationAction(action:'select'|'connect'|'disconnect'|'reconnect'|'test',provider:'auto'|'codex'|'claude'):Promise<any>{return await call('/v1/repair/integration',{action,provider},15000);}
 /** Desktop Alice (server/src/desktop.mjs): pair a computer, throw the conversation to it, see if it's open. */
 export async function desktopClaim(code:string):Promise<void>{await call('/v1/desktop/claim',{code},15000);}
-/** Hand a job to Alice on the paired computer (background only). */
-export async function desktopTask(goal:string):Promise<{delivered:boolean;online:boolean}>{const j:any=await call('/v1/desktop/task',{goal},10000);return {delivered:!!j.delivered,online:!!j.online};}
+/** Hand a job to Alice on the paired computer (background only). Optionally target a specific PC deviceId. */
+export async function desktopTask(goal:string,targetDeviceId?:string):Promise<{delivered:boolean;online:boolean}>{const j:any=await call('/v1/desktop/task',{goal,...(targetDeviceId?{targetDeviceId}:{})},10000);return {delivered:!!j.delivered,online:!!j.online};}
 /** What the paired computer is working on (summaries only). */
 export async function desktopTaskList():Promise<{tasks:{id:number;goal:string;status:string;summary:string;kind:string;ended:number|null;fromPhone:boolean}[];at:number|null}>{const j:any=await call('/v1/desktop/tasks',{},10000);return {tasks:Array.isArray(j.tasks)?j.tasks:[],at:typeof j.at==='number'?j.at:null};}
 /** Share a short summary with the paired computer (kept in server memory only). */
 export async function desktopContext(text:string):Promise<void>{await call('/v1/desktop/context',{text},8000);}
 /** One-time link (1 hour) that installs Alice on a computer and pairs her with this phone automatically. */
 export async function desktopSetupLink():Promise<string>{const r:any=await call('/v1/desktop/setup',{},15000);const base=server();if(!base||typeof r?.path!=='string')throw Error('Could not make a setup link.');return base+r.path;}
-export async function desktopThrow(payload:{system:string;history:ChatMsg[];voice:string;mode:string}):Promise<{delivered:boolean;online:boolean}>{const j=await call('/v1/desktop/throw',payload,15000);return {delivered:!!j.delivered,online:!!j.online};}
+export async function desktopThrow(payload:{system:string;history:ChatMsg[];voice:string;mode:string;targetDeviceId?:string}):Promise<{delivered:boolean;online:boolean}>{const j=await call('/v1/desktop/throw',payload,15000);return {delivered:!!j.delivered,online:!!j.online};}
 export async function desktopInbox(after:number|null):Promise<{events:{id:number;kind:string;history:ChatMsg[]}[];cursor:number}>{const j=await call('/v1/desktop/inbox',{after},10000);return {events:Array.isArray(j.events)?j.events:[],cursor:Number(j.cursor)||0};}
 export async function desktopWhere(timeoutMs=1500):Promise<'phone'|'desktop'>{const j=await call('/v1/desktop/status',{},timeoutMs);return j.active==='desktop'?'desktop':'phone';}
 export async function desktopClaimPhone():Promise<void>{await call('/v1/desktop/active',{device:'phone'},8000);}
 export async function desktopOnline():Promise<boolean>{const j=await call('/v1/desktop/status',{},10000);return !!j.online;}
 export const desktopPageUrl=()=>{const base=server();return base?base+'/desktop':'';};
-export async function desktopDevices():Promise<{id:string;name:string;platform:string;online:boolean;lastSeen:number|null;active:boolean}[]>{const j:any=await call('/v1/desktop/devices',{},10000,'GET');return Array.isArray(j.devices)?j.devices:[];}
-export async function desktopRevoke():Promise<void>{await call('/v1/desktop/revoke',{},10000);}
-export async function desktopRemoteCommand(command:'screenshot'|'emergency_stop'|'status'|'open_file',path?:string):Promise<{ok:boolean;cmdId:string;delivered:boolean;online:boolean}>{return await call('/v1/desktop/command',{command,...(path?{path}:{})},10000);}
+export async function desktopDevices():Promise<{id:string;name:string;platform:string;version?:string;online:boolean;locked?:boolean;lastSeen:number|null;active:boolean}[]>{const j:any=await call('/v1/desktop/devices',{},10000,'GET');return Array.isArray(j.devices)?j.devices:[];}
+export async function desktopRevoke(deviceId?:string):Promise<void>{await call('/v1/desktop/revoke',deviceId?{deviceId}:{},10000);}
+export async function desktopRemoteCommand(command:'screenshot'|'emergency_stop'|'status'|'open_file',path?:string,targetDeviceId?:string):Promise<{ok:boolean;cmdId:string;delivered:boolean;online:boolean}>{return await call('/v1/desktop/command',{command,...(path?{path}:{}),...(targetDeviceId?{targetDeviceId}:{})},10000);}
+export async function ownerDashboard():Promise<any>{return await call('/v1/owner/dashboard',{},10000,'GET');}
 export async function desktopRemoteCommandResult(cmdId:string):Promise<{ready:boolean;ok?:boolean;text?:string;imageBase64?:string}>{return await call('/v1/desktop/command-result?cmdId='+encodeURIComponent(cmdId),{},10000,'GET');}
 export async function sendProblemReport(text:string,area='general',app='',kind:'problem'|'feature'='problem',provider:'auto'|'codex'|'claude'='auto'):Promise<{ok:boolean;id:string;deduped?:boolean}>{return await call('/v1/report',{text,area,app,kind,provider},20000);}
 export async function reportStatus(id:string):Promise<{id:string;status:string;by:string;note:string;kind:string;provider?:string}>{return await call('/v1/report?id='+encodeURIComponent(id),undefined,15000,'GET');}

@@ -7,7 +7,7 @@ import { activeGlasses, bluetoothAudioName } from '../glasses/connector';
 import { useGlasses, useMemory, useSettings } from '../hooks';
 import { updateSettings } from '../settings';
 import { Orb } from '../Orb';
-import { Btn, C, Card, F, FeaturePanel, Glass, Ionicons, Line, Pill, S, Toggle, tick } from '../ui';
+import { Btn, C, Card, F, FeaturePanel, Glass, Ionicons, Line, Pill, S, Surface, Toggle, tick } from '../ui';
 import type { Tab } from '../../App';
 import { TodayCard } from './TodayCard';
 import { AssignmentCard } from './AssignmentCard';
@@ -76,6 +76,7 @@ export default function Home({ go, section, onSection, talkBeside = false, compa
   const talk=()=>{go('assist');requestListen();};
   const ask=(text:string)=>{go('assist');requestAsk(text);};
   const [customizeOpen, setCustomizeOpen] = React.useState(false);
+  const [showAllActions, setShowAllActions] = React.useState(false);
   const ACTIONS:Record<string,{detail:string;icon:keyof typeof Ionicons.glyphMap;color:string;run:()=>void}>={
     roster:{detail:'Who is on, roles, leave',icon:'people-outline',color:C.violet,run:()=>openShiftRoster()},
     library:{detail:'Forms, Work, Home files',icon:'folder-open-outline',color:C.cyan,run:()=>openLibrary()},
@@ -149,39 +150,51 @@ export default function Home({ go, section, onSection, talkBeside = false, compa
         </Card>
       ) : null}
 
-      {/* Keep sections mounted so switching away preserves drafts and review state. */}
-      <View style={{ display: section === 'today' ? 'flex' : 'none', gap: 16 }}>
+      {/* Mount only the active section to avoid background timer churn and GPU BlurView overdraw (fixes RMXWWFS21X0P). */}
+      {section === 'today' ? (
+      <View style={{ gap: 16 }}>
         <TodayCard go={go} />
-        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-          <Text accessibilityRole="header" style={[S.h2, { flex: 1 }]}>Shortcuts</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Customize Home and colors" onPress={() => setCustomizeOpen(true)} hitSlop={10}><Text style={{ color: C.lavender, fontFamily: F.semibold }}>Customize</Text></Pressable>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <Text accessibilityRole="header" style={[S.h2, { flex: 1 }]}>Quick actions</Text>
+          {quickActions.length > 4 ? (
+            <Pressable accessibilityRole="button" onPress={() => { tick('select'); setShowAllActions((v) => !v); }} hitSlop={10}>
+              <Text style={{ color: C.cyan, fontFamily: F.semibold, fontSize: 13 }}>{showAllActions ? 'Show less' : `All ${quickActions.length}`}</Text>
+            </Pressable>
+          ) : null}
+          <Pressable accessibilityRole="button" accessibilityLabel="Customize Home and colors" onPress={() => setCustomizeOpen(true)} hitSlop={10}><Text style={{ color: C.lavender, fontFamily: F.semibold, fontSize: 13 }}>Customize</Text></Pressable>
         </View>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-          {quickActions.map(a => (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+          {(showAllActions ? quickActions : quickActions.slice(0, 4)).map(a => (
             <Pressable key={a.title} accessibilityRole="button" accessibilityLabel={a.title}
               onPress={() => { tick('select'); a.run(); }}
-              style={({ pressed }) => ({ flexBasis: '46%', flexGrow: 1, minHeight: 76, opacity: pressed ? 0.72 : 1 })}>
-              <Glass radius={16} style={{ flex: 1, padding: 12, gap: 4 }}>
+              style={({ pressed }) => ({ flexBasis: '46%', flexGrow: 1, minHeight: 82, opacity: pressed ? 0.72 : 1 })}>
+              <Surface radius={18} style={{ flex: 1, padding: 14, gap: 6 }}>
                 <Ionicons name={a.icon} color={a.color} size={20} />
-                <Text style={{ fontFamily: F.semibold, fontSize: 14, color: C.ink }}>{a.title}</Text>
-                <Text style={S.dim}>{a.detail}</Text>
-              </Glass>
+                <Text numberOfLines={1} style={{ fontFamily: F.semibold, fontSize: 14, color: C.ink }}>{a.title}</Text>
+                <Text numberOfLines={2} style={[S.dim, { fontSize: 12.5, lineHeight: 17 }]}>{a.detail}</Text>
+              </Surface>
             </Pressable>
           ))}
         </View>
       </View>
-      <View style={{ display: section === 'plan' ? 'flex' : 'none', gap: 16 }}>
+      ) : null}
+      {section === 'plan' ? (
+      <View style={{ gap: 16 }}>
         <CommandCenterCard />
         <AssignmentCard />
         <NamesCard />
         <RosterCard />
       </View>
-      <View style={{ display: section === 'tools' ? 'flex' : 'none', gap: 16 }}>
+      ) : null}
+      {section === 'tools' ? (
+      <View style={{ gap: 16 }}>
         <WatchtowerCard />
         <PageWatchCard />
         <CouncilCard />
       </View>
-      <View style={{ display: section === 'devices' ? 'flex' : 'none', gap: 16 }}>
+      ) : null}
+      {section === 'devices' ? (
+      <View style={{ gap: 16 }}>
       <Btn title="Open settings" icon="options-outline" kind="ghost" onPress={() => go('settings')} />
       <View style={[S.row, { flexWrap: 'wrap' }]}>
         <Pill dot text={label} color={color} />
@@ -227,6 +240,7 @@ export default function Home({ go, section, onSection, talkBeside = false, compa
         <Toggle label="Announce photos and video" hint={'Alice says "Photo saved" after a photo and "Recording video" when a video starts.'} value={s.announceRecording} onChange={(v) => updateSettings({ announceRecording: v })} />
       </Card>
       </View>
+      ) : null}
       <FilesModal visible={filesOpen} onClose={() => setFilesOpen(false)} />
       <CustomizeModal visible={customizeOpen} onClose={() => setCustomizeOpen(false)} />
       <FormsModal visible={formsOpen} onClose={() => setFormsOpen(false)} />

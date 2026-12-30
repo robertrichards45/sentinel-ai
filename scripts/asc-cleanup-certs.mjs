@@ -1,5 +1,5 @@
-// Shared Apple Developer account: inventory only. Never revoke certificates automatically.
-// A certificate's API-created label does not prove that another project is not using it.
+// Shared Apple Developer account: strictly read-only inventory. Never revoke or classify certificates as throwaway.
+// Per AGENTS.md: do not use certificate type, name, age, creator, or an ephemeral runner as evidence that a cert is unused.
 import { createSign, createPrivateKey } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
@@ -15,8 +15,7 @@ const res = await fetch('https://api.appstoreconnect.apple.com/v1/certificates?l
 if (!res.ok) { console.log(`Could not list certificates (${res.status}); skipping inventory.`); process.exit(0); }
 const certs = (await res.json()).data ?? [];
 const dev = (c) => /DEVELOPMENT/.test(c.attributes.certificateType ?? '');
-const throwaway = certs.filter((c) => dev(c) && /created via api/i.test(`${c.attributes.name ?? ''} ${c.attributes.displayName ?? ''}`));
-console.log(`Certificates: ${certs.length} total, ${certs.filter(dev).length} development, ${throwaway.length} throwaway from build machines.`);
-for (const c of certs) console.log(`  - ${c.attributes.certificateType} · ${c.attributes.displayName ?? c.attributes.name} · expires ${String(c.attributes.expirationDate).slice(0, 10)}${throwaway.includes(c) ? '  → review only' : ''}`);
+console.log(`Certificates (read-only): ${certs.length} total, ${certs.filter(dev).length} development.`);
+for (const c of certs) console.log(`  - ${c.attributes.certificateType} · ${c.attributes.displayName ?? c.attributes.name} · expires ${String(c.attributes.expirationDate).slice(0, 10)}`);
 
-console.log('Read-only inventory complete. No certificates changed. Certificate revocation requires explicit owner approval for each certificate and must never run in CI.');
+console.log('Read-only inventory complete. No certificates changed. Any revocation requires fresh explicit owner approval and cross-app impact audit.');

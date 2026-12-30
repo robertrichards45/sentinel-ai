@@ -1,6 +1,7 @@
 /** Weekly backup to the PC: one integrity-checked file (memory, meetings, settings, hours, activity, Library index)
  *  kept up to date in place at Documents\Alice Backups\Alice backup.json, plus a mirror of the Library's files.
  *  Runs when Alice opens and a week has passed, or on request ("back yourself up"). Never deletes anything. */
+import { Buffer } from 'buffer';
 import { AppState } from 'react-native';
 import { File } from 'expo-file-system';
 import { readJson, writeJson } from './storage';
@@ -16,7 +17,7 @@ import { resolvePcFolder } from './pcFilesCore';
 import { note } from './diary';
 
 const WEEK = 7 * 86400000;
-const toB64 = (s: string) => { const u = new TextEncoder().encode(s); let b = ''; for (let i = 0; i < u.length; i += 0x8000) b += String.fromCharCode(...u.subarray(i, i + 0x8000)); return globalThis.btoa(b); };
+const toB64 = (s: string) => Buffer.from(s, 'utf8').toString('base64');
 async function upload(path: string, base64: string) {
   try { return await pcAsk('upload', { path, base64, conflictPolicy: 'overwrite' }, 120000); }
   catch (e: any) { if (/conflict policy/i.test(String(e?.message))) return pcAsk('upload', { path, base64, conflictPolicy: 'replace' }, 120000); throw e; }
@@ -55,7 +56,7 @@ export function startWeeklyBackup() {
 }
 
 
-const b64ToBytes = (b: string) => { const bin = globalThis.atob(b); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
+const b64ToBytes = (b: string) => new Uint8Array(Buffer.from(b, 'base64'));
 /** Restore from Documents\\Alice Backups on the PC. A backup made on another phone (after a lost or replaced iPhone)
  *  can't be signature-checked here, so it is only restored after the user's own yes; damaged backups are never restored.
  *  The phone's current data is saved first (backup-before-restore.json), then Alice reloads with the restored data. */

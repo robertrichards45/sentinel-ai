@@ -1,11 +1,10 @@
 /**
  * "Alice, I need help": a text to your emergency contacts with where you are (a map link), ready to send.
- * iOS requires you to tap Send yourself; apps can't send texts silently. She then offers to call 911
- * (iPhone asks you to confirm the call). Needs only cell signal, not internet.
+ * Calling 911 always requires explicit on-screen confirmation before opening the dialer.
  */
 import * as Location from 'expo-location';
 import * as SMS from 'expo-sms';
-import { Linking } from 'react-native';
+import { Alert, Linking } from 'react-native';
 import { getSettings } from './settings';
 import { findContact } from './comms';
 import { note } from './diary';
@@ -37,6 +36,18 @@ export async function emergencyText(): Promise<string> {
 }
 
 export async function call911(): Promise<string> {
+  const confirmed = await new Promise<boolean>((resolve) => {
+    Alert.alert(
+      'Call 911?',
+      'Confirm that you want Alice to open the dialer for emergency services (911).',
+      [
+        { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+        { text: 'Call 911', style: 'destructive', onPress: () => resolve(true) },
+      ],
+      { cancelable: true, onDismiss: () => resolve(false) },
+    );
+  });
+  if (!confirmed) return 'Cancelled 911 call.';
   note('emergency-call', {});
   await Linking.openURL('tel:911');
   return 'Calling 911.';

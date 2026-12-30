@@ -14,19 +14,7 @@ import { join, dirname, resolve, relative, basename } from 'node:path';
 
 const ROOT = resolve(dirname(new URL(import.meta.url).pathname), '..');
 
-export const KNOWN_UNWIRED = new Set([
-  // Present on 2026-12-22, from the Master Batch 8-25 work; each needs wiring into a screen/voice tool or removal.
-  'src/caldavCore.ts',
-  'src/calendarDefaultsCore.ts',
-  'src/devCoordCore.ts',
-  'src/deviceRouteCore.ts',
-  'src/governanceCore.ts',
-  'src/proactiveCore.ts',
-  'src/projectsCore.ts',
-  'src/pronunciationCore.ts',
-  'src/rosterIdentityCore.ts',
-  'src/workspaceCore.ts',
-]);
+export const KNOWN_UNWIRED = new Set([]);
 
 const SOURCE = /\.(ts|tsx|mjs|js)$/;
 const SPEC = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^\s*import\s+)['"](\.{1,2}\/[^'"]+)['"]/gm;
@@ -86,7 +74,13 @@ export function unwired() {
 export function testsNotInCi() {
   const ci = readFileSync(join(ROOT, '.github/workflows/ios-build.yml'), 'utf8');
   const job = ci.slice(ci.indexOf('\n  test:'), ci.indexOf('\n  live:'));
-  return readdirSync(join(ROOT, 'test')).filter((n) => n.endsWith('.test.ts')).filter((n) => !job.includes(`test/${n}`)).map((n) => `test/${n}`);
+  const allTests = readdirSync(join(ROOT, 'test')).filter((n) => n.endsWith('.test.ts') || n.endsWith('.test.mjs'));
+  // When CI invokes the unified dynamic runner (`npm run ci:verify`), every test/*.test.ts and test/*.test.mjs is covered.
+  if (/\bnpm run ci:verify\b|\bnode scripts\/ci-verify\.mjs\b/.test(job) && existsSync(join(ROOT, 'scripts/ci-verify.mjs'))) {
+    const runner = readFileSync(join(ROOT, 'scripts/ci-verify.mjs'), 'utf8');
+    if (runner.includes(".endsWith('.test.ts')") && runner.includes(".endsWith('.test.mjs')")) return [];
+  }
+  return allTests.filter((n) => !job.includes(`test/${n}`)).map((n) => `test/${n}`);
 }
 
 if (process.argv[1] && basename(process.argv[1]) === 'wiring-guard.mjs') {

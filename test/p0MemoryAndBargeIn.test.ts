@@ -34,7 +34,7 @@ test('validateMemory preserves backward compatibility with legacy memory.json wi
 test('syncClient does not pass rf.updatedAt as expectedRevision to memory.remember', () => {
   const src = readFileSync(join(__dirname, '..', 'src', 'syncClient.ts'), 'utf8');
   assert.ok(!/memory\.remember\(rf\.text,\s*rf\.updatedAt\)/.test(src));
-  assert.match(src, /memory\.remember\(rf\.text\)/);
+  assert.match(src, /memory\.upsertSyncedFact\(/);
 });
 
 test('AdaptiveBargeInDetector resists steady ambient noise & brief coughs, interrupts on sustained speech', () => {

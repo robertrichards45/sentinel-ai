@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Linking, PanResponder, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Animated, Easing, Linking, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
-import { throwToDesktop, onBackFromComputer, rememberComputerTurns, takeAliceBack } from '../desktop';
+import { throwToDesktop, onBackFromComputer, rememberComputerTurns, takeAliceBack, desktopOnline } from '../desktop';
 import { onComputerJobDone } from '../computerJobs';
 import { showBriefingWith } from '../morningBriefing';
 import { runAction } from '../actions';
@@ -12,7 +13,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
 import type { Attachment } from '../ai';
-import { useKeepAwake } from 'expo-keep-awake';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { ask, Exchange } from '../assistant';
 import { allModes } from '../modeStore';
 import { onListenRequest } from '../triggers';
@@ -31,7 +32,7 @@ import { VOICE_PRESET, enableVoiceSession, chooseInput, stopSpeaking, prepareRec
 import { Orb, VoiceBars, OrbState } from '../Orb';
 import { LiveCamera } from '../LiveCamera';
 import { onLook, onAsk } from '../triggers';
-import { Btn, C, Card, F, FeaturePanel, Glass, Ionicons, S, tick } from '../ui';
+import { Btn, C, Card, F, FeaturePanel, Glass, Ionicons, Pill, S, Surface, tick } from '../ui';
 import { CoverGlance } from './CoverGlance';
 import { PhotoReview } from './PhotoReview';
 import { friendlyError } from '../friendlyErrorCore';
@@ -51,7 +52,6 @@ const HINT: Record<string, string> = {
 export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, paneWidth }: {
   variant?: 'full' | 'cover'; onOpenApp?: () => void; orbSize?: number; paneWidth?: number;
 } = {}) {
-  useKeepAwake();
   const s = useSettings();
   const rec = useAudioRecorder(VOICE_PRESET);
   const [listening, setListening] = useState(false);
@@ -67,6 +67,15 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
   const compact = paneWidth !== undefined && paneWidth < 340;
   const sidePadding = compact ? 10 : 20;
   const [photoOpen, setPhotoOpen] = useState(false);
+  const [pcOnline, setPcOnline] = useState(false);
+  const isIso = isolated(s);
+  useEffect(() => {
+    let alive = true;
+    const checkPc = () => { if (!s.privacyMode && !isIso) void desktopOnline().then((on) => { if (alive) setPcOnline(on); }).catch(() => {}); };
+    checkPc();
+    const id = setInterval(checkPc, 45_000);
+    return () => { alive = false; clearInterval(id); };
+  }, [s.privacyMode, isIso]);
   const [idleMode, setIdleMode] = useState(() => isDeepAsleep() ? 'sleeping' : isAsleep() ? 'standby' : 'ready');
   useEffect(() => {
     const offSleep = whenSleeping(() => setIdleMode(isDeepAsleep() ? 'sleeping' : 'standby'));
@@ -166,7 +175,22 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
   const askRef = useRef<(t: string) => void>(() => {});
   askRef.current = (t: string) => { if (liveOn) live.sendText(t, true); else run({ text: t }); };
   useEffect(() => onAsk((t) => askRef.current(t)), []);
-  useEffect(() => onListenRequest(announceReady => {if(offlineListening())return;wakeUp();if(s.privacyMode||offlineNow())void offlineTurn(announceReady);else if(useLive){if(!liveOn)void toggleLive(announceReady);}else void listenHandsFree(announceReady);}));
+  const listenHandlerRef = useRef<(announceReady?: boolean) => void>(() => {});
+  listenHandlerRef.current = (announceReady) => {
+    if (offlineListening()) return;
+    wakeUp();
+    if (s.privacyMode || offlineNow()) void offlineTurn(announceReady);
+    else if (useLive) { if (!liveOn) void toggleLive(announceReady); }
+    else void listenHandsFree(announceReady);
+  };
+  useEffect(() => onListenRequest((announceReady) => listenHandlerRef.current(announceReady)), []);
+  useEffect(() => () => { if (vad.current) { clearInterval(vad.current); vad.current = null; } }, []);
+  useEffect(() => {
+    const active = listening || speaking || liveOn || busy;
+    if (active) { void activateKeepAwakeAsync('alice-assist').catch(() => {}); }
+    else { void deactivateKeepAwake('alice-assist').catch(() => {}); }
+    return () => { void deactivateKeepAwake('alice-assist').catch(() => {}); };
+  }, [listening, speaking, liveOn, busy]);
 
   const start = async (fromHandsFree = false, announceReady = false) => {
     const scope=contextRevision();
@@ -346,16 +370,36 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
                 ? <View style={{ paddingVertical: 11, paddingHorizontal: 15, minHeight:44, justifyContent:'center', borderRadius: 999, backgroundColor: C.violet, shadowColor: C.violet, shadowOpacity: 0.8, shadowRadius: 12, shadowOffset: { width: 0, height: 0 } }}>
                     <Text style={{ color: '#FFFFFF', fontFamily: F.semibold, fontSize: 15 }}>{m.name}</Text>
                   </View>
-                : <Glass radius={999} style={{ paddingVertical: 11, paddingHorizontal: 15, minHeight:44, justifyContent:'center' }}>
+                : <Surface radius={999} style={{ paddingVertical: 11, paddingHorizontal: 15, minHeight:44, justifyContent:'center', backgroundColor: 'rgba(255,255,255,0.06)' }}>
                     <Text style={{ color: C.ink, fontFamily: F.regular, fontSize: 15 }}>{m.name}</Text>
-                  </Glass>}
+                  </Surface>}
             </Pressable>
           );
         })}
       </ScrollView>
 
-      <FeaturePanel style={{ overflow: 'visible', zIndex: 5 }}>
+      <FeaturePanel style={{ overflow: 'visible', zIndex: 5, ...(s.privacyMode || restricted ? { borderColor: 'rgba(255,92,122,0.55)' } : {}) }}>
+      {/* State-reactive ambient aura behind the Orb */}
+      <LinearGradient
+        pointerEvents="none"
+        colors={
+          s.privacyMode || restricted ? ['rgba(255,92,122,0.18)', 'rgba(255,92,122,0.0)']
+          : state === 'listening' ? ['rgba(89,216,255,0.22)', 'rgba(89,216,255,0.0)']
+          : state === 'speaking' ? ['rgba(255,122,217,0.20)', 'rgba(140,107,255,0.0)']
+          : state === 'thinking' ? ['rgba(255,196,107,0.18)', 'rgba(255,196,107,0.0)']
+          : ['rgba(140,107,255,0.16)', 'rgba(140,107,255,0.0)']
+        }
+        start={{ x: 0.5, y: 0 }}
+        end={{ x: 0.5, y: 0.85 }}
+        style={[StyleSheet.absoluteFill, { borderRadius: 28 }]}
+      />
       <View style={{ alignItems: 'center', gap: 6 }}>
+        {pcOnline && !restricted && !s.privacyMode ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, backgroundColor: 'rgba(76,245,181,0.12)', borderWidth: 1, borderColor: 'rgba(76,245,181,0.28)' }}>
+            <Ionicons name="chevron-up" size={13} color={C.mint} />
+            <Text style={{ color: C.mint, fontFamily: F.medium, fontSize: 12 }}>Swipe up to throw to computer</Text>
+          </View>
+        ) : null}
         <View {...throwPan.panHandlers} onTouchStart={()=>{flicking.current=false;setOrbTouch(true);}} onTouchEnd={()=>setOrbTouch(false)} onTouchCancel={()=>setOrbTouch(false)}>
         <Pressable onPressIn={useLive||localRoute ? undefined : () => (listeningRef.current && handsFreeRef.current ? finish() : start())}
           onPressOut={useLive||localRoute ? undefined : () => { if (flicking.current) { void cancel(); return; } stop(); }}
@@ -370,17 +414,20 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
         <View style={{minHeight:32,justifyContent:'center',alignItems:'center',gap:6}}>
           {state==='listening'?<VoiceBars active/>:null}
           <Text accessibilityLiveRegion="polite" style={{fontFamily:F.display,fontSize:fontScale>1.3?19:22,color:C.ink,textAlign:'center'}}>{status}</Text>
+          {(busy || state === 'thinking' || glassesNote || (liveOn && liveNote)) ? (
+            <Pill dot text={glassesNote || liveNote || 'Working on it…'} color={state === 'thinking' || busy ? C.amber : C.cyan} />
+          ) : null}
         </View>
-        <Text style={[S.dim, { textAlign: 'center' }]}>{throwNote || standbyHint || glassesNote || (useLive && liveState === 'listening' && liveNote ? liveNote : listening ? `Microphone: ${mic}` : hint)}</Text>
+        <Text style={[S.dim, { textAlign: 'center' }]}>{throwNote || standbyHint || (listening ? `Microphone: ${mic}` : hint)}</Text>
       </View>
 
       <Btn kind={localOn || liveOn ? 'ghost' : 'accent'} title={localOn||liveOn?'End conversation':listening?'Send recording':speaking?'Stop speaking':'Start talking'} icon={localOn||liveOn||listening||speaking?'stop-circle-outline':'mic'} disabled={busy&&!liveOn&&!listening&&!localOn} onPress={()=>{if(localOn||liveOn)void toggleLive();else if(listening)finish();else if(speaking)stopSpeaking();else{void takeAliceBack();if(useLive||localRoute)void toggleLive();else{wakeUp();void listenHandsFree();}}}}/>
       <Btn kind="ghost" icon="desktop-outline" title="Send to computer" onPress={()=>{void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(()=>{});void throwToDesktop().then(async r=>{setThrowNote(r.message);setTimeout(()=>setThrowNote(null),8000);if(r.result==='sent'){stopSpeaking();if(liveOnRef.current)await toggleLiveRef.current().catch(()=>{});}});}}/>
       {(liveOn || localOn || listening || busy || speaking) && (lastYou || lastAlice) ? (
-        <Glass style={{ padding: 12, gap: 5 }}>
-          {lastYou ? <Text style={S.body} numberOfLines={4}>You · {lastYou}</Text> : null}
+        <Surface radius={16} style={{ padding: 12, gap: 6, backgroundColor: 'rgba(10,12,26,0.72)' }}>
+          {lastYou ? <Text style={[S.dim, { color: C.cyan }]} numberOfLines={3}>You · {lastYou}</Text> : null}
           {lastAlice ? <Text style={S.body} numberOfLines={5}>Alice · {lastAlice}</Text> : null}
-        </Glass>
+        </Surface>
       ) : null}
       </FeaturePanel>
       <View style={{gap:6}}>
@@ -443,15 +490,15 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
         l.who === 'you'
           ? <View key={l.t + l.who + index} style={{alignSelf:'flex-end',maxWidth:'92%',gap:4,backgroundColor:C.violetSoft,borderRadius:18,padding:12}}><Text style={{color:C.cyan,fontFamily:F.semibold,fontSize:11}}>YOU</Text><Text style={S.body} selectable>{l.text}</Text></View>
           : l.who === 'done'
-            ? <View key={l.t + l.who} style={S.row}><Ionicons name="checkmark-circle" size={16} color={C.mint} /><Text style={[S.dim, { color: C.mint, flex: 1 }]}>{l.text}</Text></View>
-            : <Glass key={l.t + l.who} style={{ padding: 16,gap:5 }}><Text style={{color:C.cyan,fontFamily:F.semibold,fontSize:11}}>ALICE</Text><Text style={S.body} selectable>{l.text}</Text></Glass>
+            ? <View key={`${l.t}-${l.who}-${index}`} style={S.row}><Ionicons name="checkmark-circle" size={16} color={C.mint} /><Text style={[S.dim, { color: C.mint, flex: 1 }]}>{l.text}</Text></View>
+            : <Surface key={`${l.t}-${l.who}-${index}`} radius={18} style={{ padding: 15, gap: 5 }}><Text style={{color:C.cyan,fontFamily:F.semibold,fontSize:11,letterSpacing:0.8}}>ALICE</Text><Text style={S.body} selectable>{l.text}</Text></Surface>
       ))}
 
       {log.map((e) => (
         <View key={e.t} style={{ gap: 10 }}>
-          {e.you ? <View style={{alignSelf:'flex-end',maxWidth:'92%',gap:4,padding:12,borderRadius:18,backgroundColor:C.violetSoft}}><Text style={{color:C.cyan,fontFamily:F.semibold,fontSize:11}}>YOU</Text><Text style={S.body} selectable>{e.you}</Text></View> : null}
-          <Glass style={{ padding: 16, gap: 8 }}>
-            <Text style={{color:C.cyan,fontFamily:F.semibold,fontSize:11}}>ALICE</Text><Text style={S.body} selectable>{e.alice}</Text>
+          {e.you ? <View style={{alignSelf:'flex-end',maxWidth:'92%',gap:4,padding:12,borderRadius:18,backgroundColor:C.violetSoft}}><Text style={{color:C.cyan,fontFamily:F.semibold,fontSize:11,letterSpacing:0.8}}>YOU</Text><Text style={S.body} selectable>{e.you}</Text></View> : null}
+          <Surface radius={18} style={{ padding: 15, gap: 8 }}>
+            <Text style={{color:C.cyan,fontFamily:F.semibold,fontSize:11,letterSpacing:0.8}}>ALICE</Text><Text style={S.body} selectable>{e.alice}</Text>
             {e.outcomes.map((o, i) => (
               <View key={i} style={S.row}><Ionicons name="checkmark-circle" size={16} color={C.mint} /><Text style={[S.dim, { color: C.mint, flex: 1 }]}>{o}</Text></View>
             ))}
@@ -465,8 +512,8 @@ export default function Assist({ variant = 'full', onOpenApp, orbSize = 250, pan
                 ))}
               </View>
             ) : null}
-            {e.via ? <Text style={[S.dim, { fontSize: 12, color: C.faint }]}>{e.via}{e.ms ? ` · ${(e.ms / 1000).toFixed(1)} s` : ''}</Text> : null}
-          </Glass>
+            {e.via ? <Text style={[S.dim, S.tabular, { fontSize: 12, color: C.faint }]}>{e.via}{e.ms ? ` · ${(e.ms / 1000).toFixed(1)} s` : ''}</Text> : null}
+          </Surface>
         </View>
       ))}
     </ScrollView>

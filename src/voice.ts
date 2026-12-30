@@ -6,6 +6,7 @@ import { AudioRecorder, AudioPlayer, createAudioPlayer, RecordingPresets, reques
 import { File, Paths } from 'expo-file-system';
 import { speechAudio, isProviderUnavailable } from './ai';
 import { splitForSpeech } from './speechCore';
+import { formatForSpeech } from './vocab';
 import { getSettings,onSettings,contextRevision } from './settings';
 
 /**
@@ -179,6 +180,7 @@ export const setLiveSpeaker = (s: LiveSpeaker) => { liveSpeaker = s; };
 
 let cloudSpeechRetryAt=0;
 export function speak(text: string, language?: string, modeId?: string, localOnly=false): Promise<void> {
+  text = formatForSpeech(text);
   const s = getSettings();
   const voice = (modeId && s.modeVoices[modeId]) || s.voice;
   const gen = ++generation;

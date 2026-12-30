@@ -13,7 +13,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-import zipfile
 
 def validate_profile(profile, team, bundle, now):
     ent = profile.get("Entitlements", {})
@@ -194,7 +193,7 @@ p.save
 class ProfileTests(unittest.TestCase):
     def setUp(self):
         self.now = dt.datetime.now(dt.timezone.utc)
-        self.team = "QMCG6Z35CN"
+        self.team = "TEAM123456"
         self.bundle = "example.app"
         self.profile = {"UUID": "01234567-89ab-cdef-0123-456789abcdef", "TeamIdentifier": [self.team], "ExpirationDate": self.now + dt.timedelta(days=1), "Entitlements": {"application-identifier": self.team + "." + self.bundle}, "DeveloperCertificates": [b"certificate"]}
     def check(self):
@@ -229,7 +228,10 @@ if __name__ == "__main__":
         except subprocess.CalledProcessError as exc:
             # Do not include command arguments: an import command may contain a password.
             raise SystemExit("Signing command failed: " + str(exc.returncode)) from None
-        except (ValueError, KeyError, OSError):
+        except ValueError as exc:
+            # Validation errors from validate_profile / main are static non-secret diagnostics.
+            raise SystemExit("Signing validation failed: " + str(exc)) from None
+        except (KeyError, OSError):
             # Never print secret-containing values.
             raise SystemExit("Signing validation failed; check profile, identity and runner configuration.") from None
     else:

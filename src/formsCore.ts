@@ -138,6 +138,31 @@ export function setFieldAnswer(
   };
 }
 
+export function clearFormField(
+  draft: FormDraft,
+  fieldId: string,
+  now = Date.now(),
+): FormDraft {
+  if (!draft.values[fieldId]) throw Error(`Unknown form field "${fieldId}".`);
+  return {
+    ...draft,
+    status: 'draft',
+    humanReviewed: false,
+    updatedAt: now,
+    values: {
+      ...draft.values,
+      [fieldId]: {
+        fieldId,
+        state: 'empty',
+        value: null,
+        source: null,
+        verified: false,
+        updatedAt: now,
+      },
+    },
+  };
+}
+
 export function skipFormField(
   draft: FormDraft,
   fieldId: string,

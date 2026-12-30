@@ -1,12 +1,15 @@
 """Listen-only capture. Enables notifications on the three vendor reply channels
 and logs every packet with a timestamp. Sends NO commands. Never touches the
 FEF5 (SUOTA firmware update) service."""
-import asyncio, sys, time, json
+import asyncio, os, sys, time, json
 from bleak import BleakClient, BleakScanner
 
-ADDR = "C4:01:03:00:4E:31"
-SECS = float(sys.argv[1]) if len(sys.argv) > 1 else 75
-OUT = sys.argv[2] if len(sys.argv) > 2 else "notify_capture.jsonl"
+ADDR = os.environ.get("G2_BLE_ADDR") or (sys.argv[1] if len(sys.argv) > 1 and ":" in sys.argv[1] else "")
+if not ADDR:
+    sys.exit("Usage: G2_BLE_ADDR=AA:BB:CC:DD:EE:FF python notify_listen.py [seconds] [out.jsonl]")
+_args = [a for a in sys.argv[1:] if a != ADDR]
+SECS = float(_args[0]) if len(_args) > 0 else 75
+OUT = _args[1] if len(_args) > 1 else "notify_capture.jsonl"
 CHANNELS = {
     "000033f4-0000-1000-8000-00805f9b34fb": "56FF/33F4",
     "000033f6-0000-1000-8000-00805f9b34fb": "57FF/33F6",

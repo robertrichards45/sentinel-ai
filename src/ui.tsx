@@ -48,7 +48,11 @@ export const C = {
 
 export const F = { light: 'Sora_300Light', display: 'Sora_600SemiBold', displayBold: 'Sora_700Bold', regular: 'Inter_400Regular', medium: 'Inter_500Medium', semibold: 'Inter_600SemiBold', heavy: 'Sora_700Bold' };
 
-/** Apply an app color theme (themeCore). Mutates C in place; App remounts the screen tree afterwards so every style picks it up. */
+/** Theme context so palette changes re-render screens cleanly without remounting and losing state. */
+export const ThemeContext = React.createContext<string>('');
+export const useThemeKey = () => React.useContext(ThemeContext);
+
+/** Apply an app color theme (themeCore). Updates C in place; ThemeContext triggers smooth re-render without remounting. */
 export function applyPalette(p: { primary: string; secondary: string; soft: string; text: string; focus: string }) {
   Object.assign(C, { violet: p.primary, accent: p.primary, cyan: p.secondary, violetSoft: p.soft, lavender: p.text, focusLine: p.focus });
 }
@@ -60,9 +64,31 @@ export const S = StyleSheet.create({
   h2: { color: C.ink, fontSize: 17, lineHeight: 22, fontFamily: F.display },
   body: { color: C.ink, fontSize: 16, lineHeight: 23, fontFamily: F.regular },
   dim: { color: C.sub, fontSize: 14, lineHeight: 20, fontFamily: F.regular },
+  tabular: { fontVariant: ['tabular-nums'] },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  divider: { height: 1, backgroundColor: 'rgba(255,255,255,0.08)' },
   input: { color: C.ink, backgroundColor: 'rgba(255,255,255,0.06)', borderRadius: 14, borderWidth: 1, borderColor: C.glassBorder, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, fontFamily: F.regular },
 });
+
+/** Lightweight elevated translucent surface (no BlurView GPU pass) for dense grids, nested cards, and inset rows. */
+export function Surface({ children, style, radius = 18 }: { children?: React.ReactNode; style?: ViewStyle | ViewStyle[]; radius?: number }) {
+  return (
+    <View style={[{ borderRadius: radius, overflow: 'hidden', backgroundColor: C.surface, borderWidth: 1, borderColor: 'rgba(255,255,255,0.11)', borderTopColor: 'rgba(255,255,255,0.20)' }, style as any]}>
+      {children}
+    </View>
+  );
+}
+
+/** Crisp horizontal progress/budget meter with automatic green -> amber -> red thresholds. */
+export function MeterBar({ ratio, color }: { ratio: number; color?: string }) {
+  const pct = Math.max(0, Math.min(1, Number.isFinite(ratio) ? ratio : 0));
+  const fill = color ?? (pct >= 0.9 ? C.red : pct >= 0.7 ? C.amber : C.mint);
+  return (
+    <View style={{ height: 7, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.08)', overflow: 'hidden' }}>
+      <View style={{ width: `${Math.max(pct > 0 ? 4 : 0, Math.round(pct * 100))}%`, height: '100%', borderRadius: 999, backgroundColor: fill }} />
+    </View>
+  );
+}
 
 /** Frosted glass panel: real iOS blur + a faint white film + hairline border. */
 export function Glass({ children, style, radius = 24, intensity = 30 }: { children?: React.ReactNode; style?: ViewStyle | ViewStyle[]; radius?: number; intensity?: number }) {
@@ -109,31 +135,30 @@ export function Btn({ title, onPress, kind = 'primary', disabled, style, icon }:
       style={({ pressed }) => [{ opacity: disabled ? 0.35 : 1, borderRadius: 999, transform: [{ scale: pressed ? 0.97 : 1 }] }, style]}>
       {kind === 'accent' ? <View style={{ borderRadius: 999, backgroundColor: C.lavender }}>{inner}</View>
         : kind === 'primary'
-        ? <View style={{ borderRadius: 999, shadowColor: C.violet, shadowOpacity: 0.75, shadowRadius: 18, shadowOffset: { width: 0, height: 4 } }}>
-            <LinearGradient colors={['#A58BFF', '#7A55FF', '#5B36E8']} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }}
-              style={{ borderRadius: 999, borderWidth: 1, borderColor: 'rgba(255,255,255,0.22)', borderTopColor: 'rgba(255,255,255,0.45)' }}>{inner}</LinearGradient>
+        ? <View style={{ borderRadius: 999, shadowColor: C.violet, shadowOpacity: 0.65, shadowRadius: 16, shadowOffset: { width: 0, height: 4 } }}>
+            <LinearGradient colors={[C.violet, C.focusLine]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
+              style={{ borderRadius: 999, borderWidth: 1, borderColor: 'rgba(255,255,255,0.22)', borderTopColor: 'rgba(255,255,255,0.42)' }}>{inner}</LinearGradient>
           </View>
-        : <Glass radius={999} style={kind === 'danger' ? { borderColor: 'rgba(255,92,122,0.5)' } : undefined}>{inner}</Glass>}
+        : <Surface radius={999} style={kind === 'danger' ? { backgroundColor: C.redSoft, borderColor: 'rgba(255,92,122,0.5)' } : { backgroundColor: 'rgba(255,255,255,0.07)' }}>{inner}</Surface>}
     </Pressable>
   );
 }
 
 export function Card({ title, children, right, tone }: { title?: string; children: React.ReactNode; right?: React.ReactNode; tone?: 'alert' }) {
   return (
-    <Glass style={[{ padding: 16, gap: 10 }, tone === 'alert' ? { borderColor: 'rgba(255,92,122,0.6)' } : {}]}>
-      {tone === 'alert' ? <View style={[StyleSheet.absoluteFill, { backgroundColor: C.redSoft }]} /> : null}
+    <Surface radius={22} style={[{ padding: 16, gap: 10 }, tone === 'alert' ? { backgroundColor: C.redSoft, borderColor: 'rgba(255,92,122,0.55)' } : {}]}>
       {title ? <View style={[S.row, { justifyContent: 'space-between' }]}><Text accessibilityRole="header" style={[S.h2,{flexShrink:1}]}>{title}</Text>{right}</View> : null}
       {children}
-    </Glass>
+    </Surface>
   );
 }
 
 export function Pill({ text, color, dot }: { text: string; color: string; dot?: boolean; soft?: string }) {
   return (
-    <Glass radius={999} style={{ paddingHorizontal: 12, paddingVertical: 6, flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+    <Surface radius={999} style={{ paddingHorizontal: 12, paddingVertical: 6, flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: 'rgba(255,255,255,0.07)' }}>
       {dot ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color, shadowColor: color, shadowOpacity: 1, shadowRadius: 6, shadowOffset: { width: 0, height: 0 } }} /> : null}
-      <Text style={{ color: dot ? C.ink : color, fontSize: 13, fontFamily: F.medium }}>{text}</Text>
-    </Glass>
+      <Text style={{ color: dot ? C.ink : color, fontSize: 13, fontFamily: F.medium, fontVariant: ['tabular-nums'] }}>{text}</Text>
+    </Surface>
   );
 }
 
@@ -159,7 +184,7 @@ export function Line({ label, value, valueStyle }: { label: string; value: strin
   return (
     <View style={[S.row, { justifyContent: 'space-between' }]}>
       <Text style={[S.dim,{flexShrink:1}]}>{label}</Text>
-      <Text style={[S.body, { fontFamily: F.semibold, flexShrink:1, textAlign:'right' }, valueStyle]}>{value}</Text>
+      <Text style={[S.body, S.tabular, { fontFamily: F.semibold, flexShrink:1, textAlign:'right' }, valueStyle]}>{value}</Text>
     </View>
   );
 }

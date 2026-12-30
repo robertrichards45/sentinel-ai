@@ -1,10 +1,12 @@
 """Read-only GATT enumeration. Connects, lists every service/characteristic/descriptor
 with properties, and READS only characteristics marked 'read'. No writes, no
 notification subscriptions (those would write a CCCD descriptor)."""
-import asyncio, json, sys
+import asyncio, json, os, sys
 from bleak import BleakClient, BleakScanner
 
-ADDR = sys.argv[1] if len(sys.argv) > 1 else "C4:01:03:00:4E:31"
+ADDR = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("G2_BLE_ADDR", "")
+if not ADDR:
+    sys.exit("Usage: python gatt_dump.py <BLE_MAC_ADDRESS>  (or set G2_BLE_ADDR)")
 
 def show(b):
     txt = "".join(chr(c) if 32 <= c < 127 else "." for c in b)

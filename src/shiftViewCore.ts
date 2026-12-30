@@ -1,6 +1,9 @@
 /** Pure model for the shift roster view: one row per person for a day, merged from the work roster, the saved
  *  lineup and the regular crew, with leave from the calendar; plus Alice's proposed changes for approval. */
 import type { RosterEntry } from './rosterCore';
+import { PERMANENT_ROSTER_HEADING, resolvePersonnelByName, rosterForDate, type ShiftRosterState } from './rosterIdentityCore';
+
+export { PERMANENT_ROSTER_HEADING, resolvePersonnelByName, rosterForDate, type ShiftRosterState };
 
 export type ShiftRow = { person: string; role: string; assignment: string; source: 'roster' | 'lineup' | 'regular'; entry?: RosterEntry; onLeave?: string };
 export type Proposal = { op: 'add' | 'update' | 'remove'; person: string; role?: string; assignment?: string };

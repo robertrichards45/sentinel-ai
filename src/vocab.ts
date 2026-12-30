@@ -7,7 +7,29 @@ import { Contact, ContactField, getPermissionsAsync } from 'expo-contacts';
 import { getSettings, updateSettings } from './settings';
 import {isolated} from './contextScopeCore';
 import { peopleNames } from './people';
-import { readJson } from './storage';
+import { readJson, writeJson } from './storage';
+import {
+  applyPronunciationForSpeech,
+  normalizeTranscriptNames,
+  upsertPronunciation,
+  type PronunciationCategory,
+  type PronunciationEntry,
+} from './pronunciationCore';
+
+let pronunciationDict: PronunciationEntry[] = [];
+async function refreshPronunciations() {
+  try {
+    const saved = await readJson<PronunciationEntry[]>('pronunciation.json', []);
+    if (Array.isArray(saved)) pronunciationDict = saved;
+  } catch {}
+}
+export const formatForSpeech = (text: string) => applyPronunciationForSpeech(text, pronunciationDict);
+export const normalizeHeardText = (transcript: string) => normalizeTranscriptNames(transcript, pronunciationDict);
+export async function learnPronunciation(written: string, spokenForm: string, aliases: string[] = [], category: PronunciationCategory = 'contact') {
+  pronunciationDict = upsertPronunciation(pronunciationDict, { written, spokenForm, aliases, category });
+  await writeJson('pronunciation.json', pronunciationDict);
+  return pronunciationDict;
+}
 
 let contactNames: string[] = [];
 let loadedAt = 0;
@@ -39,7 +61,7 @@ export function vocabList(max = 300): string[] {
   return out;
 }
 export const vocabHint = (max = 300) => vocabList(max).join(', ');
-export async function refreshVocab() { await Promise.all([refreshContacts(), refreshSpots()]); }
+export async function refreshVocab() { await Promise.all([refreshContacts(), refreshSpots(), refreshPronunciations()]); }
 
 export async function learnWord(word: string): Promise<string> {
   const w = word.trim().replace(/\s+/g, ' ').slice(0, 40);

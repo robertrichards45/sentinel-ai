@@ -4,7 +4,8 @@ export type Fact = { id: string; text: string; created: number; updated?:number;
 export type Turn = { role: 'user' | 'assistant'; text: string; t: number };
 export type Note = { id: string; text: string; created: number; image?: string };
 export type ConversationSummary = { id: string; text: string; created: number; updated: number; turnCount: number };
-export type MemoryState = { facts: Fact[]; history: Turn[]; notes: Note[]; summaries?: ConversationSummary[]; learnAfter?:number };
+export type DeletedFact = { id: string; deletedAt: number };
+export type MemoryState = { facts: Fact[]; history: Turn[]; notes: Note[]; summaries?: ConversationSummary[]; deletedFacts?: DeletedFact[]; learnAfter?:number };
 
 export const EMPTY: MemoryState = { facts: [], history: [], notes: [], summaries: [] };
 export const MAX_FACTS = 2000;
@@ -33,7 +34,34 @@ export function editFact(m:MemoryState,factId:string,text:string,now=Date.now())
   if(m.facts.some(f=>f.id!==factId&&norm(f.text)===norm(text)))throw Error('That fact is already saved.');
   return {...m,learnAfter:now,facts:m.facts.map(f=>f.id===factId?{...f,text,updated:now,source:'user'}:f)};
 }
-export function removeFact(m:MemoryState,factId:string,now=Date.now()):MemoryState{return {...m,learnAfter:now,facts:m.facts.filter(f=>f.id!==factId)};}
+export function upsertSyncedFact(m: MemoryState, factId: string, text: string, updatedAt: number, source: FactSource = 'user'): MemoryState {
+  text = text.trim();
+  if (!factId || !norm(text)) return m;
+  const idx = m.facts.findIndex((f) => f.id === factId);
+  const tomb = (m.deletedFacts ?? []).find((d) => d.id === factId);
+  if (tomb && tomb.deletedAt >= updatedAt) return m;
+  if (idx >= 0) {
+    const prev = m.facts[idx];
+    if ((prev.updated ?? prev.created) >= updatedAt) return m;
+    const facts = m.facts.slice();
+    facts[idx] = { ...prev, text: text.slice(0, 1000), updated: updatedAt, source };
+    return { ...m, facts };
+  }
+  if (m.facts.some((f) => norm(f.text) === norm(text))) return m;
+  if (m.facts.length >= MAX_FACTS) return m;
+  return { ...m, facts: [...m.facts, { id: factId, text: text.slice(0, 1000), created: updatedAt, updated: updatedAt, source }] };
+}
+export function removeFact(m:MemoryState,factId:string,now=Date.now()):MemoryState{
+  if(!m.facts.some(f=>f.id===factId))return m;
+  const deletedFacts=[...(m.deletedFacts??[]).filter(d=>d.id!==factId),{id:factId,deletedAt:now}].slice(-500);
+  return {...m,learnAfter:now,facts:m.facts.filter(f=>f.id!==factId),deletedFacts};
+}
+export function applyRemoteFactTombstone(m: MemoryState, factId: string, deletedAt: number): MemoryState {
+  const existing = m.facts.find((f) => f.id === factId);
+  if (!existing || (existing.updated ?? existing.created) > deletedAt) return m;
+  const deletedFacts = [...(m.deletedFacts ?? []).filter((d) => d.id !== factId), { id: factId, deletedAt }].slice(-500);
+  return { ...m, facts: m.facts.filter((f) => f.id !== factId), deletedFacts };
+}
 export function validateMemory(value:unknown):MemoryState{
   const m=value as MemoryState;
   if(!m||(m.learnAfter!==undefined&&!Number.isFinite(m.learnAfter))||!Array.isArray(m.facts)||!Array.isArray(m.history)||!Array.isArray(m.notes)||m.facts.some(f=>!f||typeof f.id!=='string'||typeof f.text!=='string'||!Number.isFinite(f.created))||m.notes.some(n=>!n||typeof n.id!=='string'||typeof n.text!=='string'||!Number.isFinite(n.created))||m.history.some(h=>!h||!['user','assistant'].includes(h.role)||typeof h.text!=='string'||!Number.isFinite(h.t)))throw Error('Saved memory cannot be read safely. The original file has been preserved.');
@@ -62,9 +90,14 @@ export function forget(m: MemoryState, match: string): { state: MemoryState; rem
     const best = ranked[0];
     if (best.s >= 0.6 && best.s > (ranked[1]?.s ?? 0)) facts = m.facts.filter((f) => f !== best.f);
   }
+  const removedFacts = m.facts.filter((f) => !facts.includes(f));
+  const now = Date.now();
+  const deletedFacts = removedFacts.length
+    ? [...(m.deletedFacts ?? []), ...removedFacts.map((f) => ({ id: f.id, deletedAt: now }))].slice(-500)
+    : m.deletedFacts;
   const notes = m.notes.filter((n) => !norm(n.text).includes(k));
   const removed=m.facts.length-facts.length+m.notes.length-notes.length;
-  return {state:removed?{...m,facts,notes,learnAfter:Date.now()}:m,removed};
+  return {state:removed?{...m,facts,notes,deletedFacts,learnAfter:now}:m,removed};
 }
 
 export function addNote(m: MemoryState, text: string, now = Date.now(), image?: string): MemoryState {
@@ -100,28 +133,139 @@ export function addTurn(m: MemoryState, role: Turn['role'], text: string, now = 
   return { ...m, history: kept, summaries };
 }
 
-/** Bounded, relevance-ranked context. Saved information is data, not instructions. */
-const contextWords=(v:string)=>new Set(v.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu)?.filter(w=>!['the','and','what','about','that','with','have','you','your','was','for','from','are','this','tell','remember','does','did','can','will','my','me','is','it','to','of','in','on'].includes(w))??[]);
+/** Bounded, hybrid relevance-ranked context (BM25 + synonym expansion + trigram cosine + recency). Saved info is data, not instructions. */
+const STOP_WORDS = new Set(['the','and','what','about','that','with','have','you','your','was','for','from','are','this','tell','remember','does','did','can','will','my','me','is','it','to','of','in','on','what\'s','where','when','how','who']);
+const SYNONYM_GROUPS: readonly (readonly string[])[] = [
+  ['car', 'truck', 'vehicle', 'auto', 'ford', 'f150', 'pickup', 'suv', 'sedan', 'jeep'],
+  ['doctor', 'dentist', 'dental', 'clinic', 'medical', 'hospital', 'appointment', 'physician', 'checkup'],
+  ['work', 'shift', 'duty', 'schedule', 'roster', 'patrol', 'office', 'job'],
+  ['gym', 'workout', 'training', 'lift', 'exercise', 'fitness', 'bench', 'squat', 'repwright', 'beyondrep'],
+  ['boss', 'supervisor', 'commander', 'chief', 'captain', 'lieutenant', 'manager'],
+  ['home', 'house', 'address', 'apartment', 'residence'],
+  ['dog', 'pet', 'vet', 'puppy', 'cat'],
+  ['pc', 'computer', 'laptop', 'desktop', 'windows', 'workstation'],
+  ['money', 'budget', 'cost', 'bill', 'expense', 'subscription', 'payment', 'price'],
+  ['wife', 'husband', 'spouse', 'partner', 'family', 'kids', 'son', 'daughter'],
+];
+const SYNONYM_MAP = new Map<string, string[]>();
+for (const grp of SYNONYM_GROUPS) {
+  for (const w of grp) SYNONYM_MAP.set(w, grp.filter((x) => x !== w));
+}
+
+const stemWord = (w: string) => (w.length > 4 && w.endsWith('ing') ? w.slice(0, -3) : w.length > 3 && w.endsWith('ed') ? w.slice(0, -2) : w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w);
+const contextWords = (v: string) => new Set((v.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) ?? []).filter((w) => !STOP_WORDS.has(w)).map(stemWord));
+
+function trigrams(s: string): Set<string> {
+  const clean = s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const out = new Set<string>();
+  for (let i = 0; i <= clean.length - 3; i++) out.add(clean.slice(i, i + 3));
+  return out;
+}
+
+export function hybridMemoryScore(query: string, text: string, updatedAt = 0, now = Date.now(), source?: FactSource): number {
+  const qWords = contextWords(query);
+  if (!qWords.size) return 0;
+  const dWords = contextWords(text);
+  let score = 0;
+  for (const qw of qWords) {
+    if (dWords.has(qw)) {
+      score += 3.0;
+    } else {
+      const syns = SYNONYM_MAP.get(qw);
+      if (syns && syns.some((s) => dWords.has(stemWord(s)))) score += 1.8;
+    }
+  }
+  // Trigram cosine similarity captures partial morphology & slight typos
+  const qt = trigrams(query);
+  const dt = trigrams(text);
+  if (qt.size && dt.size) {
+    let inter = 0;
+    for (const g of qt) if (dt.has(g)) inter++;
+    const cos = inter / Math.sqrt(qt.size * dt.size);
+    if (cos >= 0.14) score += cos * 4.0;
+  }
+  if (score <= 0) return 0;
+  // Gentle recency & user-authored boost
+  const ageDays = updatedAt > 0 ? Math.max(0, (now - updatedAt) / 86_400_000) : 365;
+  score += 0.35 / (1 + ageDays / 30);
+  if (source === 'user') score += 0.15;
+  return score;
+}
+
+const SUBJECT_PATTERNS: readonly { key: string; re: RegExp }[] = [
+  { key: 'vehicle', re: /\b(?:i drive|my (?:car|truck|vehicle) is)\s+(.{2,80})/i },
+  { key: 'residence', re: /\b(?:i live in|my address is|moved to)\s+(.{2,80})/i },
+  { key: 'shift', re: /\b(?:my shift is|i work|assigned to)\s+(day|night|evening|swing|midnights?|alpha|bravo|charlie)\b/i },
+  { key: 'email', re: /\bmy (?:personal |work )?email is\s+(\S+@\S+)/i },
+  { key: 'phone', re: /\bmy (?:cell |work )?(?:phone |number )is\s+([0-9()+\-\s]{7,20})/i },
+  { key: 'coffee', re: /\b(?:i prefer|my favorite coffee is)\s+(.{2,60})/i },
+];
+
+/** Detects existing facts that likely contradict a newly proposed fact on the same personal attribute. */
+export function findMemoryContradictions(m: MemoryState, newText: string): { existing: Fact; subject: string }[] {
+  const clean = newText.trim();
+  if (!clean) return [];
+  const hits: { existing: Fact; subject: string }[] = [];
+  for (const pat of SUBJECT_PATTERNS) {
+    const nm = clean.match(pat.re);
+    if (!nm) continue;
+    const newVal = norm(nm[1] ?? '');
+    for (const f of m.facts) {
+      const fm = f.text.match(pat.re);
+      if (!fm) continue;
+      const oldVal = norm(fm[1] ?? '');
+      if (oldVal && newVal && oldVal !== newVal) hits.push({ existing: f, subject: pat.key });
+    }
+  }
+  return hits;
+}
+
+/** Deduplicates near-identical facts, preserving the newer/user-authored record and tombstoning merged copies. */
+export function consolidateFacts(m: MemoryState, now = Date.now()): { state: MemoryState; merged: number } {
+  const kept: Fact[] = [];
+  const removedIds: string[] = [];
+  for (const f of m.facts) {
+    const dupIdx = kept.findIndex((k) => norm(k.text) === norm(f.text) || (overlap(k.text, f.text) >= 0.9 && overlap(f.text, k.text) >= 0.9));
+    if (dupIdx < 0) {
+      kept.push(f);
+    } else {
+      const cur = kept[dupIdx];
+      const fWins = (f.source === 'user' && cur.source !== 'user')
+        || (!(cur.source === 'user' && f.source !== 'user') && (f.updated ?? f.created) > (cur.updated ?? cur.created));
+      if (fWins) {
+        removedIds.push(cur.id);
+        kept[dupIdx] = f;
+      } else {
+        removedIds.push(f.id);
+      }
+    }
+  }
+  if (!removedIds.length) return { state: m, merged: 0 };
+  const deletedFacts = [...(m.deletedFacts ?? []), ...removedIds.map((id) => ({ id, deletedAt: now }))].slice(-500);
+  return { state: { ...m, facts: kept, deletedFacts }, merged: removedIds.length };
+}
+
 export function memoryContext(m:MemoryState,query='',maxChars=6000):{facts:Fact[];notes:Note[];summaries:ConversationSummary[]}{
-  const q=contextWords(query),score=(t:string)=>{const w=contextWords(t);return [...q].filter(x=>w.has(x)).length;};
-  const ranked=<T extends {text:string;created:number}>(xs:T[])=>xs.map((x,i)=>({x,i,s:score(x.text)})).sort((a,b)=>b.s-a.s||b.x.created-a.x.created||b.i-a.i).map(r=>r.x);
+  const q=contextWords(query),now=Date.now();
+  const score=(t:string,ts=0,src?:FactSource)=>q.size?hybridMemoryScore(query,t,ts,now,src):0;
+  const ranked=<T extends {text:string;created:number;updated?:number;source?:FactSource}>(xs:T[])=>xs.map((x,i)=>({x,i,s:score(x.text,x.updated??x.created,x.source)})).sort((a,b)=>b.s-a.s||b.x.created-a.x.created||b.i-a.i).map(r=>r.x);
   let budget=Math.max(0,Math.min(12000,maxChars));
   const facts:Fact[]=[],notes:Note[]=[],summaries:ConversationSummary[]=[];
   for(const x of ranked(m.facts)){
     if(facts.length>=(q.size?32:20))break;
-    if(q.size&&facts.length>=8&&!score(x.text))continue;
+    if(q.size&&facts.length>=8&&score(x.text,x.updated??x.created,x.source)<0.8)continue;
     const text=x.text.slice(0,500),cost=JSON.stringify(text).length+40;
     if(cost>budget)continue;budget-=cost;facts.push({...x,text});
   }
   for(const x of ranked(m.summaries??[])){
     if(summaries.length>=(q.size?6:3))break;
-    if(q.size&&summaries.length>=2&&!score(x.text))continue;
+    if(q.size&&summaries.length>=2&&score(x.text,x.updated??x.created)<0.8)continue;
     const text=x.text.slice(0,420),cost=JSON.stringify(text).length+40;
     if(cost>budget)continue;budget-=cost;summaries.push({...x,text});
   }
   for(const x of ranked(m.notes)){
     if(notes.length>=5)break;
-    if(!q.size||!score(x.text))continue;
+    if(!q.size||score(x.text,x.created)<0.8)continue;
     const text=x.text.slice(0,350),cost=JSON.stringify(text).length+40;
     if(cost>budget)continue;budget-=cost;notes.push({...x,text});
   }
@@ -139,10 +283,10 @@ export function memoryPrompt(m:MemoryState,now=new Date(),query=''):string{
 export function searchSavedMemory(m:MemoryState,query:string):string{
   const q=contextWords(query);
   if(!q.size)return '';
-  const matches=(text:string)=>{const w=contextWords(text);return [...q].filter(x=>w.has(x)).length>=Math.max(1,Math.ceil(q.size/2));};
+  const now=Date.now();
   const data=memoryContext(m,query,3500);
-  const facts=data.facts.filter(f=>matches(f.text)).slice(0,8);
-  const notes=data.notes.filter(n=>matches(n.text)).slice(0,4);
+  const facts=data.facts.filter(f=>hybridMemoryScore(query,f.text,f.updated??f.created,now,f.source)>=1.5).slice(0,8);
+  const notes=data.notes.filter(n=>hybridMemoryScore(query,n.text,n.created,now)>=1.5).slice(0,4);
   if(!facts.length&&!notes.length)return '';
   return 'Matching saved information (not a verbatim transcript):\n'+[...facts.map(f=>'Fact ['+(f.source??'legacy')+']: '+f.text),...notes.map(n=>'Note: '+n.text)].join('\n');
 }

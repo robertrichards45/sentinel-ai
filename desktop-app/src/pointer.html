@@ -10,23 +10,15 @@
 </style></head>
 <body><canvas id="c"></canvas><div id="cap"></div>
 <script>
-// Alice's on-screen pointer: a glowing ring around something she's showing you, with a short label,
-// and captions when she answers in text. It never takes clicks (the window ignores the mouse).
+// On-demand 60fps pointer ring + caption: stops rAF and notifies main to hide window whenever idle.
 const c = document.getElementById('c'), g = c.getContext('2d'), cap = document.getElementById('cap');
-let mark = null, capTimer = null;
+let mark = null, capTimer = null, capVisible = false, rafId = 0;
 const fit = () => { c.width = innerWidth * devicePixelRatio; c.height = innerHeight * devicePixelRatio; g.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0); };
 addEventListener('resize', fit); fit();
-window.pointer.onShow((p) => {
-  if (p.caption !== undefined) {
-    cap.textContent = String(p.caption).slice(0, 400);
-    if (p.fg) cap.style.setProperty('--fg', p.fg); if (p.bg) cap.style.setProperty('--bg', p.bg);
-    cap.style.opacity = p.caption ? 1 : 0;
-    clearTimeout(capTimer); if (p.caption) capTimer = setTimeout(() => { cap.style.opacity = 0; }, Math.min(30000, p.ms || 8000));
-  }
-  if (p.x !== undefined) mark = { x: p.x, y: p.y, label: String(p.label || '').slice(0, 60), until: performance.now() + Math.min(20000, p.ms || 6000), start: performance.now() };
-  if (p.clear) mark = null;
-});
-(function draw(now) {
+function maybeIdle() {
+  if (!mark && !capVisible && !rafId) window.pointer.idle?.();
+}
+function draw(now) {
   g.clearRect(0, 0, innerWidth, innerHeight);
   if (mark && now < mark.until) {
     const t = (now - mark.start) / 1000, fade = Math.min(1, (mark.until - now) / 600);
@@ -41,7 +33,26 @@ window.pointer.onShow((p) => {
       g.fillStyle = `rgba(20,12,40,${0.88 * fade})`; g.beginPath(); g.roundRect(lx, ly, w, 30, 10); g.fill();
       g.fillStyle = `rgba(255,255,255,${fade})`; g.fillText(mark.label, lx + 10, ly + 21);
     }
+    rafId = requestAnimationFrame(draw);
+    return;
   }
-  requestAnimationFrame(draw);
-})(performance.now());
+  mark = null;
+  rafId = 0;
+  maybeIdle();
+}
+window.pointer.onShow((p) => {
+  if (p.caption !== undefined) {
+    cap.textContent = String(p.caption).slice(0, 400);
+    if (p.fg) cap.style.setProperty('--fg', p.fg); if (p.bg) cap.style.setProperty('--bg', p.bg);
+    capVisible = !!p.caption;
+    cap.style.opacity = capVisible ? 1 : 0;
+    clearTimeout(capTimer);
+    if (capVisible) capTimer = setTimeout(() => { capVisible = false; cap.style.opacity = 0; maybeIdle(); }, Math.min(30000, p.ms || 8000));
+  }
+  if (p.x !== undefined) {
+    mark = { x: p.x, y: p.y, label: String(p.label || '').slice(0, 60), until: performance.now() + Math.min(20000, p.ms || 6000), start: performance.now() };
+    if (!rafId) rafId = requestAnimationFrame(draw);
+  }
+  if (p.clear) { mark = null; if (!rafId) { g.clearRect(0, 0, innerWidth, innerHeight); maybeIdle(); } }
+});
 </script></body></html>

@@ -1,6 +1,7 @@
-// "Hey Alice" on the PC, without a click. Uses the speech recognizer built into Windows (System.Speech), which
-// runs entirely on this computer: it only listens for the wake phrase (plus decoy words so ordinary talk matches
-// the decoys instead), and nothing is recorded or sent anywhere until the phrase is heard.
+// "Hey Alice" on the PC, without a click.
+// Hardened: helper script lives in private userData directory (not shared os.tmpdir),
+// cleanPhrase rejects empty/punctuation-only strings, and mic disconnects use exponential backoff
+// with automatic hot-plug recovery instead of permanently giving up after 5 retries.
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -38,18 +39,26 @@ while ($true) {
 }
 `;
 
-/** Only letters, spaces and ; between alternatives (it's passed to PowerShell as a parameter). Exported for tests. */
+/** Only letters, spaces and ; between non-empty alternatives. Exported for tests. */
 function cleanPhrase(p) {
   const s = String(p ?? '').toLowerCase().replace(/[^a-z ;]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
-  return s && s.split(';').every((x) => x.trim().split(' ').length >= 1) ? s : 'hey alice';
+  const parts = s.split(';').map((x) => x.trim()).filter(Boolean);
+  return parts.length > 0 ? parts.join(';') : 'hey alice';
 }
 
-function startWake({ phrase = 'hey alice', onWake, onStatus }) {
-  let proc = null, stopped = false, restarts = 0, paused = false;
-  const file = path.join(os.tmpdir(), 'alice-wake-v1.ps1');
+function startWake({ phrase = 'hey alice', onWake, onStatus, helperDir }) {
+  let proc = null, stopped = false, restarts = 0, paused = false, restartTimer = null;
+  const baseDir = helperDir || path.join(os.homedir(), '.alice-desktop-helpers');
+  const file = path.join(baseDir, 'alice-wake-v2.ps1');
   const launch = () => {
     if (stopped) return;
-    try { fs.writeFileSync(file, SCRIPT); } catch {}
+    try {
+      fs.mkdirSync(baseDir, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(file, SCRIPT, { mode: 0o600 });
+    } catch (err) {
+      onStatus?.('error', String(err?.message || err));
+      return;
+    }
     proc = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file, '-phrase', cleanPhrase(phrase) + ';ok alice;okay alice'], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
     proc.on('error', () => { proc = null; onStatus?.('unavailable'); });
     proc.stdin.on('error', () => {});
@@ -63,13 +72,21 @@ function startWake({ phrase = 'hey alice', onWake, onStatus }) {
         else if (l.startsWith('ERR|')) onStatus?.('error', l.slice(4));
       }
     });
-    proc.on('exit', () => { proc = null; if (!stopped && restarts++ < 5) setTimeout(launch, 3000 * restarts); else if (!stopped) onStatus?.('unavailable'); });
+    proc.on('exit', () => {
+      proc = null;
+      if (stopped) return;
+      restarts++;
+      if (restarts >= 5) onStatus?.('unavailable');
+      // Capped exponential backoff (3s -> 60s) so hot-plugged USB/Bluetooth mics automatically recover.
+      const delay = Math.min(60_000, 3000 * Math.pow(2, Math.min(restarts - 1, 5)));
+      restartTimer = setTimeout(launch, delay);
+    });
   };
   launch();
   return {
     pause: () => { paused = true; try { proc?.stdin.write('pause\n'); } catch {} },
     resume: () => { paused = false; try { proc?.stdin.write('resume\n'); } catch {} },
-    stop: () => { stopped = true; try { proc?.stdin.write('quit\n'); proc?.kill(); } catch {} },
+    stop: () => { stopped = true; clearTimeout(restartTimer); try { proc?.stdin.write('quit\n'); proc?.kill(); } catch {} },
   };
 }
 

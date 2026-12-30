@@ -1,7 +1,7 @@
 import {responseStyles,responseLengths} from '../responseStyleCore';
 import { wakeWordHealth } from '../wakeWord';
 import React, { useEffect, useState, useRef } from 'react';
-import { Alert, BackHandler, Linking, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, BackHandler, Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import * as Sharing from 'expo-sharing';
 import { File, Paths } from 'expo-file-system';
 import { useSettings } from '../hooks';
@@ -19,7 +19,7 @@ import {QuietHoursCard} from './QuietHoursCard';
 import {setEveningRecap,speakRecap} from '../recap';
 import { setMorningBriefing } from '../morningBriefing';
 import {quietAtMinute} from '../quietHoursCore';
-import { Btn, C, Card, F, Field, Glass, Ionicons, Pill, S, Toggle, Title, tick } from '../ui';
+import { Btn, C, Card, F, Field, Glass, Ionicons, Pill, S, Surface, Toggle, Title, tick } from '../ui';
 import { VOICES, VOICE_STYLES, speak } from '../voice';
 import { allModes } from '../modeStore';
 import { connSecret, homeControl } from '../connections';
@@ -41,17 +41,21 @@ import { clockTime, clockDateTime, clockParts } from '../timeFormat';
 const STATUS_COLOR: Record<Status, string> = { tested: C.mint, built: C.violet, partial: C.amber, blocked: C.red, unsupported: C.sub, proposed: C.sub };
 
 const SETTINGS_GROUPS=[
- {id:'voice',title:'Voice & conversation',detail:'Voice, wake word, language and listening',icon:'mic-outline',color:C.violet},
- {id:'devices',title:'Devices & connections',detail:'Glasses, connected services and companion apps',icon:'glasses-outline',color:C.cyan},
- {id:'personal',title:'Personal assistant',detail:'Daily reviews, vocabulary and shortcuts',icon:'sparkles-outline',color:C.pink},
- {id:'privacy',title:'Privacy & safety',detail:'Conversation context, approvals and emergency help',icon:'shield-checkmark-outline',color:C.mint},
- {id:'system',title:'AI & app management',detail:'Updates, usage, server and diagnostics',icon:'settings-outline',color:C.amber},
+ {id:'voice',title:'Voice & conversation',detail:'Voice, wake word, language and listening',keywords:'voice wake hey alice mic tone style speed pitch translate speech',icon:'mic-outline',color:C.violet},
+ {id:'devices',title:'Devices & connections',detail:'Glasses, connected services and companion apps',keywords:'glasses bluetooth ble gmail home assistant webhook shortcut repwright training desktop pc',icon:'glasses-outline',color:C.cyan},
+ {id:'personal',title:'Personal assistant',detail:'Daily reviews, vocabulary and shortcuts',keywords:'briefing recap quiet hours calendar clock theme color palette vocabulary pronunciation names',icon:'sparkles-outline',color:C.pink},
+ {id:'privacy',title:'Privacy & safety',detail:'Conversation context, approvals and emergency help',keywords:'privacy isolated confirm approval emergency 911 backup restore',icon:'shield-checkmark-outline',color:C.mint},
+ {id:'system',title:'AI & app management',detail:'Updates, usage, server and diagnostics',keywords:'update ota usage budget spend cost server provider diagnostics logs diary features',icon:'settings-outline',color:C.amber},
 ] as const;
 type SettingsGroup=typeof SETTINGS_GROUPS[number]['id'];
 
 export default function Settings({openTraining=false,onTrainingOpened}:{openTraining?:boolean;onTrainingOpened?:()=>void}={}) {
   const s = useSettings();
   const [group,setGroup]=useState<SettingsGroup|null>(null);
+  const [settingsSearch, setSettingsSearch] = useState('');
+  const matchingGroups = settingsSearch.trim()
+    ? SETTINGS_GROUPS.filter((g) => `${g.title} ${g.detail} ${g.keywords}`.toLowerCase().includes(settingsSearch.trim().toLowerCase()))
+    : SETTINGS_GROUPS;
   const scroll=useRef<React.ComponentRef<typeof ScrollView>>(null);
   const openGroup=(id:SettingsGroup|null)=>{tick('select');setGroup(id);scroll.current?.scrollTo({y:0,animated:false});};
   useEffect(()=>{if(openTraining){setGroup('devices');scroll.current?.scrollTo({y:0,animated:false});onTrainingOpened?.();}},[openTraining,onTrainingOpened]);
@@ -96,22 +100,38 @@ export default function Settings({openTraining=false,onTrainingOpened}:{openTrai
         <Title sub={group?SETTINGS_GROUPS.find(g=>g.id===group)?.detail:'Make Alice work the way you want.'}>{group?SETTINGS_GROUPS.find(g=>g.id===group)?.title:'Settings'}</Title>
       </View>
       {settingsRecovery()?<Text accessibilityLiveRegion="polite" style={{color:C.amber}}>{settingsRecovery()==='backup'?'Your saved settings could not be read at startup, so Alice restored the last good copy. Check that everything looks right.':'Your saved settings could not be read at startup and no good copy was found, so Alice started with default settings. The unreadable copy was kept aside.'}</Text>:null}
-      {!group?<><Glass radius={24} style={{padding:16,gap:8}}>
+      {!group?<><Glass radius={24} style={{padding:16,gap:10}}>
         <Text style={S.h2}>Your assistant at a glance</Text>
         <View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>
           <Pill dot text={s.privacyMode?'Privacy on':'Privacy off'} color={s.privacyMode?C.amber:C.sub}/>
           <Pill dot text={s.heyAlice?'Wake word enabled':'Wake word off'} color={s.heyAlice?C.mint:C.sub}/>
           <Pill dot text={srv?(srv.ok?'Server reachable':'Server unavailable'):'Checking server'} color={srv?(srv.ok?C.mint:C.red):C.amber}/>
         </View>
-        <Text style={S.dim}>{installedBuildText()}</Text>
+        <Text style={[S.dim, S.tabular]}>{installedBuildText()}</Text>
       </Glass>
-      {SETTINGS_GROUPS.map(g=><Pressable key={g.id} accessibilityRole="button" accessibilityLabel={g.title} accessibilityHint={g.detail} onPress={()=>openGroup(g.id)} style={({pressed})=>({opacity:pressed?0.72:1})}>
-        <Glass radius={22} style={{padding:15,flexDirection:'row',alignItems:'center',gap:12,minHeight:80}}>
-          <View style={{width:46,height:46,borderRadius:15,backgroundColor:C.glass,alignItems:'center',justifyContent:'center'}}><Ionicons name={g.icon} size={24} color={g.color}/></View>
-          <View style={{flex:1,gap:4}}><Text style={S.h2}>{g.title}</Text><Text style={S.dim}>{g.detail}</Text></View>
-          <Ionicons name="chevron-forward" size={20} color={C.sub}/>
-        </Glass>
-      </Pressable>)}
+      <Surface radius={16} style={{flexDirection:'row',alignItems:'center',paddingHorizontal:12,gap:8}}>
+        <Ionicons name="search-outline" size={18} color={C.sub}/>
+        <TextInput
+          value={settingsSearch}
+          onChangeText={setSettingsSearch}
+          placeholder="Search settings (voice, glasses, updates, privacy…)"
+          placeholderTextColor={C.faint}
+          style={{flex:1,minHeight:44,color:C.ink,fontFamily:F.regular,fontSize:15}}
+          accessibilityLabel="Search settings"
+          keyboardAppearance="dark"
+        />
+        {settingsSearch ? <Pressable onPress={() => setSettingsSearch('')} accessibilityLabel="Clear search"><Ionicons name="close-circle" size={18} color={C.sub}/></Pressable> : null}
+      </Surface>
+      <Surface radius={22} style={{overflow:'hidden'}}>
+        {matchingGroups.length ? matchingGroups.map((g, idx)=><View key={g.id}>
+          {idx > 0 ? <View style={[S.divider, { marginLeft: 70 }]} /> : null}
+          <Pressable accessibilityRole="button" accessibilityLabel={g.title} accessibilityHint={g.detail} onPress={()=>openGroup(g.id)} style={({pressed})=>({opacity:pressed?0.72:1,padding:14,flexDirection:'row',alignItems:'center',gap:12,minHeight:72})}>
+            <View style={{width:42,height:42,borderRadius:13,backgroundColor:'rgba(255,255,255,0.06)',borderWidth:1,borderColor:'rgba(255,255,255,0.10)',alignItems:'center',justifyContent:'center'}}><Ionicons name={g.icon} size={22} color={g.color}/></View>
+            <View style={{flex:1,gap:2}}><Text style={S.h2}>{g.title}</Text><Text style={S.dim}>{g.detail}</Text></View>
+            <Ionicons name="chevron-forward" size={18} color={C.sub}/>
+          </Pressable>
+        </View>) : <Text style={[S.dim, { padding: 16 }]}>No settings categories match "{settingsSearch}".</Text>}
+      </Surface>
       <NotificationsCard/>
       <DesktopCard/>
       <TransferCard/>

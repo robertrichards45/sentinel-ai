@@ -36,8 +36,19 @@ test('the desktop page is served with a strict policy', async () => {
   const r = await fetch(base + '/desktop');
   assert.equal(r.status, 200);
   assert.match(r.headers.get('content-type'), /text\/html/);
-  assert.match(r.headers.get('content-security-policy'), /frame-ancestors 'none'/);
-  assert.match(await r.text(), /Swipe up on Alice/);
+  const csp = r.headers.get('content-security-policy') || '';
+  assert.match(csp, /frame-ancestors 'none'/);
+  assert.doesNotMatch(csp, /unsafe-inline/, 'desktop CSP must not permit unsafe-inline');
+  const html = await r.text();
+  assert.match(html, /<link rel="stylesheet" href="\/desktop\/app\.css">/);
+  assert.match(html, /<script src="\/desktop\/app\.js" defer><\/script>/);
+  const appJs = await fetch(base + '/desktop/app.js');
+  assert.equal(appJs.status, 200);
+  const appJsText = await appJs.text();
+  assert.match(appJsText, /Swipe up on Alice/);
+  assert.doesNotMatch(appJsText, /\.innerHTML\b/, 'desktop app.js must not use innerHTML');
+  const appCss = await fetch(base + '/desktop/app.css');
+  assert.equal(appCss.status, 200);
   const worklet = await fetch(base + '/desktop/audio-input-worklet.js');
   assert.equal(worklet.status, 200);
   assert.match(await worklet.text(), /registerProcessor\('alice-input'/);
@@ -140,11 +151,13 @@ test('only the device Alice is on answers: throw → computer, back → phone, a
 });
 
 test('the desktop page carries its version so open pages can refresh themselves', async () => {
-  const { desktopPage, desktopPageVersion } = await import('../src/desktop.mjs');
+  const { desktopPage, desktopAppJs, desktopPageVersion } = await import('../src/desktop.mjs');
   const v = desktopPageVersion();
   assert.match(v, /^[0-9a-f]{12}$/);
-  assert.ok(desktopPage().includes(`PAGE_VERSION = '${v}'`));
+  assert.ok(desktopPage().includes(`data-page-version="${v}"`));
+  assert.ok(desktopAppJs().includes(`PAGE_VERSION = '${v}'`));
   assert.ok(!desktopPage().includes('__PAGE_VERSION__'));
+  assert.ok(!desktopAppJs().includes('__PAGE_VERSION__'));
 });
 
 test('two-click setup: a phone link becomes a one-time self-pairing for the installed computer', async () => {

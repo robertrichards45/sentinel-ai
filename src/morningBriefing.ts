@@ -6,7 +6,17 @@ import * as Notifications from 'expo-notifications';
 import { AppState } from 'react-native';
 import { getSettings, onSettings, updateSettings } from './settings';
 import { quietAtMinute } from './quietHoursCore';
+import { pickHints, hintsPrompt, type ProactiveLevel } from './proactiveCore';
 import { note } from './diary';
+
+export function proactiveBriefingPrompt(
+  agenda: { when: Date; text: string }[],
+  foresee: { title: string; date: string; why: string }[],
+  level: ProactiveLevel = 'light',
+  now = new Date(),
+): string {
+  return hintsPrompt(pickHints({ now, agenda, foresee }, level));
+}
 
 let ready = false, tail: Promise<unknown> = Promise.resolve(), lastKey = '', lastTap = '';
 let waiting = false;

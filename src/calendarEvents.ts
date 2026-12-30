@@ -4,6 +4,22 @@ import { buildRule, describeRule, type Rule } from './recurrenceCore';
 import { shiftDate } from './eventPlanCore';
 import { calendarWindow } from './calendarRange';
 import { evaluateCalendarConflicts } from './calendarConflictCore';
+import { isIcloudCaldavHost, serializeVEvent, resolveCalendarSyncConflict, type CalendarEventRecord } from './caldavCore';
+import { defaultCalendarConfig, planCalendarQuery, type CalendarAssignmentConfig, type CalendarRole } from './calendarDefaultsCore';
+
+export function planRoleCalendarQuery(
+  role: CalendarRole,
+  opts: { now?: number; rosterLoaded?: boolean; rosterEntryCount?: number } = {},
+  config: CalendarAssignmentConfig = defaultCalendarConfig(),
+) {
+  return planCalendarQuery(config, role, opts);
+}
+
+export function exportEventToIcs(ev: CalendarEventRecord): string {
+  return serializeVEvent(ev);
+}
+
+export { isIcloudCaldavHost, resolveCalendarSyncConflict };
 
 type Event = Awaited<ReturnType<typeof Calendar.listEvents>>[number];
 const stamp = (event: Event) => JSON.stringify([

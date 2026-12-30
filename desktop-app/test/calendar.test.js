@@ -26,8 +26,9 @@ test('desktop calendar caches offline edits, rejects non-iCloud URLs, and syncs 
   const res = await cal.syncNow(2000);
   assert.equal(res.ok, true);
   assert.equal(res.pushed, 1);
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
   assert.equal(calls[0].method, 'PUT');
+  assert.equal(calls[1].method, 'REPORT');
   assert.ok(calls[0].body.includes('SUMMARY:Watch Briefing'));
   assert.equal(cal.snapshot().pendingCount, 0);
 

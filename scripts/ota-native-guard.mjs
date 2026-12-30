@@ -5,7 +5,8 @@
 //   node scripts/ota-native-guard.mjs --bump   after a native change: runtimeVersion +1 and record the new hash
 //
 // Native inputs = every installed package that ships iOS/Android code (name@version), the app config minus
-// fields that change on every build, the local native modules in modules/, and the app icons in assets/.
+// fields that change on every build, the local native modules in modules/, config plugins in plugins/,
+// Apple targets in targets/, and the app icons in assets/.
 // Run after `npm ci` so node_modules matches package-lock.json.
 import {createHash} from 'node:crypto';
 import {existsSync,readdirSync,readFileSync,statSync,writeFileSync} from 'node:fs';
@@ -16,6 +17,7 @@ const lock=JSON.parse(readFileSync('package-lock.json','utf8'));
 const files=dir=>existsSync(dir)?readdirSync(dir).sort().flatMap(n=>{const p=join(dir,n);return statSync(p).isDirectory()?files(p):[p];}):[];
 
 export function nativeHash(){
+ if(!existsSync('node_modules'))throw Error('node_modules is missing; run `npm ci` before running ota-native-guard.mjs.');
  const h=createHash('sha256');
  const pkgs=Object.entries(lock.packages??{}).filter(([p,v])=>p.startsWith('node_modules/')&&!v.dev&&!v.optional).map(([p,v])=>[p,v.version]).sort(([a],[b])=>a<b?-1:1);
  for(const [p,version] of pkgs){
@@ -26,7 +28,7 @@ export function nativeHash(){
  const config=structuredClone(JSON.parse(readFileSync('app.json','utf8')).expo);
  delete config.version;delete config.runtimeVersion;delete config.ios?.buildNumber;delete config.android?.versionCode;
  h.update('config '+JSON.stringify(config)+'\n');
- for(const f of [...files('modules'),...files('assets'),...files('targets')])h.update(`file ${f} ${createHash('sha256').update(readFileSync(f)).digest('hex')}\n`);
+ for(const f of [...files('modules'),...files('plugins'),...files('assets'),...files('targets')])h.update(`file ${f} ${createHash('sha256').update(readFileSync(f)).digest('hex')}\n`);
  return h.digest('hex');
 }
 

@@ -1,22 +1,27 @@
 """SENTINEL PC tool: READ-ONLY backup of the G2 glasses' USB drive.
 
-Finds the glasses by their USB identity (serial 2022123456, "CherryUSB MSC DEMO"),
+Finds the glasses by their USB identity (G2_USB_SERIAL env var or "CherryUSB MSC DEMO" friendly name),
 copies every new photo/video to a backup folder, verifies each copy with SHA-256,
 checks file structure, and writes a report.
 It never writes to, renames or deletes anything on the glasses.
 
 Usage:  python glasses_backup.py [backup_folder]
 """
-import hashlib, json, shutil, string, subprocess, sys, datetime, pathlib
+import hashlib, json, os, re, shutil, string, subprocess, sys, datetime, pathlib
 
-SERIAL = "2022123456"
+SERIAL = os.environ.get("G2_USB_SERIAL", "").strip()
 DEFAULT_DEST = pathlib.Path.home() / "Documents" / "G2-Glasses-Diagnostics" / "media-backup"
 MEDIA_EXT = {".jpeg", ".jpg", ".mp4", ".mov"}
 
 
 def find_glasses_drive():
-    """Ask Windows which drive letter belongs to the disk with the glasses' serial."""
-    ps = "$d=Get-Disk | ? SerialNumber -eq '%s'; if($d){ ($d | Get-Partition | ? DriveLetter).DriveLetter }" % SERIAL
+    """Ask Windows which drive letter belongs to the disk with the glasses' USB identity."""
+    if SERIAL:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{4,64}", SERIAL):
+            raise ValueError("Invalid G2_USB_SERIAL format")
+        ps = "$d=Get-Disk | ? SerialNumber -eq '%s'; if($d){ ($d | Get-Partition | ? DriveLetter).DriveLetter }" % SERIAL
+    else:
+        ps = "$d=Get-Disk | ? FriendlyName -like '*CherryUSB*'; if($d){ ($d | Get-Partition | ? DriveLetter).DriveLetter }"
     try:
         out = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, timeout=30).stdout.strip()
     except Exception:

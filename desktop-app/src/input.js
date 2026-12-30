@@ -1,5 +1,7 @@
-// Mouse and keyboard for "do it for me" tasks. One long-lived PowerShell process does the input (fast after the
-// first call); this module only ever sends it fixed commands with numbers, never text to run.
+// Mouse, keyboard, window management, and UI Automation for Alice on Windows.
+// Hardened: Per-Monitor DPI-Aware v2, separate foreground vs background UIA control tables (no race),
+// request-ID-tagged framing (no stdout desync after timeout), private helper directory (no tmpdir hijack),
+// and immediate exit wakeup on helper crash.
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -32,6 +34,7 @@ $ErrorActionPreference='SilentlyContinue'
 Add-Type @"
 using System; using System.Text; using System.Collections.Generic; using System.Diagnostics; using System.Runtime.InteropServices;
 public static class AliceIn {
+ [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
  [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint dx,uint dy,int d,UIntPtr e);
  [DllImport("user32.dll")] public static extern void keybd_event(byte vk,byte sc,uint f,UIntPtr e);
@@ -64,25 +67,23 @@ public static class AliceIn {
   string st = IsIconic(h) ? "min" : IsZoomed(h) ? "max" : "normal";
   return tag + "|" + h.ToInt64() + "|" + r.L + "|" + r.T + "|" + (r.R - r.L) + "|" + (r.B - r.T) + "|" + pid + "|" + Proc(pid) + "|" + st + "|" + Title(h);
  }
+ public static void InitDpi() { try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch {} }
  public static string Foreground() { return Line("FG", GetForegroundWindow()); }
  public static string Windows() {
   var list = new List<string>();
   EnumWindows((h, l) => {
    if (!IsWindowVisible(h) || GetWindowTextLength(h) == 0) return true;
-   if ((GetWindowLong(h, -20) & 0x80) != 0) return true;           // tool windows
-   if (GetWindow(h, 4) != IntPtr.Zero) return true;                  // owned popups
-   int cloaked; if (DwmGetWindowAttribute(h, 14, out cloaked, 4) == 0 && cloaked != 0) return true; // hidden store apps
+   if ((GetWindowLong(h, -20) & 0x80) != 0) return true;
+   if (GetWindow(h, 4) != IntPtr.Zero) return true;
+   int cloaked; if (DwmGetWindowAttribute(h, 14, out cloaked, 4) == 0 && cloaked != 0) return true;
    list.Add(Line("W", h)); return list.Count < 60;
   }, IntPtr.Zero);
   return string.Join("\\n", list);
  }
- // Windows stops background apps from stealing focus (the new window just flashes in the taskbar). Joining the input
- // of the window in front, plus a tap of Alt, is what lets Alice bring the window she opened up in front of the user.
  public static string Front(long hw) {
   var h = new IntPtr(hw); if (IsIconic(h)) ShowWindow(h, 9);
   IntPtr fg = GetForegroundWindow(); uint pid; uint fgT = fg == IntPtr.Zero ? 0 : GetWindowThreadProcessId(fg, out pid); uint me = GetCurrentThreadId();
   bool att = fgT != 0 && fgT != me && AttachThreadInput(me, fgT, true);
-  keybd_event(0x12,0,0,UIntPtr.Zero); keybd_event(0x12,0,2,UIntPtr.Zero);
   BringWindowToTop(h); SetForegroundWindow(h);
   if (att) AttachThreadInput(me, fgT, false);
   return Line("FG", GetForegroundWindow());
@@ -94,7 +95,6 @@ public static class AliceIn {
  public static void Close(long hw) { PostMessage(new IntPtr(hw), 0x0010, IntPtr.Zero, IntPtr.Zero); }
  [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
  public struct POINT { public int X, Y; }
- // Move the cursor smoothly so the user can follow it (eased, about 60 steps a second).
  public static void Glide(int x, int y, int ms) {
   POINT a; GetCursorPos(out a);
   int n = Math.Max(1, ms / 16);
@@ -103,6 +103,7 @@ public static class AliceIn {
  }
 }
 "@
+[AliceIn]::InitDpi()
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,WindowsBase
 Add-Type -ReferencedAssemblies ([System.Windows.Automation.AutomationElement].Assembly.Location),([System.Windows.Automation.ControlType].Assembly.Location),([System.Windows.Point].Assembly.Location) @"
 using System; using System.Collections.Generic; using System.Diagnostics; using System.Runtime.InteropServices; using System.Windows.Automation;
@@ -110,29 +111,28 @@ public static class AliceUia {
  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
  [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
  [DllImport("user32.dll")] static extern void mouse_event(uint f,uint dx,uint dy,int d,UIntPtr e);
- static List<AutomationElement> last = new List<AutomationElement>();
+ // Separate foreground vs background lists prevent concurrent tasks from clobbering each other's control IDs.
+ static List<AutomationElement> fgLast = new List<AutomationElement>();
+ static List<AutomationElement> bgLast = new List<AutomationElement>();
  static readonly Dictionary<ControlType,string> Kinds = new Dictionary<ControlType,string> {
   {ControlType.Button,"button"},{ControlType.SplitButton,"button"},{ControlType.MenuItem,"menu item"},{ControlType.Hyperlink,"link"},
   {ControlType.TabItem,"tab"},{ControlType.ListItem,"list item"},{ControlType.TreeItem,"tree item"},{ControlType.CheckBox,"checkbox"},
   {ControlType.RadioButton,"option"},{ControlType.Edit,"text box"},{ControlType.ComboBox,"dropdown"},{ControlType.DataItem,"row"}};
  static string Clean(string t) { if (t == null) return ""; t = t.Replace("|"," ").Replace("\\r"," ").Replace("\\n"," ").Trim(); return t.Length > 70 ? t.Substring(0,70) : t; }
- // Named, visible, enabled controls in the window the user is looking at (1.4 s budget, so big web pages stay quick).
- public static string List() { return ListFor(GetForegroundWindow()); }
- // Any window, in front or not (background use): its named controls, numbered.
- public static string ListFor(IntPtr h) {
-  last.Clear();
+ static string WalkInto(IntPtr h, List<AutomationElement> target) {
+  target.Clear();
   var outp = new List<string>();
   if (h == IntPtr.Zero) return "";
   AutomationElement root; try { root = AutomationElement.FromHandle(h); } catch { return ""; }
   var walker = TreeWalker.ControlViewWalker; var sw = Stopwatch.StartNew();
   var queue = new Queue<AutomationElement>(); queue.Enqueue(root); int seen = 0;
-  while (queue.Count > 0 && sw.ElapsedMilliseconds < 1400 && seen < 4000 && last.Count < 150) {
+  while (queue.Count > 0 && sw.ElapsedMilliseconds < 1400 && seen < 4000 && target.Count < 150) {
    var e = queue.Dequeue(); seen++;
    try {
     var c = e.Current; string kind;
     if (e != root && Kinds.TryGetValue(c.ControlType, out kind) && !c.IsOffscreen && c.IsEnabled && !c.IsPassword) {
      string name = Clean(c.Name);
-     if (name.Length > 0 || c.ControlType == ControlType.Edit) { last.Add(e); outp.Add("E|" + (last.Count - 1) + "|" + kind + "|" + (name.Length > 0 ? name : "(unnamed)")); }
+     if (name.Length > 0 || c.ControlType == ControlType.Edit) { target.Add(e); outp.Add("E|" + (target.Count - 1) + "|" + kind + "|" + (name.Length > 0 ? name : "(unnamed)")); }
     }
     if (c.IsOffscreen && e != root) continue;
     var ch = walker.GetFirstChild(e); while (ch != null) { queue.Enqueue(ch); ch = walker.GetNextSibling(ch); }
@@ -140,10 +140,11 @@ public static class AliceUia {
   }
   return string.Join("\\n", outp);
  }
- // Background use: press or fill a control without the mouse, keyboard or bringing the window forward.
+ public static string List() { return WalkInto(GetForegroundWindow(), fgLast); }
+ public static string ListFor(IntPtr h) { return WalkInto(h, bgLast); }
  public static string PressBg(int i) {
-  if (i < 0 || i >= last.Count) return "P|no|That control isn't on the list any more; look again.";
-  var e = last[i];
+  if (i < 0 || i >= bgLast.Count) return "P|no|That control isn't on the list any more; look again.";
+  var e = bgLast[i];
   try {
    object pat;
    if (e.TryGetCurrentPattern(InvokePattern.Pattern, out pat)) { ((InvokePattern)pat).Invoke(); return "P|ok|pressed"; }
@@ -154,8 +155,8 @@ public static class AliceUia {
   } catch (Exception x) { return "P|no|" + Clean(x.Message); }
  }
  public static string SetText(int i, string b64) {
-  if (i < 0 || i >= last.Count) return "P|no|That control isn't on the list any more; look again.";
-  var e = last[i];
+  if (i < 0 || i >= bgLast.Count) return "P|no|That control isn't on the list any more; look again.";
+  var e = bgLast[i];
   try {
    if (e.Current.IsPassword) return "P|no|That is a password box; the user types it.";
    object pat;
@@ -163,10 +164,9 @@ public static class AliceUia {
    return "P|no|This box can't be filled in the background; it needs the screen.";
   } catch (Exception x) { return "P|no|" + Clean(x.Message); }
  }
- // Use a control from the last list the way a person would: press it, tick it, pick it, open it or put the cursor in it.
  public static string Press(int i) {
-  if (i < 0 || i >= last.Count) return "P|no|That control isn't on the list any more; look again.";
-  var e = last[i];
+  if (i < 0 || i >= fgLast.Count) return "P|no|That control isn't on the list any more; look again.";
+  var e = fgLast[i];
   try {
    object pat;
    if (e.Current.ControlType == ControlType.Edit) { e.SetFocus(); return "P|ok|focused"; }
@@ -185,66 +185,90 @@ $ext=@(${[...EXTENDED].join(',')})
 function Down($b){ [AliceIn]::mouse_event($b,0,0,0,[UIntPtr]::Zero) }
 while(($l=[Console]::In.ReadLine()) -ne $null){
  $p=$l.Split(' ')
- switch($p[0]){
-  'click' { [AliceIn]::SetCursorPos([int]$p[1],[int]$p[2]) | Out-Null; Start-Sleep -Milliseconds 60; Down 2; Down 4 }
-  'dbl'   { [AliceIn]::SetCursorPos([int]$p[1],[int]$p[2]) | Out-Null; Start-Sleep -Milliseconds 60; Down 2; Down 4; Start-Sleep -Milliseconds 70; Down 2; Down 4 }
-  'right' { [AliceIn]::SetCursorPos([int]$p[1],[int]$p[2]) | Out-Null; Start-Sleep -Milliseconds 60; Down 8; Down 16 }
-  'move'  { [AliceIn]::SetCursorPos([int]$p[1],[int]$p[2]) | Out-Null }
-  'glide' { [AliceIn]::Glide([int]$p[1],[int]$p[2],[int]$p[3]) }
-  'wheel' { [AliceIn]::mouse_event(0x800,0,0,[int]$p[1],[UIntPtr]::Zero) }
+ if($p.Length -lt 2){ continue }
+ $reqId=$p[0]
+ $cmd=$p[1]
+ switch($cmd){
+  'click' { [AliceIn]::SetCursorPos([int]$p[2],[int]$p[3]) | Out-Null; Start-Sleep -Milliseconds 60; Down 2; Down 4 }
+  'dbl'   { [AliceIn]::SetCursorPos([int]$p[2],[int]$p[3]) | Out-Null; Start-Sleep -Milliseconds 60; Down 2; Down 4; Start-Sleep -Milliseconds 70; Down 2; Down 4 }
+  'right' { [AliceIn]::SetCursorPos([int]$p[2],[int]$p[3]) | Out-Null; Start-Sleep -Milliseconds 60; Down 8; Down 16 }
+  'move'  { [AliceIn]::SetCursorPos([int]$p[2],[int]$p[3]) | Out-Null }
+  'glide' { [AliceIn]::Glide([int]$p[2],[int]$p[3],[int]$p[4]) }
+  'wheel' { [AliceIn]::mouse_event(0x800,0,0,[int]$p[2],[UIntPtr]::Zero) }
   'fg'    { [Console]::Out.WriteLine([AliceIn]::Foreground()) }
   'wins'  { [Console]::Out.WriteLine([AliceIn]::Windows()) }
-  'focus' { [AliceIn]::Focus([long]$p[1]) }
-  'front' { [Console]::Out.WriteLine([AliceIn]::Front([long]$p[1])) }
+  'focus' { [AliceIn]::Focus([long]$p[2]) }
+  'front' { [Console]::Out.WriteLine([AliceIn]::Front([long]$p[2])) }
   'allowfg' { [AliceIn]::AllowAny() }
-  'show'  { [AliceIn]::Show([long]$p[1],[int]$p[2]) }
-  'place' { [AliceIn]::Place([long]$p[1],[int]$p[2],[int]$p[3],[int]$p[4],[int]$p[5]) }
-  'close' { [AliceIn]::Close([long]$p[1]) }
+  'show'  { [AliceIn]::Show([long]$p[2],[int]$p[3]) }
+  'place' { [AliceIn]::Place([long]$p[2],[int]$p[3],[int]$p[4],[int]$p[5],[int]$p[6]) }
+  'close' { [AliceIn]::Close([long]$p[2]) }
   'uia'   { [Console]::Out.WriteLine([AliceUia]::List()) }
-  'press' { [Console]::Out.WriteLine([AliceUia]::Press([int]$p[1])) }
-  'uiaw'  { [Console]::Out.WriteLine([AliceUia]::ListFor([IntPtr][long]$p[1])) }
-  'pressbg' { [Console]::Out.WriteLine([AliceUia]::PressBg([int]$p[1])) }
-  'settext' { [Console]::Out.WriteLine([AliceUia]::SetText([int]$p[1], $p[2])) }
-  'keys'  { $v=@($p[1].Split(',') | ForEach-Object { [byte][int]$_ })
+  'press' { [Console]::Out.WriteLine([AliceUia]::Press([int]$p[2])) }
+  'uiaw'  { [Console]::Out.WriteLine([AliceUia]::ListFor([IntPtr][long]$p[2])) }
+  'pressbg' { [Console]::Out.WriteLine([AliceUia]::PressBg([int]$p[2])) }
+  'settext' { [Console]::Out.WriteLine([AliceUia]::SetText([int]$p[2], $p[3])) }
+  'keys'  { $v=@($p[2].Split(',') | ForEach-Object { [byte][int]$_ })
             foreach($k in $v){ $f=0; if($ext -contains $k){$f=1}; [AliceIn]::keybd_event($k,0,$f,[UIntPtr]::Zero) }
             [array]::Reverse($v)
             foreach($k in $v){ $f=2; if($ext -contains $k){$f=3}; [AliceIn]::keybd_event($k,0,$f,[UIntPtr]::Zero) } }
  }
- [Console]::Out.WriteLine('ok')
+ [Console]::Out.WriteLine("OK|" + $reqId)
 }`;
 
-let proc = null, queue = Promise.resolve();
-let glideMs = 150; // cursor speed: 0 = jump, 150 fast, 350 normal, 800 slow
+let proc = null, queue = Promise.resolve(), reqSeq = 0;
+let helperDir = path.join(os.homedir(), '.alice-desktop-helpers');
+let glideMs = 150;
 const glideTo = (x, y) => (glideMs > 0 ? send(`glide ${Math.round(x)} ${Math.round(y)} ${glideMs}`) : Promise.resolve());
+
+function setHelperDir(dir) { if (dir) helperDir = dir; }
+
 function helper() {
   if (proc && proc.exitCode === null) return proc;
-  const file = path.join(os.tmpdir(), 'alice-input-v6.ps1');
-  fs.writeFileSync(file, SCRIPT);
+  fs.mkdirSync(helperDir, { recursive: true, mode: 0o700 });
+  const file = path.join(helperDir, 'alice-input-v7.ps1');
+  fs.writeFileSync(file, SCRIPT, { mode: 0o600 });
   proc = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
   proc.on('error', () => { proc = null; });
   proc.stdin.on('error', () => {});
   return proc;
 }
+
 function send(line) {
   const job = queue.then(() => new Promise((resolve) => {
     const p = helper();
     if (!p || !p.stdout) { resolve(null); return; }
-    let buf = '', data = null;
-    const done = () => { clearTimeout(t); p.stdout.off('data', onData); resolve(data); };
+    const id = ++reqSeq;
+    const expectedOk = `OK|${id}`;
+    let buf = '', data = null, finished = false;
+    const done = () => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(t);
+      p.stdout.off('data', onData);
+      p.off('exit', onExit);
+      resolve(data);
+    };
+    const onExit = () => { proc = null; done(); };
     const onData = (d) => {
       buf += String(d);
-      for (const l of buf.split(/\r?\n/).slice(0, -1)) { if (l.startsWith('FG|') || l.startsWith('P|')) data = l; else if (l.startsWith('W|') || l.startsWith('E|')) (data = Array.isArray(data) ? data : []).push(l); if (l.trim() === 'ok') { done(); return; } }
-      buf = buf.slice(buf.lastIndexOf('\n') + 1);
+      const lines = buf.split(/\r?\n/);
+      buf = lines.pop() ?? '';
+      for (const l of lines) {
+        if (l.startsWith('FG|') || l.startsWith('P|')) data = l;
+        else if (l.startsWith('W|') || l.startsWith('E|')) (data = Array.isArray(data) ? data : []).push(l);
+        if (l.trim() === expectedOk) { done(); return; }
+      }
     };
     const t = setTimeout(done, 8000);
     p.stdout.on('data', onData);
-    p.stdin.write(line + '\n');
+    p.once('exit', onExit);
+    p.stdin.write(`${id} ${line}\n`);
   }));
   queue = job.catch(() => {});
   return job;
 }
 
-/** "E|id|kind|name" -> { id, kind, name }. Exported for tests. */
 function parseControl(line) {
   if (typeof line !== 'string' || !line.startsWith('E|')) return null;
   const [, id, kind, ...name] = line.split('|');
@@ -252,18 +276,17 @@ function parseControl(line) {
   return { id: +id, kind: kind || '', name: name.join('|').trim() };
 }
 
-/** "FG|hwnd|x|y|w|h|pid|process|state|title" (or "W|...") -> object. Exported for tests. */
 function parseWindow(line) {
   if (typeof line !== 'string' || !/^(FG|W)\|/.test(line)) return null;
-  const [, hwnd, x, y, w, h, pid, proc, st, ...title] = line.split('|');
-  return { hwnd: String(hwnd), x: +x, y: +y, width: +w, height: +h, pid: +pid, process: proc || '', state: st || 'normal', title: title.join('|').trim() };
+  const [, hwnd, x, y, w, h, pid, procName, st, ...title] = line.split('|');
+  return { hwnd: String(hwnd), x: +x, y: +y, width: +w, height: +h, pid: +pid, process: procName || '', state: st || 'normal', title: title.join('|').trim() };
 }
 const parseForeground = parseWindow;
 
 const int = (n) => Math.round(Number(n));
 const hwndArg = (h) => { const s = String(h); if (!/^\d{1,20}$/.test(s)) throw Error('bad window'); return s; };
 module.exports = {
-  parseKeys, parseForeground, parseWindow, parseControl,
+  parseKeys, parseForeground, parseWindow, parseControl, setHelperDir,
   controls: async () => { const d = await send('uia'); return (Array.isArray(d) ? d : []).filter((l) => l.startsWith('E|')).map(parseControl).filter(Boolean); },
   controlsOf: async (hwnd) => { const d = await send(`uiaw ${hwndArg(hwnd)}`); return (Array.isArray(d) ? d : []).filter((l) => l.startsWith('E|')).map(parseControl).filter(Boolean); },
   pressBg: async (id) => { const d = await send(`pressbg ${Math.max(0, Math.min(999, int(id)))}`); const [, ok, ...msg] = String(d || 'P|no|No answer from the PC.').split('|'); return { ok: ok === 'ok', how: msg.join('|') }; },
