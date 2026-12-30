@@ -17,9 +17,10 @@ const keys=mkdtempSync(join(tmpdir(),'alice-ota-keys-'));
 execFileSync(process.execPath,['node_modules/expo-updates/bin/cli.js','codesigning:generate','--key-output-directory',keys,'--certificate-output-directory',keys,'--certificate-validity-duration-years','1','--certificate-common-name','Alice OTA test'],{stdio:'pipe'});
 const testKey=readFileSync(join(keys,'private-key.pem'),'utf8'),testCert=join(keys,'certificate.pem');
 const cert=new X509Certificate(readFileSync(testCert));
-// Signing is off in the real app.json; signed tests use a copy that names the throwaway certificate.
 const signedApp=join(keys,'app.json');
+const unsignedApp=join(keys,'unsigned-app.json');
 {const a=JSON.parse(readFileSync('app.json','utf8'));a.expo.updates={...a.expo.updates,codeSigningCertificate:testCert,codeSigningMetadata:{keyid:'main',alg:'rsa-v1_5-sha256'}};writeFileSync(signedApp,JSON.stringify(a));}
+{const u=JSON.parse(readFileSync('app.json','utf8'));delete u.expo.updates.codeSigningCertificate;delete u.expo.updates.codeSigningMetadata;writeFileSync(unsignedApp,JSON.stringify(u));}
 
 function publish(run,bundleText,signed=true){
  const dir=mkdtempSync(join(tmpdir(),'alice-ota-'));
@@ -29,7 +30,7 @@ function publish(run,bundleText,signed=true){
  writeFileSync(join(exp,'assets','abc'),'PNGDATA');
  writeFileSync(join(exp,'metadata.json'),JSON.stringify({version:0,bundler:'metro',fileMetadata:{ios:{bundle:'_expo/ios.hbc',assets:[{path:'assets/abc',ext:'png'}]},android:{bundle:'_expo/android.hbc',assets:[{path:'assets/abc',ext:'png'}]}}}));
  writeFileSync(join(dir,'config.json'),JSON.stringify({name:'Alice',extra:{googleIosClientId:'x'}}));
- execFileSync(process.execPath,['scripts/ota-publish.mjs',exp,join(dir,'config.json'),out],{env:{...process.env,...(signed?{OTA_PRIVATE_KEY:testKey,OTA_APP_JSON:signedApp}:{OTA_PRIVATE_KEY:''}),GITHUB_REPOSITORY:repo,GITHUB_RUN_NUMBER:String(run),GITHUB_SHA:sha},stdio:'pipe'});
+ execFileSync(process.execPath,['scripts/ota-publish.mjs',exp,join(dir,'config.json'),out],{env:{...process.env,...(signed?{OTA_PRIVATE_KEY:testKey,OTA_APP_JSON:signedApp}:{OTA_PRIVATE_KEY:'',OTA_APP_JSON:unsignedApp}),GITHUB_REPOSITORY:repo,GITHUB_RUN_NUMBER:String(run),GITHUB_SHA:sha},stdio:'pipe'});
  return out;
 }
 

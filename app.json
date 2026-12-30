@@ -7,12 +7,17 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#05060F",
-    "runtimeVersion": "4",
+    "runtimeVersion": "5",
     "updates": {
       "url": "https://alice-server-production-4be3ccd5.up.railway.app/ota/manifest",
       "enabled": true,
       "checkAutomatically": "NEVER",
-      "fallbackToCacheTimeout": 0
+      "fallbackToCacheTimeout": 0,
+      "codeSigningCertificate": "./ota/certificate.pem",
+      "codeSigningMetadata": {
+        "keyid": "main",
+        "alg": "rsa-v1_5-sha256"
+      }
     },
     "ios": {
       "supportsTablet": false,
@@ -20,6 +25,7 @@
       "buildNumber": "56",
       "infoPlist": {
         "CFBundleDisplayName": "Alice",
+        "NSSupportsLiveActivities": true,
         "NSBluetoothAlwaysUsageDescription": "Alice connects to your G2 glasses over Bluetooth to read status, photo counts and button events.",
         "NSMicrophoneUsageDescription": "Alice uses the glasses' microphone (or the iPhone's) for the voice assistant and translation.",
         "NSCameraUsageDescription": "Alice takes a photo when you ask it what you're looking at or to read a document.",
