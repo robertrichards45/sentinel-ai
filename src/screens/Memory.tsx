@@ -15,7 +15,7 @@ import { recallText } from '../convoLog';
 import type { ConversationSource } from '../recallCore';
 import { useMemory, useSettings } from '../hooks';
 import { updateSettings } from '../settings';
-import { Btn, C, Card, F, Glass, Ionicons, S, Toggle, Field, Title, tick } from '../ui';
+import { Btn, C, Card, F, Glass, Ionicons, S, Surface, Toggle, Field, Title, tick } from '../ui';
 
 export default function Memory() {
   const m = useMemory();
@@ -72,7 +72,7 @@ export default function Memory() {
         <Text style={S.h2}>Your personal knowledge</Text>
         <Text style={S.dim}>{s.memoryEnabled?'Personal memory is enabled.':'Personal memory is disabled. Existing saved records remain available.'}</Text>
         <View style={{flexDirection:'row',flexWrap:'wrap',gap:10}}>
-          {([{id:'facts',title:'Facts',count:m.facts.length,icon:'bookmark-outline',color:C.cyan},{id:'people',title:'People',count:people.length,icon:'people-outline',color:C.violet},{id:'meetings',title:'Meetings',count:meetings.length,icon:'mic-outline',color:C.pink},{id:'notes',title:'Notes',count:m.notes.length,icon:'document-text-outline',color:C.mint}] as const).map(item=><Pressable key={item.id} accessibilityRole="button" accessibilityLabel={item.title+', '+item.count} accessibilityState={{selected:section===item.id}} onPress={()=>{tick('select');setSection(item.id);}} style={{flexBasis:'46%',flexGrow:1,minHeight:78}}><Glass radius={18} style={{padding:12,gap:5,borderColor:section===item.id?item.color:C.glassBorder}}><Ionicons name={item.icon} size={20} color={item.color}/><Text style={{fontFamily:F.display,fontSize:22,color:C.ink}}>{item.count}</Text><Text style={S.dim}>{item.title}</Text></Glass></Pressable>)}
+          {([{id:'facts',title:'Facts',count:m.facts.length,icon:'bookmark-outline',color:C.cyan},{id:'people',title:'People',count:people.length,icon:'people-outline',color:C.violet},{id:'meetings',title:'Meetings',count:meetings.length,icon:'mic-outline',color:C.pink},{id:'notes',title:'Notes',count:m.notes.length,icon:'document-text-outline',color:C.mint}] as const).map(item=><Pressable key={item.id} accessibilityRole="button" accessibilityLabel={item.title+', '+item.count} accessibilityState={{selected:section===item.id}} onPress={()=>{tick('select');setSection(item.id);}} style={{flexBasis:'46%',flexGrow:1,minHeight:78}}><Surface radius={18} style={{padding:12,gap:5,borderColor:section===item.id?item.color:'rgba(255,255,255,0.11)'}}><Ionicons name={item.icon} size={20} color={item.color}/><Text style={[{fontFamily:F.display,fontSize:22,color:C.ink}, S.tabular]}>{item.count}</Text><Text style={S.dim}>{item.title}</Text></Surface></Pressable>)}
         </View>
         <Btn kind="ghost" icon="shield-checkmark-outline" title="Memory & privacy controls" onPress={()=>setSection('controls')}/>
       </Glass>

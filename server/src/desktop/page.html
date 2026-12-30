@@ -14,21 +14,34 @@
 <canvas id="orb"></canvas>
 <div class="flash" id="flash"></div>
 <main>
-  <div id="head"><b>ALICE</b><span class="sp"></span><button type="button" class="ghost" id="toPhone" title="Send Alice to your phone">📱 Phone</button><button type="button" class="ghost" id="stopAll" title="Stop everything">■ Stop</button><button type="button" class="ghost" id="closeP" title="Hide">✕</button></div>
+  <div id="head">
+    <span class="brand"><span class="dot-live" id="headDot"></span><b>ALICE</b></span>
+    <span class="sp"></span>
+    <button type="button" class="ghost" id="toPhone" title="Send Alice to your phone">📱 Phone</button>
+    <button type="button" class="ghost danger-ghost" id="stopAll" title="Stop everything">■ Stop</button>
+    <button type="button" class="ghost" id="closeP" title="Hide">✕</button>
+  </div>
   <div id="stage" class="away"></div>
-  <div id="status">Starting…</div>
-  <div id="link" title="Connection to Alice's server and your phone"></div>
+  <div class="status-strip">
+    <div id="status">Starting…</div>
+    <div id="link" title="Connection to Alice's server and your phone"></div>
+  </div>
   <div id="nav" class="hidden">
-    <button type="button" class="ghost active" data-tab="talk">Talk</button>
-    <button type="button" class="ghost" data-tab="calendar">Calendar</button>
-    <button type="button" class="ghost" data-tab="roster">Roster</button>
-    <button type="button" class="ghost" data-tab="files">Files</button>
-    <button type="button" class="ghost" data-tab="forms">Forms</button>
-    <button type="button" class="ghost" data-tab="approvals">Approvals</button>
-    <button type="button" class="ghost" data-tab="usage">AI Usage</button>
-    <button type="button" class="ghost" data-tab="gov">Governance</button>
-    <button type="button" class="ghost" data-tab="sync">Sync</button>
-    <button type="button" class="ghost" data-tab="diag">Diagnostics</button>
+    <div id="navPrimary" class="nav-bar">
+      <button type="button" class="ghost active" data-tab="talk">Talk</button>
+      <button type="button" class="ghost" data-tab="calendar">Calendar</button>
+      <button type="button" class="ghost" data-tab="files">Files</button>
+      <button type="button" class="ghost" data-tab="approvals">Approvals</button>
+      <button type="button" class="ghost nav-more-btn" id="navMoreToggle" aria-expanded="false">More ▾</button>
+    </div>
+    <div id="navMore" class="nav-drawer hidden">
+      <button type="button" class="ghost" data-tab="roster">Roster</button>
+      <button type="button" class="ghost" data-tab="forms">Forms</button>
+      <button type="button" class="ghost" data-tab="usage">AI Usage</button>
+      <button type="button" class="ghost" data-tab="gov">Governance</button>
+      <button type="button" class="ghost" data-tab="sync">Sync</button>
+      <button type="button" class="ghost" data-tab="diag">Health &amp; PCs</button>
+    </div>
   </div>
   <div id="soundHint" class="hidden steps">Click anywhere in this window so Alice can talk out loud.</div>
 

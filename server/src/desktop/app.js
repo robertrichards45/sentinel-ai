@@ -161,7 +161,61 @@
       if (v && v !== PAGE_VERSION && Date.now() - lastBusyAt > 10 * 60 * 1000) { trace('newer page ' + v + ', reloading while idle'); location.reload(); }
     } catch {}
   }, 5 * 60 * 1000);
-  const add = (cls, text) => { const d = document.createElement('div'); d.className = 'msg ' + cls; d.textContent = text; $('log').appendChild(d); $('log').scrollTop = 1e9; return d; };
+  /** Zero-innerHTML rich text renderer supporting **bold** and `inline code`. */
+  function appendRichText(parent, rawText) {
+    const text = String(rawText ?? '');
+    const parts = text.split(/(\*\*[^*\n]{1,200}\*\*|`[^`\n]{1,120}`)/g);
+    for (const part of parts) {
+      if (!part) continue;
+      if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+        const s = document.createElement('strong');
+        s.textContent = part.slice(2, -2);
+        parent.appendChild(s);
+      } else if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+        const c = document.createElement('code');
+        c.textContent = part.slice(1, -1);
+        parent.appendChild(c);
+      } else {
+        parent.appendChild(document.createTextNode(part));
+      }
+    }
+  }
+  const add = (cls, text) => {
+    const log = $('log');
+    const d = document.createElement('div');
+    d.className = 'msg ' + cls;
+    if (cls === 'note') {
+      d.textContent = String(text ?? '');
+    } else {
+      const body = document.createElement('div');
+      body.className = 'msg-body';
+      appendRichText(body, text);
+      d.appendChild(body);
+      const foot = document.createElement('div');
+      foot.className = 'msg-foot';
+      const ts = document.createElement('span');
+      ts.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      foot.appendChild(ts);
+      if (cls === 'alice') {
+        const cp = document.createElement('button');
+        cp.type = 'button';
+        cp.className = 'msg-copy';
+        cp.textContent = 'Copy';
+        cp.onclick = () => {
+          navigator.clipboard?.writeText(String(text ?? '')).then(() => {
+            cp.textContent = 'Copied ✓';
+            setTimeout(() => { cp.textContent = 'Copy'; }, 1500);
+          }).catch(() => {});
+        };
+        foot.appendChild(cp);
+      }
+      d.appendChild(foot);
+    }
+    log.appendChild(d);
+    while (log.children.length > 120) log.removeChild(log.firstChild);
+    log.scrollTop = 1e9;
+    return d;
+  };
   async function api(path, opts = {}) {
     const r = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(opts.headers || {}) } });
     const j = await r.json().catch(() => ({}));
@@ -1902,19 +1956,44 @@ Rules: never type passwords or one-time codes; if a sign-in is needed, fail with
         pv.appendChild(ff);
         pv.appendChild(el('div', { className: 'note' }, 'Original template preserved. Review all fields before finalizing.'));
       } else if (tab === 'approvals') {
-        const g = host ? await host.governance() : null;
+        const [g, chk] = await Promise.all([
+          host ? host.governance() : Promise.resolve(null),
+          host?.taskCheckpoints ? host.taskCheckpoints().catch(() => null) : Promise.resolve(null),
+        ]);
         if (myEpoch !== renderEpoch) return;
         const list = g?.approvals || [];
+        const resumable = chk?.resumable || [];
         clearNode(pv);
-        if (!list.length) { pv.appendChild(el('div', { className: 'note' }, 'No approval requests.')); return; }
+        if (resumable.length) {
+          pv.appendChild(el('b', null, `Resumable Checkpointed Tasks (${resumable.length})`));
+          for (const t of resumable.slice(0, 6)) {
+            const doneCount = (t.steps || []).filter((s) => s.status === 'done').length;
+            pv.appendChild(el('div', { className: 'meter-card' },
+              kvRow(el('b', null, String(t.goal || t.id)), el('span', { className: 'pill pill-warn' }, `${t.status} · ${doneCount}/${(t.steps || []).length}`)),
+            ));
+          }
+        }
+        if (!list.length) { pv.appendChild(el('div', { className: 'note' }, 'No pending approval requests.')); return; }
+        const riskClass = (impact) => impact === 'critical' || impact === 'destructive' ? 'risk-destructive' : impact === 'high' || impact === 'external' ? 'risk-external' : impact === 'low' || impact === 'read' ? 'risk-read' : 'risk-modify';
         for (const a of list.slice(0, 15)) {
           const box = el('div', { className: 'card' },
-            kvRow(el('b', null, String(a.action || '')), String(a.status || '')),
-            el('div', { className: 'sub-text' }, `${a.app || 'System'} · ${a.impact || ''} · ${a.reason || ''}`),
+            kvRow(el('b', null, String(a.action || '')), el('span', { className: 'risk-pill ' + riskClass(a.impact) }, String(a.impact || a.status || 'review'))),
+            el('div', { className: 'sub-text' }, `${a.app || 'System'} · ${a.status || 'pending'} · ${a.reason || ''}`),
           );
+          if (Array.isArray(a.steps) && a.steps.length && host?.taskDryRun) {
+            const preview = await host.taskDryRun(a.steps).catch(() => null);
+            if (preview?.steps?.length) {
+              const stepList = el('div', { className: 'col-list-sm mt-6' });
+              stepList.appendChild(el('div', { className: 'sub-text' }, preview.summary));
+              for (const st of preview.steps.slice(0, 8)) {
+                stepList.appendChild(kvRow(el('span', null, `${st.index}. ${st.op} · ${st.target}`), el('span', { className: 'risk-pill ' + riskClass(st.risk) }, st.risk)));
+              }
+              box.appendChild(stepList);
+            }
+          }
           if (a.status === 'pending' && host) {
             box.appendChild(el('div', { className: 'row mt-6' }, ...[['approved_once', 'Approve once'], ['approved_policy', 'Always allow'], ['denied', 'Deny']].map(([dec, lbl]) =>
-              el('button', { type: 'button', className: dec === 'denied' ? 'ghost' : '', onclick: async () => { await host.governanceResolve(a.id, dec); renderTab('approvals'); } }, lbl),
+              el('button', { type: 'button', className: dec === 'denied' ? 'ghost danger-ghost' : '', onclick: async () => { await host.governanceResolve(a.id, dec); renderTab('approvals'); } }, lbl),
             )));
           }
           pv.appendChild(box);
@@ -1923,10 +2002,23 @@ Rules: never type passwords or one-time codes; if a sign-in is needed, fail with
         const b = await api('/v1/budget');
         if (myEpoch !== renderEpoch) return;
         clearNode(pv);
-        pv.appendChild(kvRow('Today', el('b', null, `$${b.daily.usd.toFixed(4)} (${b.daily.calls} calls)`)));
-        pv.appendChild(kvRow('This week', el('b', null, `$${b.weekly.usd.toFixed(4)} (${b.weekly.calls} calls)`)));
-        pv.appendChild(kvRow('This month', el('b', null, `$${b.monthly.usd.toFixed(4)} (${b.monthly.calls} calls)`)));
-        pv.appendChild(kvRow('Emergency Stop', el('b', null, b.limits.emergencyStop ? 'ACTIVE' : 'Off')));
+        const meterCard = (title, usd, limit, calls) => {
+          const pct = limit > 0 ? Math.min(100, Math.round((usd / limit) * 100)) : 0;
+          const cls = pct >= 90 ? 'bad' : pct >= 70 ? 'warn' : '';
+          const fill = el('div', { className: ('meter-fill ' + cls).trim() });
+          fill.style.width = (usd > 0 ? Math.max(4, pct) : 0) + '%';
+          return el('div', { className: 'meter-card' },
+            el('div', { className: 'row-between tabular' },
+              el('b', null, title),
+              el('span', null, `$${usd.toFixed(4)}${limit > 0 ? ` / $${limit.toFixed(2)}` : ''} · ${calls} calls`),
+            ),
+            limit > 0 ? el('div', { className: 'meter-track' }, fill) : null,
+          );
+        };
+        pv.appendChild(meterCard('Today', b.daily.usd, b.limits.dailyUsd || 0, b.daily.calls));
+        pv.appendChild(meterCard('This Month', b.monthly.usd, b.limits.monthlyUsd || 0, b.monthly.calls));
+        pv.appendChild(kvRow('This Week', el('b', { className: 'tabular' }, `$${b.weekly.usd.toFixed(4)} (${b.weekly.calls} calls)`)));
+        pv.appendChild(kvRow('Emergency Stop', el('span', { className: 'pill ' + (b.limits.emergencyStop ? 'pill-bad' : 'pill-ok') }, b.limits.emergencyStop ? 'ACTIVE' : 'Off')));
         pv.appendChild(el('div', { className: 'note' }, 'By Provider (month): ' + (Object.entries(b.byProvider || {}).map(([k, v]) => `${k}: $${v.usd.toFixed(4)} (${v.calls})`).join(' · ') || 'none')));
         pv.appendChild(el('div', { className: 'note' }, 'By Project (month): ' + (Object.entries(b.byProject || {}).map(([k, v]) => `${k}: $${v.usd.toFixed(4)}`).join(' · ') || 'none')));
       } else if (tab === 'gov') {
@@ -1965,34 +2057,43 @@ Rules: never type passwords or one-time codes; if a sign-in is needed, fail with
         ]);
         if (myEpoch !== renderEpoch) return;
         clearNode(pv);
-        pv.appendChild(kvRow('Server Health', h.ok ? `OK (uptime ${dash?.uptimeSec ?? 0}s)` : 'Error'));
+        pv.appendChild(kvRow('Server Health', el('span', { className: 'pill ' + (h.ok ? 'pill-ok' : 'pill-bad') }, h.ok ? `OK · uptime ${dash?.uptimeSec ?? 0}s` : 'Error')));
         pv.appendChild(kvRow('Active Provider', el('b', null, `${dash?.activeProvider || '—'} (${(h.providers || []).join(', ') || 'none'})`)));
         if (dash?.budget) {
-          pv.appendChild(kvRow('Spend (Today / Month)', el('b', null, `$${(dash.budget.daily?.usd || 0).toFixed(4)} / $${(dash.budget.monthly?.usd || 0).toFixed(4)}`)));
+          pv.appendChild(kvRow('Spend (Today / Month)', el('b', { className: 'tabular' }, `$${(dash.budget.daily?.usd || 0).toFixed(4)} / $${(dash.budget.monthly?.usd || 0).toFixed(4)}`)));
         }
         if (dash?.sync) {
-          pv.appendChild(kvRow('Sync Revision', el('b', null, `#${dash.sync.revision || 0} · epoch ${String(dash.bootEpoch || '').slice(0, 8)}`)));
+          pv.appendChild(kvRow('Sync Revision', el('b', { className: 'tabular' }, `#${dash.sync.revision || 0} · epoch ${String(dash.bootEpoch || '').slice(0, 8)}`)));
         }
-        pv.appendChild(kvRow('Wake Word', el('b', null, st?.wakeWord ? `Ready (${st.wakePhrase})` : 'Off / Unavailable')));
-        pv.appendChild(kvRow('Mic Muted / Screen Aware', el('b', null, `${st?.micMuted ? 'Muted' : 'Live'} · ${st?.screenAware ? 'Aware' : 'Off'}`)));
+        pv.appendChild(kvRow('Wake Word', el('span', { className: 'pill ' + (st?.wakeWord ? 'pill-ok' : 'pill-warn') }, st?.wakeWord ? `Ready (${st.wakePhrase})` : 'Off / Unavailable')));
+        pv.appendChild(kvRow('Mic / Screen', el('b', null, `${st?.micMuted ? 'Muted' : 'Live'} · ${st?.screenAware ? 'Aware' : 'Off'}`)));
 
-        // Paired PC Devices + One-Click Revocation
+        // Paired PC Devices + One-Click Revocation Cards
         const devs = dash?.devices || [];
-        const revokeAllBtn = el('button', { type: 'button', className: 'ghost', onclick: async () => {
+        const revokeAllBtn = el('button', { type: 'button', className: 'ghost danger-ghost', onclick: async () => {
           if (!confirm('Revoke ALL paired desktop tokens? Every computer will need to re-pair.')) return;
           await api('/desktop/devices/revoke', { method: 'POST', body: JSON.stringify({ all: true }) });
           token = null; store.del(); location.reload();
         } }, 'Revoke All');
-        pv.appendChild(el('div', { className: 'row-between' }, el('b', null, `Paired Computers (${devs.length})`), revokeAllBtn));
+        pv.appendChild(el('div', { className: 'row-between mt-6' }, el('b', null, `Paired Computers (${devs.length})`), revokeAllBtn));
         for (const d of devs) {
           const isSelf = dash?.selfDeviceId && d.id === dash.selfDeviceId;
-          const badge = `${d.online ? 'Online' : 'Offline'}${d.locked ? ' · Locked' : ''}${isSelf ? ' · This PC' : ''}`;
-          const revBtn = el('button', { type: 'button', className: 'ghost', onclick: async () => {
+          const revBtn = el('button', { type: 'button', className: 'ghost danger-ghost', onclick: async () => {
             if (!confirm(`Revoke ${d.name || d.id}?`)) return;
             await api('/desktop/devices/revoke', { method: 'POST', body: JSON.stringify({ deviceId: d.id }) });
             if (isSelf) { token = null; store.del(); location.reload(); } else renderTab('diag');
           } }, 'Revoke');
-          pv.appendChild(kvRow(el('span', null, el('b', null, String(d.name || d.id)), ` · ${badge}`), revBtn));
+          pv.appendChild(el('div', { className: 'device-card' },
+            el('div', { className: 'col-list-sm' },
+              el('b', null, String(d.name || d.id)),
+              el('div', { className: 'row-start' },
+                el('span', { className: 'pill ' + (d.online ? 'pill-ok' : 'pill-warn') }, d.online ? 'Online' : 'Offline'),
+                d.locked ? el('span', { className: 'pill pill-warn' }, 'Locked') : null,
+                isSelf ? el('span', { className: 'pill' }, 'This PC') : null,
+              ),
+            ),
+            revBtn,
+          ));
         }
 
         if (dash?.failoverHistory?.length) {
@@ -2002,7 +2103,7 @@ Rules: never type passwords or one-time codes; if a sign-in is needed, fail with
           }
         }
 
-        pv.appendChild(kvRow('Phone diagnostics (last 24h)', el('b', null, String(pd.total || 0))));
+        pv.appendChild(kvRow('Phone diagnostics (last 24h)', el('b', { className: 'tabular' }, String(pd.total || 0))));
         const list = (pd.entries || []).slice(-12).reverse();
         if (!list.length) {
           pv.appendChild(el('div', { className: 'note' }, 'No phone diagnostics have been uploaded. Enable limited diagnostics on the iPhone to share new sanitized events.'));
@@ -2019,7 +2120,23 @@ Rules: never type passwords or one-time codes; if a sign-in is needed, fail with
       pv.appendChild(el('div', { className: 'note' }, String(err?.message || err)));
     }
   }
-  document.querySelectorAll('#nav button').forEach((b) => b.addEventListener('click', () => renderTab(b.dataset.tab)));
+  const navMoreBtn = $('navMoreToggle');
+  const navMoreDrawer = $('navMore');
+  navMoreBtn?.addEventListener('click', () => {
+    const open = navMoreDrawer.classList.toggle('hidden') === false;
+    navMoreBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    navMoreBtn.textContent = open ? 'More ▴' : 'More ▾';
+  });
+  document.querySelectorAll('#nav button[data-tab]').forEach((b) => b.addEventListener('click', () => {
+    renderTab(b.dataset.tab);
+    const inDrawer = !!b.closest('#navMore');
+    navMoreBtn?.classList.toggle('active', inDrawer);
+    if (!inDrawer && navMoreDrawer && !navMoreDrawer.classList.contains('hidden')) {
+      navMoreDrawer.classList.add('hidden');
+      navMoreBtn?.setAttribute('aria-expanded', 'false');
+      if (navMoreBtn) navMoreBtn.textContent = 'More ▾';
+    }
+  }));
 
   // ---------- start ----------
   (async () => {
