@@ -1,5 +1,8 @@
 import WidgetKit
 import SwiftUI
+#if canImport(ActivityKit)
+import ActivityKit
+#endif
 
 // Today's shift, written by the Alice app into the shared App Group (key "shift", JSON).
 struct ShiftData: Codable {
@@ -78,7 +81,6 @@ struct ShiftWidgetView: View {
   }
 }
 
-@main
 struct AliceShiftWidget: Widget {
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: "AliceShiftWidget", provider: ShiftProvider()) { entry in
@@ -91,5 +93,131 @@ struct AliceShiftWidget: Widget {
     .configurationDisplayName("Today's shift")
     .description("Who's on duty, who's on leave, and what's next.")
     .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular, .accessoryInline])
+  }
+}
+
+// MARK: - Live Activities & Dynamic Island (PC Background Tasks, Meeting Recording, Leave-By ETA)
+#if canImport(ActivityKit)
+@available(iOS 16.2, *)
+struct AliceActivityAttributes: ActivityAttributes {
+  struct ContentState: Codable, Hashable {
+    var title: String
+    var detail: String
+    var progress: Double
+    var status: String
+  }
+  var activityId: String
+  var kind: String
+}
+
+@available(iOS 16.2, *)
+struct AliceLiveActivityWidget: Widget {
+  private func badgeText(_ kind: String) -> String {
+    switch kind {
+    case "meeting": return "REC"
+    case "leave_by": return "ETA"
+    default: return "PC"
+    }
+  }
+
+  private func statusColor(_ status: String) -> Color {
+    switch status {
+    case "done": return Color("aliceMint")
+    case "failed", "stopped": return Color.red
+    case "paused": return Color("aliceAmber")
+    default: return Color("aliceCyan")
+    }
+  }
+
+  var body: some WidgetConfiguration {
+    ActivityConfiguration(for: AliceActivityAttributes.self) { context in
+      // Lock Screen / Notification Center Live Banner
+      VStack(alignment: .leading, spacing: 8) {
+        HStack {
+          HStack(spacing: 6) {
+            Circle().fill(statusColor(context.state.status)).frame(width: 8, height: 8)
+            Text("ALICE · \(badgeText(context.attributes.kind))")
+              .font(.caption2.weight(.bold))
+              .foregroundColor(Color("aliceCyan"))
+          }
+          Spacer()
+          Text(context.state.status.uppercased())
+            .font(.caption2.weight(.semibold))
+            .foregroundColor(statusColor(context.state.status))
+        }
+        Text(context.state.title)
+          .font(.subheadline.weight(.semibold))
+          .foregroundColor(.white)
+          .lineLimit(1)
+        ProgressView(value: max(0.0, min(1.0, context.state.progress)))
+          .tint(Color("$accent"))
+        HStack {
+          Text(context.state.detail)
+            .font(.caption)
+            .foregroundColor(Color("aliceSub"))
+            .lineLimit(1)
+          Spacer()
+          if context.attributes.kind == "pc_task" && context.state.status == "running" {
+            Link(destination: URL(string: "alice://stop-pc")!) {
+              Text("Stop")
+                .font(.caption2.weight(.bold))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(Color.red.opacity(0.24))
+                .foregroundColor(.red)
+                .clipShape(Capsule())
+            }
+          }
+        }
+      }
+      .padding(14)
+      .activityBackgroundTint(Color("$widgetBackground"))
+      .activitySystemActionForegroundColor(.white)
+      .widgetURL(URL(string: "alice://assist"))
+    } dynamicIsland: { context in
+      DynamicIsland {
+        DynamicIslandExpandedRegion(.leading) {
+          HStack(spacing: 6) {
+            Circle().fill(statusColor(context.state.status)).frame(width: 8, height: 8)
+            Text("ALICE").font(.caption.weight(.bold)).foregroundColor(Color("aliceCyan"))
+          }
+        }
+        DynamicIslandExpandedRegion(.trailing) {
+          Text("\(Int(round(max(0, min(1, context.state.progress)) * 100)))%")
+            .font(.caption.weight(.semibold).monospacedDigit())
+            .foregroundColor(Color("aliceMint"))
+        }
+        DynamicIslandExpandedRegion(.bottom) {
+          VStack(alignment: .leading, spacing: 6) {
+            Text(context.state.title).font(.subheadline.weight(.semibold)).foregroundColor(.white).lineLimit(1)
+            ProgressView(value: max(0.0, min(1.0, context.state.progress))).tint(Color("$accent"))
+            Text(context.state.detail).font(.caption2).foregroundColor(Color("aliceSub")).lineLimit(1)
+          }
+        }
+      } compactLeading: {
+        Circle().fill(statusColor(context.state.status)).frame(width: 8, height: 8)
+      } compactTrailing: {
+        Text(badgeText(context.attributes.kind))
+          .font(.caption2.weight(.bold))
+          .foregroundColor(Color("aliceCyan"))
+      } minimal: {
+        Circle().fill(statusColor(context.state.status)).frame(width: 8, height: 8)
+      }
+      .widgetURL(URL(string: "alice://assist"))
+      .keylineTint(Color("$accent"))
+    }
+  }
+}
+#endif
+
+@main
+struct AliceWidgetBundle: WidgetBundle {
+  var body: some Widget {
+    AliceShiftWidget()
+    #if canImport(ActivityKit)
+    if #available(iOS 16.2, *) {
+      AliceLiveActivityWidget()
+    }
+    #endif
   }
 }

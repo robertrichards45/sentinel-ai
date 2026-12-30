@@ -7,6 +7,7 @@ import { desktopTask, desktopTaskList } from './ai';
 import { getSettings } from './settings';
 import { isolated } from './contextScopeCore';
 import { memory } from './memory';
+import { startLiveActivity, updateLiveActivity, endLiveActivity, pcTaskLiveActivity } from './liveActivity';
 
 type Sent = { goal: string; at: number };
 let sent: Sent[] = [];                 // jobs this phone sent in the last 6 hours
@@ -25,6 +26,7 @@ export async function sendJobToComputer(goal: string): Promise<string> {
   try {
     const r = await desktopTask(g);
     sent = [...sent.filter((x) => Date.now() - x.at < 6 * 3600e3), { goal: g, at: Date.now() }].slice(-10);
+    void startLiveActivity(pcTaskLiveActivity(g, 'running', r.online ? 'Running on your paired PC…' : 'Waiting for your PC to come online…', 0.2));
     watch();
     return r.online ? `Sent to your computer. It’s working on it in the background, and I’ll tell you when it’s done.`
       : `Your computer isn’t online right now. The job is waiting and starts when Alice is running on it again (for up to a few hours).`;
@@ -53,13 +55,21 @@ async function check() {
   if (!sent.length) { stop(); return; }
   let list; try { list = await desktopTaskList(); } catch { return; }
   for (const t of list.tasks) {
-    if (!t.fromPhone || !['done', 'failed', 'stopped'].includes(t.status)) continue;
+    if (!t.fromPhone) continue;
     const mine = sent.find((x) => x.goal === t.goal);
     if (!mine) continue;
+    if (['running', 'queued', 'paused', 'waiting'].includes(t.status)) {
+      const st = t.status === 'paused' ? 'paused' : 'running';
+      void updateLiveActivity(pcTaskLiveActivity(t.goal, st, t.summary || 'Working on your paired PC…', st === 'running' ? 0.6 : 0.4));
+      continue;
+    }
+    if (!['done', 'failed', 'stopped'].includes(t.status)) continue;
     const key = t.goal + '|' + (t.ended ?? '');
     if (announced.has(key)) continue;
     announced.add(key);
     sent = sent.filter((x) => x !== mine);
+    const livePayload = pcTaskLiveActivity(t.goal, t.status as 'done' | 'failed' | 'stopped', t.summary || '');
+    void endLiveActivity(livePayload.id, livePayload.detail, livePayload.status);
     const text = t.status === 'done' ? `Your computer finished “${t.goal.slice(0, 80)}”: ${t.summary || 'done.'}` : `Your computer couldn’t finish “${t.goal.slice(0, 80)}”. ${t.summary || ''}`.trim();
     for (const fn of listeners) fn(text);
     try { await memory.turn('assistant', text); } catch {}

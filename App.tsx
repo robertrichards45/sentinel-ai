@@ -231,6 +231,13 @@ function Shell() {
       if (isTalkLink(u)) return talk();
       const l = parseAliceLink(u);
       if (u && /^alice:\/\/roster\b/i.test(u)) { openShiftRoster(); return; }
+      if (u && /^alice:\/\/assist\b/i.test(u)) { setTab('assist'); setCoverFull(false); return; }
+      if (u && /^alice:\/\/stop-pc\b/i.test(u)) {
+        void import('./src/ai').then(({ desktopRemoteCommand }) => desktopRemoteCommand('emergency_stop')).catch(() => {});
+        void import('./src/liveActivity').then(({ endAllLiveActivities }) => endAllLiveActivities()).catch(() => {});
+        setTab('assist');
+        return;
+      }
       if (l?.kind === 'recap') speakRecap();
       else if (l?.kind === 'read') readThis({ url: l.url, text: l.text }).then((msg) => { if (!/^Okay, reading/.test(msg)) speak(msg); }).catch(() => {});
     };
