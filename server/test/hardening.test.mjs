@@ -173,3 +173,51 @@ test('reader privateAddress allows public global IPv6 like Google 2001:4860:: wh
   assert.equal(privateAddress('fc00::1'), true);
   assert.equal(privateAddress('127.0.0.1'), true);
 });
+
+test('private-repo /pc/update/:asset enforces auth and 3-file allowlist, and /v1/owner/dashboard + /desktop/dashboard expose live telemetry & device revocation', async () => {
+  resetDesktop();
+  const reg = await req('POST', '/v1/register', { installId: 'inst-dash-1' });
+  const { installId, token: phoneToken } = await reg.json();
+  const p = startPairing();
+  assert.equal(claimPairing(p.code, installId), true);
+  const deskToken = pairingResult(p.pairId).token;
+
+  // /pc/update/:asset blocks unauthenticated and disallowed asset paths
+  const unauth = await req('GET', '/pc/update/latest.yml');
+  assert.equal(unauth.status, 401);
+  const badAsset = await req('GET', '/pc/update/evil.exe', undefined, deskToken);
+  assert.equal(badAsset.status, 404);
+  const traversal = await req('GET', '/pc/update/../../etc/passwd', undefined, deskToken);
+  assert.ok([403, 404].includes(traversal.status));
+
+  // Heartbeat registers PC metadata; dashboards expose budget, providers, sync, security, and devices
+  const hb = await req('POST', '/desktop/heartbeat', { name: 'Work Laptop', platform: 'windows', version: '1.18.0' }, deskToken);
+  assert.equal(hb.status, 200);
+
+  const phoneDash = await req('GET', '/v1/owner/dashboard', undefined, phoneToken);
+  assert.equal(phoneDash.status, 200);
+  const pd = await phoneDash.json();
+  assert.equal(pd.ok, true);
+  assert.ok(typeof pd.uptimeSec === 'number');
+  assert.ok(pd.budget && pd.sync && pd.security);
+  assert.equal(pd.devices.length, 1);
+  assert.equal(pd.devices[0].name, 'Work Laptop');
+
+  const deskDash = await req('GET', '/desktop/dashboard', undefined, deskToken);
+  assert.equal(deskDash.status, 200);
+  const dd = await deskDash.json();
+  assert.equal(dd.devices[0].name, 'Work Laptop');
+  assert.ok(dd.selfDeviceId);
+
+  // Multi-PC targeted throw carries targetDeviceId
+  throwToDesktop(installId, { system: 'Alice', history: [], targetDeviceId: dd.selfDeviceId });
+  const evRes = await req('GET', '/desktop/events?after=0', undefined, deskToken);
+  const evJson = await evRes.json();
+  assert.equal(evJson.events[0].targetDeviceId, dd.selfDeviceId);
+
+  // Desktop can revoke a device token cleanly
+  const rev = await req('POST', '/desktop/devices/revoke', { deviceId: dd.selfDeviceId }, deskToken);
+  assert.equal(rev.status, 200);
+  const afterRev = await req('GET', '/desktop/dashboard', undefined, deskToken);
+  assert.equal(afterRev.status, 401);
+});

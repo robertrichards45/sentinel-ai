@@ -264,11 +264,13 @@ export function throwToDesktop(installId, body, now = Date.now()) {
   const history = Array.isArray(body?.history) ? body.history.slice(-MAX_HISTORY).map((h) => ({
     role: h?.role === 'assistant' ? 'assistant' : 'user', text: cleanText(h?.text, 4000),
   })).filter((h) => h.text) : [];
+  const targetDeviceId = cleanText(body?.targetDeviceId, 40) || undefined;
   const event = {
     id: b.nextId++, kind: 'throw', at: now,
     system: cleanText(body?.system, 20000), history,
     voice: config.voices.includes(body?.voice) ? body.voice : config.defaultVoice,
     mode: cleanText(body?.mode, 32) || 'general',
+    ...(targetDeviceId ? { targetDeviceId } : {}),
   };
   pushBoxEvent(b, event);
   const delivered = b.waiters.size + b.sse.size;
@@ -368,13 +370,14 @@ export function phoneInbox(installId, after, now = Date.now()) {
   return { events: b.events.filter((e) => e.id > since).map(({ id, kind, history }) => ({ id, kind, history })), cursor: b.nextId - 1 };
 }
 
-export function sendTaskToDesktop(installId, goal, now = Date.now()) {
+export function sendTaskToDesktop(installId, goal, now = Date.now(), targetDeviceId = '') {
   sweep(now);
   const g = cleanText(goal, 500).trim();
   if (!g) return { ok: false, error: 'Which job?' };
   if (!boxes.has(installId)) return { ok: false, error: 'No computer is paired yet.' };
   const b = box(installId);
-  const event = { id: b.nextId++, kind: 'task', goal: g, at: now };
+  const target = cleanText(targetDeviceId, 40) || undefined;
+  const event = { id: b.nextId++, kind: 'task', goal: g, at: now, ...(target ? { targetDeviceId: target } : {}) };
   pushBoxEvent(b, event);
   const delivered = b.waiters.size + b.sse.size;
   notifyWaiters(b, event);
@@ -477,6 +480,18 @@ export function listDesktopDevices(installId, now = Date.now()) {
   });
 }
 
+export function desktopSecurityState(installId, now = Date.now()) {
+  const prefix = `${installId}:`;
+  let revokedCount = 0;
+  for (const k of revokedDevices.keys()) if (k.startsWith(prefix)) revokedCount++;
+  return {
+    minEpoch: getMinEpoch(installId),
+    revokedCount,
+    bootEpoch: SERVER_BOOT_EPOCH,
+    devices: listDesktopDevices(installId, now),
+  };
+}
+
 export function queueDesktopEvent(installId, event, now = Date.now()) {
   sweep(now);
   if (!boxes.has(installId)) return { ok: false, error: 'Your computer companion is not currently connected. It reconnects automatically when powered on and online.' };
@@ -508,7 +523,7 @@ export function revokeDesktopDevice(installId, now = Date.now(), deviceId = '') 
 }
 
 const ALLOWED_REMOTE_CMDS = new Set(['screenshot', 'emergency_stop', 'status', 'open_file']);
-export function sendRemoteCommand(installId, command, now = Date.now(), path = '') {
+export function sendRemoteCommand(installId, command, now = Date.now(), path = '', targetDeviceId = '') {
   sweep(now);
   const cmd = cleanText(command, 40).trim();
   if (!ALLOWED_REMOTE_CMDS.has(cmd)) return { ok: false, error: 'Unsupported remote command.' };
@@ -516,7 +531,12 @@ export function sendRemoteCommand(installId, command, now = Date.now(), path = '
   const b = box(installId);
   const cmdId = randomBytes(8).toString('hex');
   if (cmd === 'open_file' && !cleanText(path, 500).trim()) return { ok: false, error: 'Open which file?' };
-  const event = { id: b.nextId++, kind: 'command', cmdId, command: cmd, at: now, ...(cmd === 'open_file' ? { path: cleanText(path, 500) } : {}) };
+  const target = cleanText(targetDeviceId, 40) || undefined;
+  const event = {
+    id: b.nextId++, kind: 'command', cmdId, command: cmd, at: now,
+    ...(cmd === 'open_file' ? { path: cleanText(path, 500) } : {}),
+    ...(target ? { targetDeviceId: target } : {}),
+  };
   pushBoxEvent(b, event);
   const delivered = b.waiters.size + b.sse.size;
   notifyWaiters(b, event);

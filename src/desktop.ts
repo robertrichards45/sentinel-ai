@@ -3,7 +3,7 @@
  * go to Desktop Alice (open at <server>/desktop on the computer), which picks up where the phone left off.
  * The desktop can talk and answer but can't change things on the phone (calendar, reminders, messages).
  */
-import { desktopThrow, desktopClaim, desktopOnline, desktopPageUrl, desktopInbox, desktopWhere, desktopClaimPhone, type ChatMsg } from './ai';
+import { desktopThrow, desktopClaim, desktopOnline, desktopPageUrl, desktopInbox, desktopWhere, desktopClaimPhone, desktopDevices, desktopRevoke, ownerDashboard, type ChatMsg } from './ai';
 import { AppState } from 'react-native';
 import { getSettings } from './settings';
 import { isolated } from './contextScopeCore';
@@ -38,14 +38,15 @@ export function desktopHandoff() {
 
 export type ThrowResult = 'sent' | 'not-open' | 'blocked' | 'error';
 
-export async function throwToDesktop(): Promise<{ result: ThrowResult; message: string }> {
+export async function throwToDesktop(targetDeviceId?: string): Promise<{ result: ThrowResult; message: string }> {
   schedule();
   const s = getSettings();
   if (s.privacyMode) return { result: 'blocked', message: 'Privacy mode is on, so Alice stays on this iPhone.' };
   if (isolated(s)) return { result: 'blocked', message: 'Isolated conversation is on, so Alice stays on this iPhone.' };
   try {
     void pushDesktopContext(true); // calendar + who's working, for the computer
-    const r = await desktopThrow(desktopHandoff());
+    const payload = desktopHandoff();
+    const r = await desktopThrow(targetDeviceId ? { ...payload, targetDeviceId } : payload);
     if (r.delivered) { lastThrowAt = Date.now(); onComputer = true; void primeInbox(); return { result: 'sent', message: 'Alice is on your computer now.' }; }
     return { result: 'not-open', message: `Desktop Alice isn’t open on your computer. Open ${desktopPageUrl() || 'Desktop Alice'} there, or pair it in Settings → Desktop Alice.` };
   } catch (e) {
@@ -105,4 +106,4 @@ export async function takeAliceBack() {
   try { await desktopClaimPhone(); } catch { /* the computer finds out on its next check */ }
 }
 
-export { desktopClaim, desktopOnline, desktopPageUrl };
+export { desktopClaim, desktopOnline, desktopPageUrl, desktopDevices, desktopRevoke, ownerDashboard };

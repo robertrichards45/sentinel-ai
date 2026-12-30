@@ -35,6 +35,10 @@ contextBridge.exposeInMainWorld('aliceHost', {
   calDisconnect: () => ipcRenderer.invoke('alice:cal-disconnect'),
   act: (action) => ipcRenderer.invoke('alice:act', action),
   drive: (op) => ipcRenderer.invoke('alice:drive', op),
+  taskCheckpoints: () => ipcRenderer.invoke('alice:task-checkpoints'),
+  taskCheckpointSave: (task) => ipcRenderer.invoke('alice:task-checkpoint-save', task),
+  taskDryRun: (steps) => ipcRenderer.invoke('alice:task-dry-run', steps),
+  setUpdaterToken: (token) => ipcRenderer.send('alice:updater-token', String(token || '')),
   onStop: (cb) => { const h = () => cb(); ipcRenderer.on('alice:stop', h); return () => ipcRenderer.off('alice:stop', h); },
   onCommand: (cb) => { const h = (_e, m) => cb(m || {}); ipcRenderer.on('alice:command', h); return () => ipcRenderer.off('alice:command', h); },
 });

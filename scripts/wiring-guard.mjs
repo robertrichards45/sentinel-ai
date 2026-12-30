@@ -14,19 +14,7 @@ import { join, dirname, resolve, relative, basename } from 'node:path';
 
 const ROOT = resolve(dirname(new URL(import.meta.url).pathname), '..');
 
-export const KNOWN_UNWIRED = new Set([
-  // Present on 2026-12-22, from the Master Batch 8-25 work; each needs wiring into a screen/voice tool or removal.
-  'src/caldavCore.ts',
-  'src/calendarDefaultsCore.ts',
-  'src/devCoordCore.ts',
-  'src/deviceRouteCore.ts',
-  'src/governanceCore.ts',
-  'src/proactiveCore.ts',
-  'src/projectsCore.ts',
-  'src/pronunciationCore.ts',
-  'src/rosterIdentityCore.ts',
-  'src/workspaceCore.ts',
-]);
+export const KNOWN_UNWIRED = new Set([]);
 
 const SOURCE = /\.(ts|tsx|mjs|js)$/;
 const SPEC = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^\s*import\s+)['"](\.{1,2}\/[^'"]+)['"]/gm;

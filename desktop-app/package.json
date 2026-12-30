@@ -35,7 +35,7 @@
     "publish": [
       {
         "provider": "generic",
-        "url": "https://github.com/robertrichards45/sentinel-ai/releases/download/alice-desktop-latest"
+        "url": "https://alice-server-production-4be3ccd5.up.railway.app/pc/update"
       }
     ]
   },

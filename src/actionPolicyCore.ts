@@ -1,4 +1,24 @@
 /** Typed action risk policy: permanent/destructive/emergency/remote-PC actions require confirmation. */
+import {
+  AUTONOMY_LABELS,
+  CAPABILITIES,
+  defaultGovernanceState,
+  evaluateActionPolicy,
+  redactSecrets,
+  type AutonomyLevel,
+  type GovernanceState,
+} from './governanceCore';
+
+export {
+  AUTONOMY_LABELS,
+  CAPABILITIES,
+  defaultGovernanceState,
+  evaluateActionPolicy,
+  redactSecrets,
+  type AutonomyLevel,
+  type GovernanceState,
+};
+
 export type ActionRiskTier = 'read' | 'write_local' | 'write_external' | 'destructive' | 'remote_pc' | 'emergency';
 
 export const PERMANENT_ACTION_RE = /^(Remove |Start meeting recording|Restore Alice backup|Undo |Replace the names|Call 911|Cancel scheduled)/;

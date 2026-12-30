@@ -253,7 +253,7 @@
       while (Date.now() < p.expiresAt) {
         await sleep(2000);
         let r; try { r = await api('/desktop/pair/' + encodeURIComponent(p.pairId)); } catch { continue; }
-        if (r.status === 200 && r.token) { token = r.token; store.set(token); return; }
+        if (r.status === 200 && r.token) { token = r.token; store.set(token); host?.setUpdaterToken?.(token); return; }
         if (r.state === 'expired') break;
       }
     }
@@ -284,12 +284,120 @@
   }
 
   let bootEpoch = '';
+  const selfDeviceId = () => {
+    const parts = String(token || '').split('.');
+    return parts[0] === 'dsk' && parts[2] ? parts[2] : '';
+  };
+
+  async function handleDesktopEvent(e, recentOps) {
+    if (!e || typeof e !== 'object') return;
+    if (typeof e.id === 'number') cursor = cursor === null ? e.id : Math.max(cursor, e.id);
+    const myDev = selfDeviceId();
+    if (e.targetDeviceId && myDev && e.targetDeviceId !== myDev) return;
+    if (e.kind === 'throw') arrive(e);
+    else if (e.kind === 'task' && host) { // a job sent from the iPhone: background only, never the user's screen
+      const r = startTask(String(e.goal || ''), 'background'); const t = tasks[tasks.length - 1]; if (t) { t.fromPhone = true; saveTasks(); }
+      add('alice', 'From your iPhone: ' + String(e.goal || '').slice(0, 200)); trace('task from the phone: ' + r.slice(0, 60));
+    }
+    else if (e.kind === 'active' && e.device === 'phone') { setHere(false); endConversation('Alice is on your phone now. Flick the orb up to bring her here.'); }
+    else if (e.kind === 'command' && e.cmdId) {
+      if (recentOps.has('cmd:' + e.cmdId)) return;
+      recentOps.set('cmd:' + e.cmdId, Date.now());
+      if (recentOps.size > 40) recentOps.delete(recentOps.keys().next().value);
+      let res = { cmdId: e.cmdId, ok: false, text: 'Not supported.' };
+      try {
+        if (e.command === 'emergency_stop') { haltEverything(); res = { cmdId: e.cmdId, ok: true, text: 'All desktop tasks and voice stopped.' }; }
+        else if (e.command === 'status') { res = { cmdId: e.cmdId, ok: true, text: describeTasks() }; }
+        else if (e.command === 'open_file' && e.path && host) { const r = await host.act({ type: 'open_file', path: e.path }); res = { cmdId: e.cmdId, ok: !!r?.ok, text: r?.text || 'Opened.' }; }
+        else if (e.command === 'screenshot' && host) {
+          const shot = await host.act({ type: 'screenshot' });
+          res = { cmdId: e.cmdId, ok: !!shot?.ok, text: shot?.text || 'Failed', imageBase64: shot?.imageBase64 };
+        }
+      } catch (err) { res = { cmdId: e.cmdId, ok: false, text: String(err?.message || err).slice(0, 200) }; }
+      api('/desktop/command-result', { method: 'POST', body: JSON.stringify(res) }).catch(() => {});
+      sendHeartbeat(true);
+    }
+    else if (e.kind === 'file_op' && e.reqId && host?.filesRoots) {
+      if (recentOps.has('file:' + e.reqId)) return;
+      recentOps.set('file:' + e.reqId, Date.now());
+      if (recentOps.size > 40) recentOps.delete(recentOps.keys().next().value);
+      if (e.op === 'task') { runPhoneTask(e.reqId, String(e.goal || '')); return; } // runs alongside, so polling never stalls
+      let result = { ok: false, error: 'Unsupported file operation.' };
+      try {
+        if (e.op === 'roots') result = { ok: true, roots: await host.filesRoots() };
+        else if (e.op === 'search' && !e.path && e.query) result = host.filesSearch ? { ok: true, ...(await host.filesSearch(e.query)) } : (host.filesList ? { ok: true, ...(await host.filesList('', { query: e.query || '', recursive: true, includeContents: e.includeContents !== false })) } : { ok: true, ...(await searchByWalking(e.query)) });
+        else if (e.op === 'search') result = { ok: true, ...(await host.filesList(e.path || '', { query: e.query || '', recursive: true, includeContents: e.includeContents !== false })) };
+        else if (e.op === 'list') result = { ok: true, ...(await host.filesList(e.path, { query: e.query || '', recursive: false })) };
+        else if (e.op === 'download' && e.path) result = { ok: true, ...(await host.filesRead(e.path)) };
+        else if (e.op === 'upload' && e.path && e.base64) result = await host.filesWrite(e.path, e.base64, e.conflictPolicy || 'ask');
+      } catch (err) { result = { ok: false, error: String(err?.message || err).slice(0, 200) }; }
+      api('/desktop/files/respond', { method: 'POST', body: JSON.stringify({ reqId: e.reqId, result }) }).catch(() => {});
+      sendHeartbeat(true);
+    }
+  }
+
+  /** SSE-first real-time event transport (Authenticated fetch stream; never leaks token in URL). Returns true if it streamed cleanly, false to fall back to long-poll. */
+  async function tryStreamOnce(recentOps) {
+    if (typeof ReadableStream === 'undefined' || !token) return false;
+    const qs = cursor === null ? '' : '?after=' + cursor;
+    const ctrl = new AbortController();
+    const res = await fetch('/desktop/stream' + qs, {
+      headers: { Authorization: 'Bearer ' + token, Accept: 'text/event-stream' },
+      signal: ctrl.signal,
+    });
+    if (res.status === 401) { const e = new Error('unpaired'); e.unpaired = true; throw e; }
+    if (!res.ok || !res.body) return false;
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    try {
+      while (token) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let idx;
+        while ((idx = buf.indexOf('\n\n')) !== -1) {
+          const frame = buf.slice(0, idx);
+          buf = buf.slice(idx + 2);
+          const dataLines = frame.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim());
+          if (!dataLines.length) continue;
+          let payload;
+          try { payload = JSON.parse(dataLines.join('\n')); } catch { continue; }
+          if (!serverOk) { serverOk = true; showLink(); }
+          if (typeof payload.epoch === 'string' && payload.epoch) bootEpoch = payload.epoch;
+          if (typeof payload.cursor === 'number') cursor = cursor === null ? payload.cursor : Math.max(cursor, payload.cursor);
+          if (typeof payload.active === 'string') {
+            if (payload.active === 'desktop') setHere(true);
+            else if (wasHere() && cursor === 0) { api('/desktop/active', { method: 'POST', body: JSON.stringify({ device: 'desktop' }) }).catch(() => {}); setHere(true); }
+            else setHere(false);
+          }
+          for (const ev of payload.events || []) await handleDesktopEvent(ev, recentOps);
+        }
+      }
+    } finally {
+      try { ctrl.abort(); } catch {}
+    }
+    return true;
+  }
+
   async function poll() {
     if (polling) return; polling = true;
     const recentOps = new Map();
     let fails = 0;
+    let sseOk = true;
     while (token) {
       try {
+        if (sseOk) {
+          const streamed = await tryStreamOnce(recentOps);
+          if (streamed) {
+            const recovered = fails > 0;
+            fails = 0; if (!serverOk) { serverOk = true; showLink(); }
+            if (recovered && !session) waiting();
+            await sleep(500);
+            continue;
+          }
+          sseOk = false;
+        }
         const qs = cursor === null ? '' : '?after=' + cursor + (bootEpoch ? '&epoch=' + encodeURIComponent(bootEpoch) : '');
         const r = await api('/desktop/events' + qs);
         const recovered = fails > 0;
@@ -305,47 +413,7 @@
           else setHere(false);
         }
         for (const e of r.events || []) {
-          cursor = Math.max(cursor, e.id);
-          if (e.kind === 'throw') arrive(e);
-          else if (e.kind === 'task' && host) { // a job sent from the iPhone: background only, never the user's screen
-            const r = startTask(String(e.goal || ''), 'background'); const t = tasks[tasks.length - 1]; if (t) { t.fromPhone = true; saveTasks(); }
-            add('alice', 'From your iPhone: ' + String(e.goal || '').slice(0, 200)); trace('task from the phone: ' + r.slice(0, 60));
-          }
-          else if (e.kind === 'active' && e.device === 'phone') { setHere(false); endConversation('Alice is on your phone now. Flick the orb up to bring her here.'); }
-          else if (e.kind === 'command' && e.cmdId) {
-            if (recentOps.has('cmd:' + e.cmdId)) continue;
-            recentOps.set('cmd:' + e.cmdId, Date.now());
-            if (recentOps.size > 40) recentOps.delete(recentOps.keys().next().value);
-            let res = { cmdId: e.cmdId, ok: false, text: 'Not supported.' };
-            try {
-              if (e.command === 'emergency_stop') { haltEverything(); res = { cmdId: e.cmdId, ok: true, text: 'All desktop tasks and voice stopped.' }; }
-              else if (e.command === 'status') { res = { cmdId: e.cmdId, ok: true, text: describeTasks() }; }
-              else if (e.command === 'open_file' && e.path && host) { const r = await host.act({ type: 'open_file', path: e.path }); res = { cmdId: e.cmdId, ok: !!r?.ok, text: r?.text || 'Opened.' }; }
-              else if (e.command === 'screenshot' && host) {
-                const shot = await host.act({ type: 'screenshot' });
-                res = { cmdId: e.cmdId, ok: !!shot?.ok, text: shot?.text || 'Failed', imageBase64: shot?.imageBase64 };
-              }
-            } catch (err) { res = { cmdId: e.cmdId, ok: false, text: String(err?.message || err).slice(0, 200) }; }
-            api('/desktop/command-result', { method: 'POST', body: JSON.stringify(res) }).catch(() => {});
-            sendHeartbeat(true);
-          }
-          else if (e.kind === 'file_op' && e.reqId && host?.filesRoots) {
-            if (recentOps.has('file:' + e.reqId)) continue;
-            recentOps.set('file:' + e.reqId, Date.now());
-            if (recentOps.size > 40) recentOps.delete(recentOps.keys().next().value);
-            if (e.op === 'task') { runPhoneTask(e.reqId, String(e.goal || '')); continue; } // runs alongside, so polling never stalls
-            let result = { ok: false, error: 'Unsupported file operation.' };
-            try {
-              if (e.op === 'roots') result = { ok: true, roots: await host.filesRoots() };
-              else if (e.op === 'search' && !e.path && e.query) result = host.filesSearch ? { ok: true, ...(await host.filesSearch(e.query)) } : (host.filesList ? { ok: true, ...(await host.filesList('', { query: e.query || '', recursive: true, includeContents: e.includeContents !== false })) } : { ok: true, ...(await searchByWalking(e.query)) });
-              else if (e.op === 'search') result = { ok: true, ...(await host.filesList(e.path || '', { query: e.query || '', recursive: true, includeContents: e.includeContents !== false })) };
-              else if (e.op === 'list') result = { ok: true, ...(await host.filesList(e.path, { query: e.query || '', recursive: false })) };
-              else if (e.op === 'download' && e.path) result = { ok: true, ...(await host.filesRead(e.path)) };
-              else if (e.op === 'upload' && e.path && e.base64) result = await host.filesWrite(e.path, e.base64, e.conflictPolicy || 'ask');
-            } catch (err) { result = { ok: false, error: String(err?.message || err).slice(0, 200) }; }
-            api('/desktop/files/respond', { method: 'POST', body: JSON.stringify({ reqId: e.reqId, result }) }).catch(() => {});
-            sendHeartbeat(true);
-          }
+          await handleDesktopEvent(e, recentOps);
         }
       } catch (e) {
         if (e.unpaired) { token = null; store.del(); polling = false; await pair(); waiting(); return poll(); }
@@ -1889,16 +1957,51 @@ Rules: never type passwords or one-time codes; if a sign-in is needed, fail with
         pv.appendChild(kvRow('Synced Assignments', el('b', null, String((b.assignments || []).length))));
         pv.appendChild(kvRow('Synced Projects', el('b', null, String((b.projects || []).length))));
       } else if (tab === 'diag') {
-        const h = await fetch('/health').then((r) => r.json()).catch(() => ({ ok: false }));
-        const st = host ? await host.settings().catch(() => null) : null;
-        const pd = await api('/desktop/diagnostics?hours=24&limit=80').catch(() => ({ total: 0, entries: [] }));
+        const [h, dash, st, pd] = await Promise.all([
+          fetch('/health').then((r) => r.json()).catch(() => ({ ok: false })),
+          api('/desktop/dashboard').catch(() => null),
+          host ? host.settings().catch(() => null) : Promise.resolve(null),
+          api('/desktop/diagnostics?hours=24&limit=80').catch(() => ({ total: 0, entries: [] })),
+        ]);
         if (myEpoch !== renderEpoch) return;
         clearNode(pv);
-        pv.appendChild(kvRow('Server Health', h.ok ? 'OK' : 'Error'));
-        pv.appendChild(kvRow('Providers', el('b', null, (h.providers || []).join(', ') || 'none')));
+        pv.appendChild(kvRow('Server Health', h.ok ? `OK (uptime ${dash?.uptimeSec ?? 0}s)` : 'Error'));
+        pv.appendChild(kvRow('Active Provider', el('b', null, `${dash?.activeProvider || '—'} (${(h.providers || []).join(', ') || 'none'})`)));
+        if (dash?.budget) {
+          pv.appendChild(kvRow('Spend (Today / Month)', el('b', null, `$${(dash.budget.daily?.usd || 0).toFixed(4)} / $${(dash.budget.monthly?.usd || 0).toFixed(4)}`)));
+        }
+        if (dash?.sync) {
+          pv.appendChild(kvRow('Sync Revision', el('b', null, `#${dash.sync.revision || 0} · epoch ${String(dash.bootEpoch || '').slice(0, 8)}`)));
+        }
         pv.appendChild(kvRow('Wake Word', el('b', null, st?.wakeWord ? `Ready (${st.wakePhrase})` : 'Off / Unavailable')));
-        pv.appendChild(kvRow('Mic Muted', el('b', null, st?.micMuted ? 'Yes' : 'No')));
-        pv.appendChild(kvRow('Screen Aware', el('b', null, st?.screenAware ? 'Yes' : 'No')));
+        pv.appendChild(kvRow('Mic Muted / Screen Aware', el('b', null, `${st?.micMuted ? 'Muted' : 'Live'} · ${st?.screenAware ? 'Aware' : 'Off'}`)));
+
+        // Paired PC Devices + One-Click Revocation
+        const devs = dash?.devices || [];
+        const revokeAllBtn = el('button', { type: 'button', className: 'ghost', onclick: async () => {
+          if (!confirm('Revoke ALL paired desktop tokens? Every computer will need to re-pair.')) return;
+          await api('/desktop/devices/revoke', { method: 'POST', body: JSON.stringify({ all: true }) });
+          token = null; store.del(); location.reload();
+        } }, 'Revoke All');
+        pv.appendChild(el('div', { className: 'row-between' }, el('b', null, `Paired Computers (${devs.length})`), revokeAllBtn));
+        for (const d of devs) {
+          const isSelf = dash?.selfDeviceId && d.id === dash.selfDeviceId;
+          const badge = `${d.online ? 'Online' : 'Offline'}${d.locked ? ' · Locked' : ''}${isSelf ? ' · This PC' : ''}`;
+          const revBtn = el('button', { type: 'button', className: 'ghost', onclick: async () => {
+            if (!confirm(`Revoke ${d.name || d.id}?`)) return;
+            await api('/desktop/devices/revoke', { method: 'POST', body: JSON.stringify({ deviceId: d.id }) });
+            if (isSelf) { token = null; store.del(); location.reload(); } else renderTab('diag');
+          } }, 'Revoke');
+          pv.appendChild(kvRow(el('span', null, el('b', null, String(d.name || d.id)), ` · ${badge}`), revBtn));
+        }
+
+        if (dash?.failoverHistory?.length) {
+          pv.appendChild(kvRow(`Recent Failovers (${dash.failoverHistory.length})`, el('span', null, '')));
+          for (const f of dash.failoverHistory.slice(-5).reverse()) {
+            pv.appendChild(kvRow(`${String(f.from)} → ${String(f.to)}`, String(f.category || f.operation || '')));
+          }
+        }
+
         pv.appendChild(kvRow('Phone diagnostics (last 24h)', el('b', null, String(pd.total || 0))));
         const list = (pd.entries || []).slice(-12).reverse();
         if (!list.length) {
@@ -1921,6 +2024,7 @@ Rules: never type passwords or one-time codes; if a sign-in is needed, fail with
   // ---------- start ----------
   (async () => {
     if (!token) await pair();
+    if (token) host?.setUpdaterToken?.(token);
     waiting();
     syncDesktopMemory();
     poll();

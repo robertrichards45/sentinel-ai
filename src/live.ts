@@ -30,7 +30,7 @@ import { allModes } from './modeStore';
 import {isAdvisoryMode,ADVISORY_GUARD} from './agentCore';
 import { getSettings,onSettings,contextRevision,updateSettings } from './settings';
 import { memory } from './memory';
-import { floatToPcm16, resampleLinear, frameText, NoiseGate, AdaptiveBargeInDetector, openaiTools, openaiVoice, ToolCallLedger, currentLiveWork, RealtimeReplies, usableVoiceTranscript, isPlaybackEcho, bargeInIsReal, soundsUnfinished, UNFINISHED_HOLD_MS, HELD_FALLBACK_MS } from './liveCore';
+import { floatToPcm16, resampleLinear, frameText, NoiseGate, AdaptiveBargeInDetector, AcousticTelemetry, openaiTools, openaiVoice, ToolCallLedger, currentLiveWork, RealtimeReplies, usableVoiceTranscript, isPlaybackEcho, bargeInIsReal, soundsUnfinished, UNFINISHED_HOLD_MS, HELD_FALLBACK_MS } from './liveCore';
 import { prepareWakeCue, speakWakeCue } from './wakeCue';
 import type { ConversationSource } from './recallCore';
 import { explicitMemoryFact } from './actionApprovalCore';
@@ -232,6 +232,7 @@ class LiveSession {
   private muted = false; // drop the rest of a reply you cut off
   private gate = new NoiseGate();
   private bargeDetector = new AdaptiveBargeInDetector();
+  readonly telemetry = new AcousticTelemetry();
   private announceReady = false;
   private readonly replies = new RealtimeReplies();
   private readonly heardItems = new Set<string>();
@@ -545,6 +546,9 @@ class LiveSession {
       const frameRms = rmsOf(f);
       const frameMs = Math.max(20, Math.round((f.length / rate) * 1000));
       const bargeAction = this.bargeDetector.process(frameRms, frameMs, this.state === 'speaking');
+      if (bargeAction === 'duck' || bargeAction === 'interrupt') {
+        this.telemetry.recordBargeIn(bargeAction, frameRms, this.bargeDetector.currentNoiseFloor);
+      }
       if (this.provider === 'openai') {
         if (this.role === 'chat' && this.state === 'speaking' && bargeAction === 'interrupt') {
           this.cutOff();
@@ -770,6 +774,7 @@ class LiveSession {
       }
       case 'response.created':
         this.replies.started(String(m.response?.id ?? ''));
+        this.telemetry.markTurnStart();
         return;
       case 'input_audio_buffer.speech_started':
         // They kept talking after a mid-sentence pause: keep waiting, the next transcript completes the turn.

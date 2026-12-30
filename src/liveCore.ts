@@ -230,3 +230,52 @@ export function soundsUnfinished(text: string): boolean {
 export const UNFINISHED_HOLD_MS = 1600;
 /** After they start talking again, the held words are answered anyway if nothing usable arrives in this time. */
 export const HELD_FALLBACK_MS = 8000;
+
+/** Local on-device acoustic telemetry (never stores audio or transcripts; tunes barge-in & tracks latency). */
+export class AcousticTelemetry {
+  private ttfbSamples: number[] = [];
+  private bargeInRms: number[] = [];
+  private ducks = 0;
+  private interrupts = 0;
+  private reconnects = 0;
+  private lastNoiseFloor = 0;
+  private turnStartAt = 0;
+
+  markTurnStart(now = Date.now()) { this.turnStartAt = now; }
+  markFirstAudio(now = Date.now()) {
+    if (!this.turnStartAt) return;
+    const ms = Math.max(0, Math.min(30_000, now - this.turnStartAt));
+    this.turnStartAt = 0;
+    this.ttfbSamples.push(ms);
+    if (this.ttfbSamples.length > 60) this.ttfbSamples.shift();
+  }
+  recordBargeIn(kind: 'duck' | 'interrupt', rms: number, noiseFloor: number) {
+    if (kind === 'duck') this.ducks++;
+    else {
+      this.interrupts++;
+      if (Number.isFinite(rms)) {
+        this.bargeInRms.push(Math.round(rms * 10000) / 10000);
+        if (this.bargeInRms.length > 60) this.bargeInRms.shift();
+      }
+    }
+    if (Number.isFinite(noiseFloor)) this.lastNoiseFloor = Math.round(noiseFloor * 10000) / 10000;
+  }
+  recordReconnect() { this.reconnects++; }
+
+  snapshot() {
+    const sorted = [...this.ttfbSamples].sort((a, b) => a - b);
+    const pct = (p: number) => sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] : null;
+    const avgRms = this.bargeInRms.length ? Math.round((this.bargeInRms.reduce((s, x) => s + x, 0) / this.bargeInRms.length) * 10000) / 10000 : null;
+    return {
+      turnsMeasured: sorted.length,
+      ttfbP50Ms: pct(0.5),
+      ttfbP95Ms: pct(0.95),
+      lastTtfbMs: this.ttfbSamples.at(-1) ?? null,
+      bargeInInterrupts: this.interrupts,
+      bargeInDucks: this.ducks,
+      avgInterruptRms: avgRms,
+      lastNoiseFloor: this.lastNoiseFloor,
+      reconnects: this.reconnects,
+    };
+  }
+}

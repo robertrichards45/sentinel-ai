@@ -29,12 +29,72 @@ import {
   desktopStatus, desktopPage, desktopPageVersion, desktopAppJs, desktopAppCss, desktopAudioInputWorklet,
   desktopFormFill, startSetup, setupLive, claimSetup, validSetupCode, setPhoneContext, phoneContext,
   sendTaskToDesktop, setDesktopTasks, desktopTasks, verifyDesktopTokenInfo, backToPhone, phoneInbox,
-  claimAlice, listDesktopDevices, revokeDesktopDevice, sendRemoteCommand, postRemoteCommandResult,
+  claimAlice, listDesktopDevices, desktopSecurityState, revokeDesktopDevice, sendRemoteCommand, postRemoteCommandResult,
   getRemoteCommandResult, recordDesktopHeartbeat, queueDesktopEvent, closeDesktopConnections,
 } from './desktop.mjs';
 
 const REPAIR_WORKFLOW_REF = process.env.ALICE_REPAIR_WORKFLOW_REF || 'robertrichards45/sentinel-ai/.github/workflows/alice-self-repair.yml@refs/heads/main';
-const DESKTOP_INSTALLER_URL = process.env.DESKTOP_INSTALLER_URL || 'https://github.com/robertrichards45/sentinel-ai/releases/download/alice-desktop-latest/Alice-Setup.exe';
+const DESKTOP_REPO = process.env.ALICE_GITHUB_REPO || 'robertrichards45/sentinel-ai';
+const DESKTOP_RELEASE_TAG = process.env.ALICE_DESKTOP_RELEASE_TAG || 'alice-desktop-latest';
+const DESKTOP_INSTALLER_URL = process.env.DESKTOP_INSTALLER_URL || `https://github.com/${DESKTOP_REPO}/releases/download/${DESKTOP_RELEASE_TAG}/Alice-Setup.exe`;
+export const DESKTOP_UPDATE_ASSETS = new Set(['latest.yml', 'Alice-Setup.exe', 'Alice-Setup.exe.blockmap']);
+const SERVER_STARTED_AT = Date.now();
+
+/** Private-repo-safe GitHub release asset fetch: uses GitHub API + Accept: application/octet-stream when GITHUB_TOKEN is set. */
+export async function fetchDesktopReleaseAsset(assetName, fetchImpl = fetch) {
+  if (!DESKTOP_UPDATE_ASSETS.has(assetName)) return null;
+  const token = config.githubToken;
+  if (token) {
+    const relRes = await fetchImpl(`https://api.github.com/repos/${DESKTOP_REPO}/releases/tags/${encodeURIComponent(DESKTOP_RELEASE_TAG)}`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'alice-server' },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!relRes?.ok) return null;
+    const rel = await relRes.json();
+    const asset = (rel?.assets || []).find((a) => a?.name === assetName && a?.url);
+    if (!asset) return null;
+    const up = await fetchImpl(asset.url, {
+      redirect: 'follow',
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/octet-stream', 'User-Agent': 'alice-server' },
+      signal: AbortSignal.timeout(30_000),
+    });
+    return up?.ok && up.body ? up : null;
+  }
+  const directUrl = assetName === 'Alice-Setup.exe'
+    ? DESKTOP_INSTALLER_URL
+    : `https://github.com/${DESKTOP_REPO}/releases/download/${DESKTOP_RELEASE_TAG}/${encodeURIComponent(assetName)}`;
+  const up = await fetchImpl(directUrl, {
+    redirect: 'follow',
+    headers: { 'User-Agent': 'alice-server' },
+    signal: AbortSignal.timeout(30_000),
+  });
+  return up?.ok && up.body ? up : null;
+}
+
+function buildOwnerDashboard(installId, selfDeviceId = null) {
+  const bSnap = budget.summarize(installId);
+  const syncSnap = syncStore.pull(installId, 0);
+  const bucketCounts = Object.fromEntries(
+    Object.entries(syncSnap.buckets || {}).map(([k, v]) => [k, Array.isArray(v) ? v.length : (v && typeof v === 'object' ? Object.keys(v).length : 0)]),
+  );
+  const sec = desktopSecurityState(installId);
+  return {
+    ok: true,
+    uptimeSec: Math.round((Date.now() - SERVER_STARTED_AT) / 1000),
+    bootEpoch: sec.bootEpoch,
+    selfDeviceId,
+    paidEnabled: config.paidEnabled,
+    budget: bSnap,
+    providers: integrations.health(),
+    selectedProvider: integrations.selected(installId),
+    activeProvider: route('general', undefined, installId).name,
+    failoverHistory: integrations.history().slice(-15),
+    sync: { revision: syncSnap.revision, buckets: bucketCounts },
+    security: { minEpoch: sec.minEpoch, revokedCount: sec.revokedCount },
+    devices: sec.devices,
+    usage: installUsage(installId),
+  };
+}
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 function setupPage(code, live) {
@@ -250,18 +310,33 @@ export const server = createServer(async (req, res) => {
       });
       return res.end(setupPage(code, setupLive(code)));
     }
+    // Authenticated private-repo-safe Windows updater proxy (allowlisted to the 3 electron-updater artifacts only).
+    if (req.method === 'GET' && url.pathname.startsWith('/pc/update/')) {
+      const asset = url.pathname.slice('/pc/update/'.length);
+      if (!DESKTOP_UPDATE_ASSETS.has(asset)) return send(res, 404, { error: 'Unknown update asset.' });
+      const caller = verifyToken(req.headers.authorization) || verifyDesktopTokenInfo(req.headers.authorization)?.installId || null;
+      if (!caller) return send(res, 401, { error: 'Authentication required for desktop updates.' });
+      if (!take('pcupd:' + caller, 120)) return send(res, 429, { error: 'Too many update checks today.' });
+      let up = null;
+      try { up = await fetchDesktopReleaseAsset(asset); } catch { up = null; }
+      if (!up) return send(res, 502, { error: 'Update asset unavailable right now.' });
+      res.writeHead(200, {
+        'Content-Type': asset.endsWith('.yml') ? 'text/yaml; charset=utf-8' : 'application/octet-stream',
+        ...(up.headers.get('content-length') ? { 'Content-Length': up.headers.get('content-length') } : {}),
+        'Cache-Control': 'no-store',
+        ...SECURITY_HEADERS,
+      });
+      const { Readable } = await import('node:stream');
+      Readable.fromWeb(up.body).on('error', () => res.destroy()).pipe(res);
+      return;
+    }
+
     if (req.method === 'GET' && /^\/pc\/[A-Za-z0-9]{8}\/download$/.test(url.pathname)) {
       const code = url.pathname.split('/')[2].toUpperCase();
       if (!setupLive(code)) return send(res, 410, { error: 'This setup link has expired. Make a new one in Alice on your iPhone.' });
       if (!take('pcdl:' + ip, 10)) return send(res, 429, { error: 'Too many downloads from this network today.' });
-      let up;
-      try {
-        up = await fetch(DESKTOP_INSTALLER_URL, {
-          redirect: 'follow',
-          headers: config.githubToken ? { Authorization: `Bearer ${config.githubToken}`, 'User-Agent': 'alice-server' } : { 'User-Agent': 'alice-server' },
-          signal: AbortSignal.timeout(30_000),
-        });
-      } catch { up = null; }
+      let up = null;
+      try { up = await fetchDesktopReleaseAsset('Alice-Setup.exe'); } catch { up = null; }
       if (!up?.ok || !up.body) return send(res, 502, { error: 'The installer is not available right now. Try again in a minute.' });
       res.writeHead(200, {
         'Content-Type': 'application/octet-stream',
@@ -338,6 +413,16 @@ export const server = createServer(async (req, res) => {
     if (url.pathname === '/desktop/command-result' && req.method === 'POST') {
       if (!desktopAuth) return send(res, 401, { error: 'This computer is not paired.' });
       return send(res, 200, postRemoteCommandResult(desktopAuth.installId, await body(req, config.limits.mediaBodyBytes)));
+    }
+    if (url.pathname === '/desktop/dashboard' && req.method === 'GET') {
+      if (!desktopAuth) return send(res, 401, { error: 'This computer is not paired.' });
+      return send(res, 200, buildOwnerDashboard(desktopAuth.installId, desktopAuth.deviceId));
+    }
+    if (url.pathname === '/desktop/devices/revoke' && req.method === 'POST') {
+      if (!desktopAuth) return send(res, 401, { error: 'This computer is not paired.' });
+      const b = await body(req).catch(() => ({}));
+      const targetId = b?.all ? '' : clean(b?.deviceId, 40);
+      return send(res, 200, revokeDesktopDevice(desktopAuth.installId, Date.now(), targetId));
     }
     if (url.pathname === '/desktop/heartbeat' && req.method === 'POST') {
       if (!desktopAuth) return send(res, 401, { error: 'This computer is not paired.' });
@@ -442,6 +527,9 @@ export const server = createServer(async (req, res) => {
       return send(res, 403, { error: 'Not available on a paired computer.' });
     }
 
+    if (req.method === 'GET' && url.pathname === '/v1/owner/dashboard') {
+      return send(res, 200, buildOwnerDashboard(installId, desktopAuth?.deviceId ?? null));
+    }
     if (req.method === 'GET' && url.pathname === '/v1/integrations') {
       return send(res, 200, { services: integrationCatalog, providers: integrations.health(), selectedProvider: integrations.selected(installId), activeProvider: route('general', undefined, installId).name, failoverHistory: integrations.history(), usage: usageSnapshot() });
     }
@@ -466,7 +554,7 @@ export const server = createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/v1/desktop/task') {
       if (!take('dtask:' + installId, 60)) return send(res, 429, { error: 'Too many computer jobs today.' });
       const b = await body(req);
-      const r = sendTaskToDesktop(installId, b.goal);
+      const r = sendTaskToDesktop(installId, b.goal, Date.now(), clean(b.targetDeviceId, 40));
       return r.ok ? send(res, 200, r) : send(res, 409, { error: r.error });
     }
     if ((req.method === 'GET' || req.method === 'POST') && url.pathname === '/v1/desktop/tasks') return send(res, 200, desktopTasks(installId));
@@ -505,7 +593,7 @@ export const server = createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/v1/desktop/command') {
       if (!take('dcmd:' + installId, 120)) return send(res, 429, { error: 'Too many remote commands today.' });
       const b = await body(req);
-      const r = sendRemoteCommand(installId, b.command, Date.now(), b.path);
+      const r = sendRemoteCommand(installId, b.command, Date.now(), b.path, clean(b.targetDeviceId, 40));
       return r.ok ? send(res, 200, r) : send(res, 400, { error: r.error });
     }
     if (req.method === 'GET' && url.pathname === '/v1/desktop/command-result') {

@@ -13,6 +13,7 @@ const place = require('./placement');
 const { createGovernance } = require('./governance');
 const filesMod = require('./files');
 const { createDesktopCalendar } = require('./calendar');
+const { createCheckpointStore, buildDryRunPreview } = require('./taskCheckpoints');
 const { startWake } = require('./wake');
 const { autoUpdater } = require('electron-updater');
 
@@ -49,6 +50,11 @@ const desktopCal = createDesktopCalendar({
   credPath: path.join(app.getPath('userData'), 'icloud-caldav.cred'),
   safeStorage,
 });
+const taskCheckpoints = createCheckpointStore(path.join(app.getPath('userData'), 'task-checkpoints.json'));
+taskCheckpoints.recoverOnBoot();
+ipcMain.handle('alice:task-checkpoints', (e) => (fromAlice(e) ? { tasks: taskCheckpoints.list(), resumable: taskCheckpoints.resumable() } : null));
+ipcMain.handle('alice:task-checkpoint-save', (e, task) => (fromAlice(e) ? taskCheckpoints.upsert(task) : null));
+ipcMain.handle('alice:task-dry-run', (e, steps) => (fromAlice(e) ? buildDryRunPreview(steps) : null));
 setInterval(() => { if (desktopCal.snapshot().sync.connected && !settings.privacy) desktopCal.syncNow().catch(() => {}); }, 5 * 60 * 1000);
 
 // ---------- compact diagnostic log ----------
@@ -698,13 +704,27 @@ ipcMain.handle('alice:act', async (e, action) => {
   }
 });
 
-// ---------- updates: never silently auto-install unsigned binaries while away ----------
-let updateReady = false, lastTalk = 0;
+// ---------- updates: private-repo-safe authenticated proxy + never silently auto-install unsigned binaries ----------
+let updateReady = false, lastTalk = 0, updaterToken = '';
 const SIGNED_AUTO_UPDATE = process.env.ALICE_SIGNED_AUTO_UPDATE === 'true';
+ipcMain.on('alice:updater-token', (e, tok) => {
+  if (!fromAlice(e)) return;
+  const cleanTok = String(tok || '').trim();
+  if (!cleanTok || cleanTok === updaterToken) return;
+  updaterToken = cleanTok;
+  if (!app.isPackaged) return;
+  try {
+    autoUpdater.setFeedURL({ provider: 'generic', url: `${SERVER}/pc/update` });
+    autoUpdater.requestHeaders = { Authorization: `Bearer ${updaterToken}` };
+  } catch (err) { log('updater feed config failed', String(err?.message || err).slice(0, 160)); }
+});
 function setupUpdates() {
   if (!app.isPackaged) return;
   autoUpdater.autoDownload = SIGNED_AUTO_UPDATE;
   autoUpdater.autoInstallOnAppQuit = SIGNED_AUTO_UPDATE;
+  try {
+    autoUpdater.setFeedURL({ provider: 'generic', url: `${SERVER}/pc/update` });
+  } catch {}
   autoUpdater.on('update-available', (info) => {
     log('update available:', info?.version || 'unknown');
     if (!SIGNED_AUTO_UPDATE) {

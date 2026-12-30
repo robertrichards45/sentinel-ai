@@ -3,6 +3,7 @@ import { speak } from './voice';
 import { glasses, LinkState } from './ble';
 import { getSettings } from './settings';
 import { ssidFromMac } from './protocol';
+import { routeState, describeDevices, routeChange, type DeviceState, type Port } from './deviceRouteCore';
 
 export type GlassesState = {
   link: LinkState;
@@ -69,6 +70,17 @@ glasses.on((e: any) => {
     }
   }
 });
+
+let lastRoute: DeviceState | null = null;
+export function updateAudioRoute(info: { currentInputs?: Port[]; currentOutputs?: Port[] } | null, opts: { android?: boolean; glassesStreamAt?: number } = {}) {
+  const next = routeState(info, { ...opts, camera: s.busy ? 'glasses' : 'none' });
+  const delta = routeChange(lastRoute, next);
+  lastRoute = next;
+  return { state: next, change: delta };
+}
+export function audioRouteSummary(): string {
+  return lastRoute ? describeDevices(lastRoute) : 'Audio route not yet reported by the OS.';
+}
 
 export function glassesStatusText(): string {
   if (s.link !== 'connected') return 'Your glasses are not connected right now.';

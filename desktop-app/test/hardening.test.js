@@ -96,3 +96,52 @@ test('calendar.js sanitizes ICS CRLF injection, surfaces HTTP errors, and parses
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('taskCheckpoints persists multi-step jobs across restarts and buildDryRunPreview classifies risk accurately', () => {
+  const { createCheckpointStore, buildDryRunPreview } = require('../src/taskCheckpoints');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alice-chk-'));
+  try {
+    const file = path.join(dir, 'checkpoints.json');
+    const s1 = createCheckpointStore(file);
+    s1.upsert({
+      id: 'job-1',
+      goal: 'Organize Q4 PDFs and archive receipts',
+      status: 'running',
+      steps: [
+        { id: 's1', label: 'Scan Downloads', status: 'done' },
+        { id: 's2', label: 'Move PDFs', status: 'running' },
+        { id: 's3', label: 'Verify checksums', status: 'pending' },
+      ],
+    });
+    // Simulate PC restart / sleep recovery
+    const s2 = createCheckpointStore(file);
+    const recovered = s2.recoverOnBoot();
+    assert.equal(recovered.length, 1);
+    assert.equal(recovered[0].status, 'interrupted');
+    assert.equal(recovered[0].steps[1].status, 'pending');
+    const afterStep2 = s2.markStep('job-1', 's2', 'done', 'Moved 4 files');
+    assert.equal(afterStep2.cursor, 2);
+    const afterStep3 = s2.markStep('job-1', 's3', 'done');
+    assert.equal(afterStep3.status, 'done');
+
+    // Dry-run preview flags destructive & sensitive targets for approval
+    const safePreview = buildDryRunPreview([
+      { op: 'search', target: 'Documents' },
+      { op: 'read', target: 'Documents/notes.md' },
+    ]);
+    assert.equal(safePreview.requiresApproval, false);
+    assert.equal(safePreview.counts.read, 2);
+
+    const riskyPreview = buildDryRunPreview([
+      { op: 'read', target: 'Documents/report.pdf' },
+      { op: 'delete', target: 'Documents/old-archive.zip' },
+      { op: 'send_email', target: 'team@example.com' },
+    ]);
+    assert.equal(riskyPreview.requiresApproval, true);
+    assert.equal(riskyPreview.counts.destructive, 1);
+    assert.equal(riskyPreview.counts.external, 1);
+    assert.match(riskyPreview.summary, /Approval required/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
